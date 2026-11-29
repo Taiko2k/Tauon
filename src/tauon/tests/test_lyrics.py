@@ -221,3 +221,28 @@ def test_will_overwrite_synced_ignores_network_track(monkeypatch: pytest.MonkeyP
 
 	assert editor.will_overwrite_synced() is False
 	mutagen_file.assert_not_called()
+
+
+def test_lyricsfile_to_lrc_word_stamps() -> None:
+	lyricsfile = """version: '1.0'
+metadata:
+  title: Song
+lines:
+- text: We're no
+  start_ms: 19220
+  words:
+  - text: 'We''re '
+    start_ms: 19220
+  - text: "no"
+    start_ms: 19485
+  end_ms: 21504
+- text: Plain line
+  start_ms: 65000
+"""
+	assert t_lyrics.lyricsfile_to_lrc(lyricsfile) == (
+		"[00:19.22]<00:19.22>We're <00:19.48>no<00:21.50>\n[01:05.00]Plain line"
+	)
+
+
+def test_lyricsfile_to_lrc_without_words_is_empty() -> None:
+	assert t_lyrics.lyricsfile_to_lrc("lines:\n- text: Hi\n  start_ms: 1000\n") == ""
