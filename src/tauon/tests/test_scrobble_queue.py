@@ -14,7 +14,7 @@ from tauon.t_modules import t_main
 from tauon.t_modules.t_config import Config
 from tauon.t_modules.t_extra import Timer
 from tauon.t_modules.t_prefs import Prefs
-from tauon.t_modules.t_scrobble_queue import QUEUE_FILENAME, Outcome, PendingScrobble, ScrobbleQueue
+from tauon.t_modules.t_scrobble_queue import QUEUE_FILENAME, SONOSPHERE, Outcome, PendingScrobble, ScrobbleQueue
 from tauon.t_modules.t_subsonic import SubsonicService
 
 SENT, RETRY, DROP = Outcome.SENT, Outcome.RETRY, Outcome.DROP
@@ -473,7 +473,7 @@ def connect_sections(account_view: int) -> tuple[Mock, dict[str, t_main.Settings
 	return over, {section.key: section for section in connect.sections}
 
 
-@pytest.mark.parametrize(("view", "shown"), [(0, False), (1, True), (13, True), (2, True), (9, True), (10, False), (4, False)])
+@pytest.mark.parametrize(("view", "shown"), [(0, False), (1, True), (13, True), (14, True), (2, True), (9, True), (10, False), (4, False)])
 def test_scrobbling_section_shows_only_for_scrobble_services(view: int, shown: bool) -> None:
 	_over, sections = connect_sections(view)
 	assert sections["scrobbling"].shown() is shown
@@ -516,3 +516,90 @@ def test_search_result_opens_a_scrobble_service(enabled: tuple[int, ...], opened
 	over.select_account_view.reset_mock()
 	t_main.Over.settings_go_to(over, "key", entry)
 	over.select_account_view.assert_not_called()
+
+
+def test_sonosphere_prefs_round_trip(tmp_path: Path) -> None:
+	def bag() -> SimpleNamespace:
+		return SimpleNamespace(
+			cf=Config(), prefs=make_prefs(tmp_path), dirs=SimpleNamespace(config_directory=tmp_path),
+			windows=False, formats=SimpleNamespace(VID=set(), DA=set()), download_directories=[])
+
+	first = bag()
+	t_main.load_prefs(first)
+	first.prefs.sonosphere_api_key = "sono-key"
+	first.prefs.sonosphere_api_secret = "sono-secret"
+	first.prefs.sonosphere_token = "sono-session"
+	first.prefs.sonosphere_username = "alice"
+	first.prefs.auto_sonosphere = True
+	t_main.save_prefs(first)
+
+	second = bag()
+	t_main.load_prefs(second)
+	assert second.prefs.sonosphere_api_key == "sono-key"
+	assert second.prefs.sonosphere_api_secret == "sono-secret"
+	assert second.prefs.sonosphere_token == "sono-session"
+	assert second.prefs.sonosphere_username == "alice"
+	assert second.prefs.auto_sonosphere is True
+
+
+def test_sonosphere_api_and_queue_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	prefs = make_prefs(tmp_path)
+	prefs.sonosphere_api_key = "sono-key"
+	prefs.sonosphere_api_secret = "sono-secret"
+	prefs.sonosphere_token = "sono-session"
+	prefs.sonosphere_username = "alice"
+	prefs.auto_sonosphere = True
+
+	tauon = SimpleNamespace(
+		bag=SimpleNamespace(last_fm_enable=True), gui=SimpleNamespace(request_tracklist_redraw=Mock(), request_frame=Mock()),
+		prefs=prefs, show_message=Mock(), user_directory=tmp_path, scrobble_warning_timer=Timer(1000),
+		lb=SimpleNamespace(enable=False), maloja_scrobble=Mock(),
+		subsonic=SimpleNamespace(submit_scrobble=Mock(return_value=SENT)),
+	)
+	api = t_main.LastFMapi(tauon, SimpleNamespace(star_store=None, master_library={}), service=SONOSPHERE)
+	assert api.name == "Sonosphere"
+	assert api.details_ready() is True
+
+	created: list[dict[str, object]] = []
+
+	class FakeLibreNetwork:
+		def __init__(self, **kwargs: object) -> None:
+			self.name = "Libre.fm"
+			self.homepage = "https://libre.fm"
+			self.ws_server = ("libre.fm", "/2.0/")
+			self.domain_names = {"en": "libre.fm"}
+			created.append(kwargs)
+
+	monkeypatch.setattr(t_main.pylast, "LibreFMNetwork", FakeLibreNetwork)
+	assert api.connect(False) is True
+	assert created == [{"api_key": "sono-key", "api_secret": "sono-secret", "session_key": "sono-session"}]
+	assert api.network.name == "Sonosphere"
+	assert api.network.homepage == "https://sonosphere.fm"
+	assert api.network.ws_server == ("sonosphere.fm", "/2.0/")
+	assert api.network.domain_names == {"en": "sonosphere.fm"}
+
+	# Missing API key/secret prevents connect and marks details_ready False
+	prefs.sonosphere_api_secret = ""
+	assert api.details_ready() is False
+	api.connected = False
+	assert api.connect(False) is False
+
+	# Queue dispatches to Sonosphere independently alongside Last.fm
+	prefs.sonosphere_api_secret = "sono-secret"
+	lastfm = SimpleNamespace(
+		enabled=True, connected=True, details_ready=lambda: True, update=Mock(),
+		submit_scrobbles=Mock(side_effect=lambda items: [SENT] * len(items)))
+	sonosphere = SimpleNamespace(
+		enabled=True, connected=True, details_ready=lambda: True, update=Mock(),
+		submit_scrobbles=Mock(side_effect=lambda items: [SENT] * len(items)))
+	tauon.lastfm = lastfm
+	tauon.librefm = SimpleNamespace(enabled=False, connected=False, details_ready=lambda: False)
+	tauon.sonosphere = sonosphere
+	scrobbler = t_main.LastScrob(tauon, SimpleNamespace(lastfm=lastfm))
+	scrobbler.scrob_full_track(make_track())
+	assert [item.service for item in scrobbler.queue] == ["lfm", "sonosphere"]
+	scrobbler.send_due()
+	assert not scrobbler.queue
+	lastfm.submit_scrobbles.assert_called_once()
+	sonosphere.submit_scrobbles.assert_called_once()
+
