@@ -281,6 +281,11 @@ from tauon.t_modules.t_lyrics import (  # noqa: E402
 	provides_synced,
 	uses_scraping,
 )
+from tauon.t_modules.t_romaji import (  # noqa: E402
+	romanize_lrc_lines,
+	romanize_plain_entries,
+	romanize_plain_lyrics,
+)
 from tauon.t_modules.t_nowplaying_macos import MacNowPlayingHelper  # noqa: E402
 from tauon.t_modules.t_phazor import (  # noqa: E402
 	DSD_FORMATS,
@@ -8827,7 +8832,7 @@ class Tauon:
 		self.timed_lyrics_ren:                    TimedLyricsRen = TimedLyricsRen(tauon=self)
 		self.lyric_variants:                      LyricVariantStore = LyricVariantStore(tauon=self)
 		self.lyric_switcher:                      LyricSwitcher = LyricSwitcher(tauon=self)
-		self.synced_to_static_lyrics:             TimedLyricsToStatic = TimedLyricsToStatic()
+		self.synced_to_static_lyrics:             TimedLyricsToStatic = TimedLyricsToStatic(tauon=self)
 		self.mini_mode:                           MiniMode = MiniMode(tauon=self)
 		self.mini_mode2:                          MiniMode2 = MiniMode2(tauon=self)
 		self.mini_mode3:                          MiniMode3 = MiniMode3(tauon=self)
@@ -9916,6 +9921,10 @@ class Tauon:
 	def toggle_lyrics_word_estimate(self, _ref: object = None) -> None:
 		self.prefs.lyrics_word_estimate ^= True
 		self.gui.request_frame()
+
+	def toggle_lyrics_romaji(self, _ref: object = None) -> None:
+		self.prefs.lyrics_romaji ^= True
+		self.tauon_lyrics_relayout()
 
 	def prime_fonts(self) -> None:
 		self.lyric_fonts.clear()
@@ -23339,6 +23348,7 @@ class Tauon:
 			prefs.lyrics_word_style,  # 217
 			prefs.lyrics_word_estimate,  # 218
 			[(uuid, list(ids)) for uuid, ids in list(self.import_resorts)],  # 219
+			prefs.lyrics_romaji,  # 220
 		]
 
 		for slot, value in db_snapshot.items():
@@ -26149,7 +26159,7 @@ class LyricsRenMini:
 		self.lyrics_position = 0
 
 	def generate(self, index: int, w: float) -> None:
-		self.text = strip_lrc_formatting(self.tauon.lyric_variants.plain_text(self.pctl.master_library[index]))
+		self.text = self.tauon.lyric_variants.display_plain_text(self.pctl.master_library[index])
 		self.lyrics_position = 0
 
 	def render(self, index: int, x: float, y: float, w: float, h: None, p: int) -> None:
@@ -26186,7 +26196,7 @@ class LyricsRen:
 	def test_update(self, track_object: TrackClass) -> None:
 		if track_object.index != self.index or self.lrm.to_reload: # or self.text != track_object.lyrics:
 			self.index = track_object.index
-			self.text = strip_lrc_formatting(self.tauon.lyric_variants.plain_text(track_object))
+			self.text = self.tauon.lyric_variants.display_plain_text(track_object)
 			self.lyrics_position = 0
 			self.lrm.to_reload = False
 
@@ -26204,20 +26214,23 @@ class LyricsRen:
 
 class TimedLyricsToStatic:
 
-	def __init__(self) -> None:
-		self.cache_key = None
+	def __init__(self, tauon: Tauon | None = None) -> None:
+		self.tauon = tauon
+		self.cache_key: tuple[TrackClass, bool] | None = None
 		self.cache_lyrics = ""
 
 	def get(self, track: TrackClass) -> str:
 		if track.is_network:
 			return ""
-		if track == self.cache_key:
+		use_romaji = bool(self.tauon and self.tauon.prefs.lyrics_romaji)
+		key = (track, use_romaji)
+		if key == self.cache_key:
 			return self.cache_lyrics
 		data = track.lyrics.splitlines() if track.lyrics else find_synced_lyric_data(track)
 
 		if data is None:
 			self.cache_lyrics = ""
-			self.cache_key = track
+			self.cache_key = key
 			return ""
 		text = ""
 
@@ -26231,8 +26244,11 @@ class TimedLyricsToStatic:
 
 			text += LRC_WORD_STAMP_RE.sub("", line.split("]")[-1]).rstrip("\n") + "\n"
 
+		if use_romaji:
+			text = romanize_plain_lyrics(text)
+
 		self.cache_lyrics = text
-		self.cache_key = track
+		self.cache_key = key
 		return text
 
 class TimedLyricsRen:
@@ -26293,6 +26309,8 @@ class TimedLyricsRen:
 
 		try:
 			lines = parse_lrc_lines(data)
+			if self.prefs.lyrics_romaji:
+				lines = romanize_lrc_lines(lines)
 			self.data = [(line.time, line.text) for line in lines]
 			self.words = [line.words for line in lines]
 		except Exception:
@@ -26692,6 +26710,16 @@ class LyricVariantStore:
 			return track.lyrics
 		return variant.text
 
+	def display_plain_text(self, track: TrackClass | None) -> str:
+		"""Static lyrics formatted for display, with romaji when enabled."""
+		text = self.plain_text(track)
+		if not text:
+			return ""
+		stripped = strip_lrc_formatting(text)
+		if self.prefs.lyrics_romaji:
+			return romanize_plain_lyrics(stripped)
+		return stripped
+
 	def synced_lines(self, track: TrackClass) -> list[str] | None:
 		"""The LRC lines to show for a track, or None."""
 		variant = self.selected(track, True)
@@ -26936,7 +26964,7 @@ class MiniLyrics:
 
 		key = None
 		if track is not None:
-			key = (track.index, self.prefs.prefer_synced_lyrics, len(track.lyrics or ""), len(track.synced or ""))
+			key = (track.index, self.prefs.prefer_synced_lyrics, self.prefs.lyrics_romaji, len(track.lyrics or ""), len(track.synced or ""))
 		self.track = track
 		if key == self.source_key:
 			return
@@ -26956,8 +26984,11 @@ class MiniLyrics:
 			self.synced = True
 			self.entries = list(timed.data)
 		elif plain:
-			lines = strip_lrc_formatting(plain).strip("\n").splitlines()
-			self.entries = [(None, line.rstrip()) for line in lines]
+			stripped = strip_lrc_formatting(plain).strip("\n")
+			if self.prefs.lyrics_romaji:
+				self.entries = [(None, entry.rstrip()) for entry in romanize_plain_entries(stripped)]
+			else:
+				self.entries = [(None, line.rstrip()) for line in stripped.splitlines()]
 
 	def active_index(self) -> int:
 		"""Index of the synced line being sung, or -1."""
@@ -37924,6 +37955,12 @@ class Over:
 					prefs.lyrics_enables.append(name)
 		prefs.save_synced_to_lrc = rows.switch(prefs.save_synced_to_lrc, _("Save Synced to .lrc"))
 		prefs.save_lyrics_changes_to_files = rows.switch(prefs.save_lyrics_changes_to_files, _("Save lyrics edits to tags"))
+		lyrics_romaji = rows.switch(
+			prefs.lyrics_romaji, _("Romaji"),
+			_("Show romaji under Japanese lyrics"))
+		if lyrics_romaji != prefs.lyrics_romaji:
+			prefs.lyrics_romaji = lyrics_romaji
+			self.tauon.tauon_lyrics_relayout()
 
 	# --- Section bodies: System ---
 
@@ -51657,7 +51694,7 @@ class MetaBox:
 			self.gui.request_frame()
 
 		tw, th = self.ddt.get_text_wh(
-			strip_lrc_formatting(self.tauon.lyric_variants.plain_text(track)) + "\n",
+			self.tauon.lyric_variants.display_plain_text(track) + "\n",
 			self.tauon.lyric_font(self.prefs.lyrics_font_size), w - 50 * self.gui.scale, True)
 
 		oth = th
@@ -63942,6 +63979,8 @@ def main(holder: Holder) -> None:
 				prefs.lyrics_word_style = save[217]
 			if len(save) > 218 and save[218] is not None:
 				prefs.lyrics_word_estimate = save[218]
+			if len(save) > 220 and save[220] is not None:
+				prefs.lyrics_romaji = save[220]
 
 			del save
 			state_loaded = True
@@ -64905,6 +64944,7 @@ def main(holder: Holder) -> None:
 			_("Text Size"), tauon.lyrics_text_size_get,
 			lambda _ref=None: tauon.lyrics_text_size_step(-1), lambda _ref=None: tauon.lyrics_text_size_step(1))
 		menu.add(MenuItem(_("Centre Lyrics"), tauon.toggle_lyrics_centre, pass_ref=True, check_test=lambda: tauon.prefs.lyrics_centre))
+		menu.add(MenuItem(_("Romaji"), tauon.toggle_lyrics_romaji, pass_ref=True, check_test=lambda: tauon.prefs.lyrics_romaji))
 
 	def add_word_sync_sub(menu: Menu) -> None:
 		"""Word-by-word highlighting for synced lyrics"""
