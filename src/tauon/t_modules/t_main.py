@@ -281,6 +281,20 @@ from tauon.t_modules.t_lyrics import (  # noqa: E402
 	provides_synced,
 	uses_scraping,
 )
+from tauon.t_modules.t_romaji import (  # noqa: E402
+	READING_MODES,
+	furigana,
+	has_japanese_kana,
+	is_japanese,
+	load_tokenizer_async,
+	lrc_furigana,
+	plain_furigana,
+	reading_lrc_lines,
+	reading_plain_entries,
+	reading_plain_lyrics,
+	tokenizer_available,
+	tokenizer_loaded,
+)
 from tauon.t_modules.t_nowplaying_macos import MacNowPlayingHelper  # noqa: E402
 from tauon.t_modules.t_phazor import (  # noqa: E402
 	DSD_FORMATS,
@@ -8827,7 +8841,8 @@ class Tauon:
 		self.timed_lyrics_ren:                    TimedLyricsRen = TimedLyricsRen(tauon=self)
 		self.lyric_variants:                      LyricVariantStore = LyricVariantStore(tauon=self)
 		self.lyric_switcher:                      LyricSwitcher = LyricSwitcher(tauon=self)
-		self.synced_to_static_lyrics:             TimedLyricsToStatic = TimedLyricsToStatic()
+		self.lyric_ruby:                          LyricRuby = LyricRuby(tauon=self)
+		self.synced_to_static_lyrics:             TimedLyricsToStatic = TimedLyricsToStatic(tauon=self)
 		self.mini_mode:                           MiniMode = MiniMode(tauon=self)
 		self.mini_mode2:                          MiniMode2 = MiniMode2(tauon=self)
 		self.mini_mode3:                          MiniMode3 = MiniMode3(tauon=self)
@@ -9916,6 +9931,12 @@ class Tauon:
 	def toggle_lyrics_word_estimate(self, _ref: object = None) -> None:
 		self.prefs.lyrics_word_estimate ^= True
 		self.gui.request_frame()
+
+	def set_lyrics_reading(self, mode: str) -> None:
+		"""Pick how Japanese lyrics are shown; it stays for later tracks too."""
+		if mode in READING_MODES and mode != self.prefs.lyrics_reading:
+			self.prefs.lyrics_reading = mode
+			self.tauon_lyrics_relayout()
 
 	def prime_fonts(self) -> None:
 		self.lyric_fonts.clear()
@@ -23339,6 +23360,7 @@ class Tauon:
 			prefs.lyrics_word_style,  # 217
 			prefs.lyrics_word_estimate,  # 218
 			[(uuid, list(ids)) for uuid, ids in list(self.import_resorts)],  # 219
+			prefs.lyrics_reading,  # 220
 		]
 
 		for slot, value in db_snapshot.items():
@@ -26144,12 +26166,17 @@ class LyricsRenMini:
 		self.prefs = tauon.prefs
 		self.index: int = -1
 		self.text: str  = ""
+		self.ruby: tuple[tuple[int, int, str], ...] = ()
+		self.groups: tuple[str, ...] = ()
+		self.loading = False
 		self.to_reload: bool = False
 
 		self.lyrics_position = 0
 
 	def generate(self, index: int, w: float) -> None:
-		self.text = strip_lrc_formatting(self.tauon.lyric_variants.plain_text(self.pctl.master_library[index]))
+		shown = self.tauon.lyric_variants.display_plain(self.pctl.master_library[index])
+		self.loading = shown is None
+		self.text, self.ruby, self.groups = shown or ("", (), ())
 		self.lyrics_position = 0
 
 	def render(self, index: int, x: float, y: float, w: float, h: None, p: int) -> None:
@@ -26167,8 +26194,19 @@ class LyricsRenMini:
 		#	 if inp.mouse_wheel > 0:
 		#		 prefs.lyrics_font_size -= 1
 
-		align = 5 if self.prefs.lyrics_centre else 4
-		self.ddt.text((x, y, align, w), self.text, colour, self.tauon.lyric_font(self.prefs.lyrics_font_size), w - (w % 2), bg)
+		font = self.tauon.lyric_font(self.prefs.lyrics_font_size)
+		if self.loading:
+			self.tauon.lyric_ruby.spinner(x + w / 2, y + 40 * self.tauon.gui.scale, colour, bg)
+			return
+		if self.groups:
+			self.tauon.lyric_ruby.draw_groups(
+				(x, y, 5 if self.prefs.lyrics_centre else 4, w), self.groups, font, colour, bg, w - (w % 2),
+				self.tauon.lyric_variants.reading_mode() == "kana")
+			return
+		gap = self.tauon.lyric_ruby.gap(font) if self.ruby else 0
+		location = (x, y + gap, 5 if self.prefs.lyrics_centre else 4, w)
+		self.ddt.text(location, self.text, colour, font, w - (w % 2), bg, line_gap=gap)
+		self.tauon.lyric_ruby.draw(location, self.text, font, self.ruby, colour, bg, gap)
 
 class LyricsRen:
 
@@ -26179,6 +26217,9 @@ class LyricsRen:
 		self.prefs   = tauon.prefs
 		self.index = -1
 		self.text = ""
+		self.ruby: tuple[tuple[int, int, str], ...] = ()
+		self.groups: tuple[str, ...] = ()
+		self.loading = False
 		self.lrm     = tauon.lyrics_ren_mini
 
 		self.lyrics_position = 0
@@ -26186,9 +26227,25 @@ class LyricsRen:
 	def test_update(self, track_object: TrackClass) -> None:
 		if track_object.index != self.index or self.lrm.to_reload: # or self.text != track_object.lyrics:
 			self.index = track_object.index
-			self.text = strip_lrc_formatting(self.tauon.lyric_variants.plain_text(track_object))
+			shown = self.tauon.lyric_variants.display_plain(track_object)
+			self.loading = shown is None
+			self.text, self.ruby, self.groups = shown or ("", (), ())
 			self.lyrics_position = 0
 			self.lrm.to_reload = False
+
+	def gap(self) -> int:
+		"""Room above each row for furigana, or 0."""
+		return self.tauon.lyric_ruby.gap(self.tauon.lyric_font(17)) if self.ruby else 0
+
+	def height(self, w: int) -> int:
+		"""Height of the lyrics drawn at width w, plus a row of space after."""
+		font = self.tauon.lyric_font(17)
+		if self.groups:
+			kana = self.tauon.lyric_variants.reading_mode() == "kana"
+			_heights, total, _gap, row_h = self.tauon.lyric_ruby.group_layout(self.groups, font, w - 12, kana)
+			return total + row_h
+		gap = self.gap()
+		return self.ddt.get_text_wh(self.text + "\n", font, w, True, gap)[1] + gap
 
 	def render(self, x: int, y: int, w: int, h: int, p: int) -> None:
 		colour = self.colours.lyrics
@@ -26198,26 +26255,41 @@ class LyricsRen:
 		# if test_lumi(self.colours.lyrics_panel_background) < 0.5:
 		#	colour = self.colours.grey(40)
 		# TODO (Flynn): this used to check the gallery background & i don't even know why it did that much
-		align = 5 if self.prefs.lyrics_centre else 4
+		font = self.tauon.lyric_font(17)
+		if self.loading:
+			self.tauon.lyric_ruby.spinner(x + w / 2, y + 40 * self.tauon.gui.scale, colour, bg)
+			return
+		if self.groups:
+			self.tauon.lyric_ruby.draw_groups(
+				(x, y, 5 if self.prefs.lyrics_centre else 4, w - 12), self.groups, font, colour, bg, w,
+				self.tauon.lyric_variants.reading_mode() == "kana")
+			return
+		gap = self.gap()
 		# The drawer adds 12px of slack past the wrap width; keep within w
-		self.ddt.text((x, y, align, w - 12), self.text, colour, self.tauon.lyric_font(17), w, bg)
+		location = (x, y + gap, 5 if self.prefs.lyrics_centre else 4, w - 12)
+		self.ddt.text(location, self.text, colour, font, w, bg, line_gap=gap)
+		self.tauon.lyric_ruby.draw(location, self.text, font, self.ruby, colour, bg, gap)
 
 class TimedLyricsToStatic:
 
-	def __init__(self) -> None:
-		self.cache_key = None
+	def __init__(self, tauon: Tauon | None = None) -> None:
+		self.tauon = tauon
+		self.cache_key: tuple[TrackClass, str] | None = None
 		self.cache_lyrics = ""
 
 	def get(self, track: TrackClass) -> str:
 		if track.is_network:
 			return ""
-		if track == self.cache_key:
+		# Plain text: kana and romaji lines carry over, furigana can't
+		mode = self.tauon.lyric_variants.reading_mode() if self.tauon else "original"
+		key = (track, mode)
+		if key == self.cache_key:
 			return self.cache_lyrics
 		data = track.lyrics.splitlines() if track.lyrics else find_synced_lyric_data(track)
 
 		if data is None:
 			self.cache_lyrics = ""
-			self.cache_key = track
+			self.cache_key = key
 			return ""
 		text = ""
 
@@ -26231,8 +26303,11 @@ class TimedLyricsToStatic:
 
 			text += LRC_WORD_STAMP_RE.sub("", line.split("]")[-1]).rstrip("\n") + "\n"
 
+		# Runs off the UI thread, so the dictionary can load here
+		text = reading_plain_lyrics(text, mode)
+
 		self.cache_lyrics = text
-		self.cache_key = track
+		self.cache_key = key
 		return text
 
 class TimedLyricsRen:
@@ -26263,6 +26338,11 @@ class TimedLyricsRen:
 		self.estimated: dict[int, list[LyricWord]] = {}
 		self.word_spans: dict[tuple, tuple[list, list[tuple[int, float, float]]] | None] = {}
 		self.word_layout_key: tuple | None = None
+		# Furigana per line (furigana mode), and whether readings wait on the dictionary
+		self.ruby: list[tuple[tuple[int, int, str], ...]] = []
+		# Kana mode: lines whose original is drawn smaller above its kana
+		self.small_original: list[bool] = []
+		self.loading = False
 
 		self.scroll_position: int = 0
 
@@ -26285,6 +26365,9 @@ class TimedLyricsRen:
 		self.words = []
 		self.estimated = {}
 		self.word_spans = {}
+		self.ruby = []
+		self.small_original = []
+		self.loading = False
 		self.temp_scale = self.gui.scale
 
 		data = self.tauon.lyric_variants.synced_lines(track)
@@ -26293,6 +26376,18 @@ class TimedLyricsRen:
 
 		try:
 			lines = parse_lrc_lines(data)
+			store = self.tauon.lyric_variants
+			mode = store.reading_mode()
+			if mode != "original" and not store.readings_ready("\n".join(line.text for line in lines)):
+				# Show the lines once the dictionary loads; the views draw a spinner meanwhile
+				self.loading = True
+			elif mode == "furigana":
+				self.ruby = lrc_furigana(lines)
+			else:
+				read = reading_lrc_lines(lines, mode)
+				if mode == "kana":
+					self.small_original = [new.text != old.text for old, new in zip(lines, read, strict=True)]
+				lines = read
 			self.data = [(line.time, line.text) for line in lines]
 			self.words = [line.words for line in lines]
 		except Exception:
@@ -26307,6 +26402,9 @@ class TimedLyricsRen:
 
 		self.ready = True
 		return True
+
+	def has_small_original(self, i: int) -> bool:
+		return i < len(self.small_original) and self.small_original[i]
 
 	def falls_back_to_lines(self) -> bool:
 		"""Word highlighting is chosen but this track only gets whole lines."""
@@ -26330,7 +26428,7 @@ class TimedLyricsRen:
 		return words
 
 	def get_word_spans(
-		self, i: int, text: str, words: list[LyricWord], font: int, max_w: int,
+		self, i: int, text: str, words: list[LyricWord], font: int, max_w: int, line_gap: int = 0,
 	) -> tuple[list[tuple[int, int, int, int]], list[tuple[int, float, float]]] | None:
 		"""The line's rows, and (row, left, right) per word, relative to its draw location.
 		Edges reach halfway into the spaces between words, so the highlight
@@ -26339,7 +26437,7 @@ class TimedLyricsRen:
 		if key in self.word_spans:
 			return self.word_spans[key]
 		offsets = [o for word in words for o in (word.first, word.last)]
-		geometry = self.ddt.wrapped_text_geometry(text, font, max_w, self.prefs.lyrics_centre, offsets)
+		geometry = self.ddt.wrapped_text_geometry(text, font, max_w, self.prefs.lyrics_centre, offsets, line_gap)
 		spans = None
 		if geometry is not None:
 			rows, positions = geometry
@@ -26364,11 +26462,11 @@ class TimedLyricsRen:
 
 	def draw_word_line(
 		self, location: list[int], text: str, words: list[LyricWord], i: int, t: float,
-		font: int, allowed_width: int, bg: ColourRGBA,
+		font: int, allowed_width: int, bg: ColourRGBA, line_gap: int = 0, dim: bool = False,
 	) -> bool:
 		"""Draw the active line with sung words in the active colour. False if
 		the layout couldn't be measured, so the caller draws a plain line."""
-		layout = self.get_word_spans(i, text, words, font, location[3])
+		layout = self.get_word_spans(i, text, words, font, location[3], line_gap)
 		if layout is None:
 			return False
 		rows, spans = layout
@@ -26402,6 +26500,9 @@ class TimedLyricsRen:
 
 		sung = self.colours.active_lyric
 		unsung = self.colours.lyrics
+		if dim:
+			sung = self.tauon.lyric_ruby.dim(sung, bg)
+			unsung = self.tauon.lyric_ruby.dim(unsung, bg)
 		parts = (
 			(sung, (ox, oy, ow, band_top - oy)),                         # rows above
 			(sung, (ox, band_top, sx - ox, band_bottom - band_top)),     # sung part of the row
@@ -26413,7 +26514,7 @@ class TimedLyricsRen:
 				if cw <= 0 or ch <= 0:
 					continue
 				sdl3.set_render_clip_rect(renderer, sdl3.Rect(round(cx), round(cy), round(cw), round(ch)))
-				self.ddt.text(location, text, colour, font, allowed_width, bg)
+				self.ddt.text(location, text, colour, font, allowed_width, bg, line_gap=line_gap)
 		finally:
 			sdl3.set_render_clip_rect(renderer, old_clip)
 		return True
@@ -26507,19 +26608,25 @@ class TimedLyricsRen:
 				else:
 					line_active = len(self.data) - 1
 
+		# Room above each row for furigana
+		gap = self.tauon.lyric_ruby.gap(font_size) if any(self.ruby) else 0
+
 		# record line heights so we can perfectly center the active lyric
 		if not self.line_heights or self.temp_scale != self.gui.scale or self.temp_w != w or self.temp_side_panel != side_panel or self.temp_font != font_size:
 			self.scroll_position = scroll_to
 			self.line_heights = []
 			for i, line in enumerate(self.data):
-				drop_w, line_h = self.ddt.get_text_wh(line[1], font_size, allowed_width, True)
-				self.line_heights.append( line_h + spacing )
+				if self.has_small_original(i):
+					line_h = self.tauon.lyric_ruby.entry_height(line[1], font_size, allowed_width, True)
+				else:
+					drop_w, line_h = self.ddt.get_text_wh(line[1], font_size, allowed_width, True, gap)
+				self.line_heights.append( line_h + gap + spacing )
 			self.temp_scale = self.gui.scale
 			self.temp_w = w
 			self.temp_side_panel = side_panel
 			self.temp_font = font_size
 
-		word_layout_key = (font_size, allowed_width, self.prefs.lyrics_centre, self.gui.scale)
+		word_layout_key = (font_size, allowed_width, self.prefs.lyrics_centre, self.gui.scale, gap)
 		if word_layout_key != self.word_layout_key:
 			self.word_layout_key = word_layout_key
 			self.word_spans = {}
@@ -26554,7 +26661,9 @@ class TimedLyricsRen:
 		center = y_center + self.scroll_position
 		# scroll position refers to y offset (in pixels) from the active lyric
 
-		for i, line in enumerate(self.data):
+		if self.loading:
+			self.tauon.lyric_ruby.spinner(x + allowed_width / 2, y_center, self.colours.lyrics, bg)
+		for i, line in enumerate([] if self.loading else self.data):
 			# determine y val
 			possible_y = center - \
 				sum( self.line_heights[i: max(0,line_active) ] ) + \
@@ -26570,14 +26679,24 @@ class TimedLyricsRen:
 				if i == line_active and highlight:
 					colour = self.colours.active_lyric
 
-				location = [ round(x), round(possible_y), 5 if self.prefs.lyrics_centre else 4, allowed_width - 12 ]
+				location = [ round(x), round(possible_y + gap), 5 if self.prefs.lyrics_centre else 4, allowed_width - 12 ]
 				# see t_draw.py -> __draw_text_cairo -> line that says #Hack
 				text = line[1]
 				if text.rstrip() == "":
 					text = "♪♪♪"
 				words = self.line_words(i) if i == line_active and highlight else []
-				if not words or not self.draw_word_line(location, text, words, i, test_time, font_size, allowed_width, bg):
-					self.ddt.text(location, text, colour, font_size, allowed_width, bg)
+				if self.has_small_original(i):
+					# Kana mode: the original smaller, with any word highlight, then its kana
+					original, below = text.split("\n", 1)
+					small = self.tauon.lyric_ruby.original_font(font_size)
+					if not words or not self.draw_word_line(location, original, words, i, test_time, small, allowed_width, bg, dim=True):
+						self.ddt.text(location, original, self.tauon.lyric_ruby.dim(colour, bg), small, allowed_width, bg)
+					below_y = location[1] + self.ddt.get_text_wh(original, small, allowed_width, True)[1] + self.tauon.lyric_ruby.part_gap()
+					self.ddt.text([location[0], below_y, *location[2:]], below, colour, font_size, allowed_width, bg)
+				elif not words or not self.draw_word_line(location, text, words, i, test_time, font_size, allowed_width, bg, gap):
+					self.ddt.text(location, text, colour, font_size, allowed_width, bg, line_gap=gap)
+				if gap and i < len(self.ruby):
+					self.tauon.lyric_ruby.draw(location, text, font_size, self.ruby[i], colour, bg, gap)
 				if words:
 					self.word_wake(words, test_time)
 
@@ -26625,6 +26744,8 @@ class LyricVariantStore:
 		self.extras: dict[int, tuple[float, list[LyricVariant]]] = {}
 		self.pending: set[int] = set()
 		self.merged: dict[int, tuple[str, str, list[LyricVariant], list[LyricVariant]]] = {}
+		self.japanese_key: tuple | None = None
+		self.japanese = False
 
 	def _scannable(self, track: TrackClass) -> bool:
 		if track.file_ext == "SUB":
@@ -26692,6 +26813,62 @@ class LyricVariantStore:
 			return track.lyrics
 		return variant.text
 
+	def reading_mode(self) -> str:
+		"""How Japanese lyrics are shown: the chosen mode, or "original" without Janome."""
+		mode = self.prefs.lyrics_reading
+		return mode if mode in READING_MODES and tokenizer_available() else "original"
+
+	def readings_ready(self, text: str) -> bool:
+		"""Whether readings for text can be made now. If the dictionary still has
+		to load, starts loading it in the background and returns False; the
+		renderers reload once it's in."""
+		if self.reading_mode() == "original" or tokenizer_loaded() or not has_japanese_kana(text):
+			return True
+		load_tokenizer_async(self.reload_renderers)
+		return False
+
+	def offers_readings(self, track: TrackClass | None, synced: bool) -> bool:
+		"""Whether the lyrics shown for track are Japanese, so the reading modes apply."""
+		if track is None or not tokenizer_available():
+			return False
+		if synced:
+			timed = self.tauon.timed_lyrics_ren
+			if timed.index != track.index or not timed.ready:
+				return False
+			source: object = timed.data
+		else:
+			source = self.plain_text(track)
+		key = (track.index, synced, id(source))
+		if key != self.japanese_key:
+			self.japanese_key = key
+			if synced:
+				self.japanese = any(has_japanese_kana(line[1]) for line in timed.data)
+			else:
+				self.japanese = has_japanese_kana(source)
+		return self.japanese
+
+	def display_plain(
+		self, track: TrackClass | None,
+	) -> tuple[str, tuple[tuple[int, int, str], ...], tuple[str, ...]] | None:
+		"""Static lyrics to draw, their furigana, and with kana or romaji the groups
+		of a line and its reading to draw spaced apart. None while the dictionary loads."""
+		text = self.plain_text(track)
+		if not text:
+			return "", (), ()
+		stripped = strip_lrc_formatting(text)
+		mode = self.reading_mode()
+		if mode == "original":
+			return stripped, (), ()
+		if not self.readings_ready(stripped):
+			return None
+		if mode == "furigana":
+			return stripped, plain_furigana(stripped), ()
+		groups = reading_plain_entries(stripped, mode)
+		if not any("\n" in group for group in groups):
+			# No line got a reading
+			return stripped, (), ()
+		return "\n".join(groups), (), groups
+
 	def synced_lines(self, track: TrackClass) -> list[str] | None:
 		"""The LRC lines to show for a track, or None."""
 		variant = self.selected(track, True)
@@ -26727,6 +26904,197 @@ class LyricVariantStore:
 		self.gui.request_frame()
 
 
+class LyricRuby:
+	"""Furigana over lyrics drawn by ddt.text, in a font about two thirds the
+	size; static lyrics drawn as spaced groups of a line and its reading; and the
+	spinner the lyrics views show while the dictionary loads."""
+
+	SIZE = 0.65
+	# In kana mode, the original line above its kana is drawn smaller and dimmer
+	KANA_ORIGINAL = 0.85
+	KANA_ORIGINAL_ALPHA = 170
+
+	def __init__(self, tauon: Tauon) -> None:
+		self.ddt = tauon.ddt
+		self.gui = tauon.gui
+		self.window_size = tauon.window_size
+		self.group_layouts: dict[tuple, tuple[list[int], int, int, int]] = {}
+		self.fonts: dict[tuple[int, float], tuple[int, str]] = {}
+		self.metrics: dict[int, tuple[int, int]] = {}
+		self.offsets: dict[int, int] = {}
+		self.geometry: dict[tuple, tuple[list, list] | None] = {}
+
+	def font(self, font: int) -> int:
+		"""The reading font for a lyrics font."""
+		return self.scaled_font(font, self.SIZE)
+
+	def original_font(self, font: int) -> int:
+		"""The font for an original line shown above its kana."""
+		return self.scaled_font(font, self.KANA_ORIGINAL)
+
+	def scaled_font(self, font: int, factor: float) -> int:
+		"""A font handle for the lyrics font at factor times its size."""
+		if font not in self.ddt.f_dict:
+			return font
+		name, _offset, size = self.ddt.f_dict[font]
+		entry = self.fonts.get((font, factor))
+		if entry is not None and entry[1] == name:
+			return entry[0]
+		handle = entry[0] if entry is not None else 970000 + len(self.fonts)
+		self.ddt.prime_font(name.rsplit(" ", 1)[0], max(5.0, size / self.ddt.scale * factor), handle)
+		self.fonts[(font, factor)] = (handle, name)
+		self.metrics.pop(handle, None)
+		self.offsets.clear()
+		self.geometry.clear()
+		return handle
+
+	def _metrics(self, ruby_font: int) -> tuple[int, int]:
+		"""(room needed above a row, y offset) for the reading font."""
+		metrics = self.metrics.get(ruby_font)
+		if metrics is None:
+			_w, h = self.ddt.get_text_wh("あ", ruby_font, 1000)
+			# Readings overlap the row's top leading by 2px, less 1px of padding above the text
+			metrics = (max(1, h - round(2 * self.gui.scale) + round(self.gui.scale)), self.ddt.get_y_offset("あ", ruby_font, 1000))
+			self.metrics[ruby_font] = metrics
+		return metrics
+
+	def gap(self, font: int) -> int:
+		"""Room to leave above each row of a lyrics font for its readings."""
+		return self._metrics(self.font(font))[0]
+
+	def _reading(self, cx: float, row_top: float, reading: str, font: int, colour: ColourRGBA, bg: ColourRGBA) -> None:
+		ruby_font = self.font(font)
+		gap, y_off = self._metrics(ruby_font)
+		self.ddt.text((round(cx), round(row_top - gap + y_off), 2), reading, colour, ruby_font, bg=bg)
+
+	def draw(
+		self, location: tuple | list, text: str, font: int, spans: tuple[tuple[int, int, str], ...],
+		colour: ColourRGBA, bg: ColourRGBA, line_gap: int,
+	) -> None:
+		"""Readings over text drawn by ddt.text(location, text, ..., line_gap=line_gap), align 4 or 5."""
+		if not spans or not line_gap:
+			return
+		key = (text, font, location[3], location[2] == 5, line_gap)
+		if key not in self.geometry:
+			if len(self.geometry) > 128:
+				self.geometry.clear()
+			offsets = [offset for start, end, _reading in spans for offset in (start, end)]
+			self.geometry[key] = self.ddt.wrapped_text_geometry(text, font, location[3], location[2] == 5, offsets, line_gap)
+		geometry = self.geometry[key]
+		if geometry is None:
+			return
+		rows, positions = geometry
+		x, y = location[0], location[1]
+		for k, (_start, _end, reading) in enumerate(spans):
+			row, left = positions[k * 2]
+			end_row, right = positions[k * 2 + 1]
+			if end_row != row or right < left:
+				right = rows[row][3]
+			self._reading(x + (left + right) / 2, y + rows[row][0], reading, font, colour, bg)
+
+	def draw_row(
+		self, left: float, y: float, row: str, start: int, spans: tuple[tuple[int, int, str], ...],
+		font: int, colour: ColourRGBA, bg: ColourRGBA,
+	) -> None:
+		"""Readings over one row drawn by ddt.text((left, y), row, ...), where row
+		is the lyric line's text from offset start."""
+		y_off = self.offsets.get(font)
+		if y_off is None:
+			y_off = self.offsets[font] = self.ddt.get_y_offset("あ", font, 1000)
+		end = start + len(row)
+		for span_start, span_end, reading in spans:
+			if span_end <= start or span_start >= end:
+				continue
+			a = max(span_start, start) - start
+			b = min(span_end, end) - start
+			x1 = left + (self.ddt.get_text_w(row[:a], font) if a else 0)
+			x2 = left + self.ddt.get_text_w(row[:b], font)
+			self._reading((x1 + x2) / 2, y - y_off, reading, font, colour, bg)
+
+	def split_original(self, text: str, font: int, small: bool) -> list[tuple[str, int]]:
+		"""The parts of an entry to draw and their fonts: with small, the original
+		line in the smaller font and the lines below it (its kana) in font."""
+		if small and "\n" in text:
+			original, below = text.split("\n", 1)
+			return [(original, self.original_font(font)), (below, font)]
+		return [(text, font)]
+
+	def dim(self, colour: ColourRGBA, bg: ColourRGBA) -> ColourRGBA:
+		"""The colour of an original line shown above its kana."""
+		return alpha_blend(ColourRGBA(colour.r, colour.g, colour.b, self.KANA_ORIGINAL_ALPHA), bg)
+
+	def part_gap(self) -> int:
+		"""Space between an original line and its kana."""
+		return round(2 * self.gui.scale)
+
+	def entry_height(self, text: str, font: int, width: int, small: bool) -> int:
+		"""Height of an entry drawn by draw_entry, measured at width as get_text_wh takes it."""
+		parts = self.split_original(text, font, small)
+		return sum(self.ddt.get_text_wh(part, part_font, width, True)[1] for part, part_font in parts) + self.part_gap() * (len(parts) - 1)
+
+	def draw_entry(
+		self, location: tuple | list, text: str, font: int, colour: ColourRGBA, bg: ColourRGBA, max_w: int,
+		small: bool, measure_w: int,
+	) -> None:
+		"""Draw an entry, with the original line smaller when small. measure_w is
+		the width its height is measured at (location[3] plus ddt.text's slack)."""
+		x, y, *rest = location
+		for part, part_font in self.split_original(text, font, small):
+			part_colour = self.dim(colour, bg) if part_font != font else colour
+			self.ddt.text((x, y, *rest), part, part_colour, part_font, max_w, bg)
+			y += self.ddt.get_text_wh(part, part_font, measure_w, True)[1] + self.part_gap()
+
+	def group_layout(
+		self, groups: tuple[str, ...], font: int, width: int, small: bool = False,
+	) -> tuple[list[int], int, int, int]:
+		"""(height of each group, total height, gap between groups, row height) for
+		groups drawn by draw_groups at wrap width (the width in location[3])."""
+		key = (groups, font, width, small, self.ddt.f_dict.get(font))
+		layout = self.group_layouts.get(key)
+		if layout is None:
+			if len(self.group_layouts) > 16:
+				self.group_layouts.clear()
+			row_h = self.ddt.get_text_wh("あ", font, 1000)[1]
+			gap = round(row_h * 0.6)
+			# ddt.text wraps 12px past the width it's given
+			heights = [self.entry_height(group, font, round(width + 12), small) if group.strip() else row_h for group in groups]
+			layout = (heights, sum(heights) + gap * max(0, len(groups) - 1), gap, row_h)
+			self.group_layouts[key] = layout
+		return layout
+
+	def draw_groups(
+		self, location: tuple, groups: tuple[str, ...], font: int, colour: ColourRGBA, bg: ColourRGBA, max_w: int,
+		small: bool = False,
+	) -> None:
+		"""Static lyrics with readings: each line and its reading kept together, with
+		space between them. location is (x, y, align 4 or 5, wrap width). With
+		small, each original line is drawn smaller than its kana."""
+		heights, _total, gap, _row_h = self.group_layout(groups, font, location[3], small)
+		x, y, align, width = location
+		bottom = self.window_size[1]
+		for group, height in zip(groups, heights, strict=True):
+			if y > bottom:
+				break
+			if group.strip() and y + height > 0:
+				self.draw_entry((x, y, align, width), group, font, colour, bg, max_w, small, round(width + 12))
+			y += height + gap
+
+	def spinner(self, cx: float, cy: float, colour: ColourRGBA, bg: ColourRGBA) -> None:
+		"""A ring of dots with a fading tail, turning while the dictionary loads."""
+		s = self.gui.scale
+		count = 8
+		radius = 9 * s
+		dot = max(2, round(3 * s))
+		head = int(time.monotonic() * 12) % count
+		for i in range(count):
+			angle = math.tau * i / count
+			alpha = round(255 * (1 - 0.85 * ((head - i) % count) / count))
+			self.ddt.rect(
+				(round(cx + math.cos(angle) * radius - dot / 2), round(cy + math.sin(angle) * radius - dot / 2), dot, dot),
+				alpha_blend(ColourRGBA(colour.r, colour.g, colour.b, alpha), bg))
+		self.gui.request_frame()
+
+
 class LyricSwitcher:
 	"""Lyrics picker in the top right of a lyrics view, shown when the track has
 	more than one variant. The selected chip is solid, the others are outlined;
@@ -26747,12 +27115,17 @@ class LyricSwitcher:
 		self.fields = tauon.fields
 		self.colours = tauon.colours
 		self.font = 211
-		self.layout: list[tuple[tuple[int, int, int, int], LyricVariant, bool]] = []
+		# Chips: a lyrics variant, or a reading mode for Japanese lyrics
+		self.layout: list[tuple[tuple[int, int, int, int], LyricVariant | str, bool]] = []
 		self.bg: ColourRGBA | None = None
 		self.icons_only = False
 
-	def label(self, variant: LyricVariant) -> str:
-		return variant.label or (_("Synced") if variant.synced else _("Plain"))
+	def label(self, item: LyricVariant | str) -> str:
+		if isinstance(item, str):
+			return {
+				"original": _("Original"), "furigana": _("Furigana"), "kana": _("Kana"), "romaji": _("Romaji"),
+			}[item]
+		return item.label or (_("Synced") if item.synced else _("Plain"))
 
 	def begin(
 		self, track: TrackClass | None, rect: tuple[float, float, float, float], showing_synced: bool,
@@ -26767,9 +27140,12 @@ class LyricSwitcher:
 			return 0
 		variants = self.tauon.lyric_variants.variants(track)
 		if len(variants) < 2:
+			variants = []
+		readings = self.tauon.lyric_variants.offers_readings(track, showing_synced)
+		if not variants and not readings:
 			return 0
 		# Choose from this list; the store's list can be replaced by a finished scan
-		active = choose_variant(variants, showing_synced, self.tauon.prefs.lyrics_language)
+		active = choose_variant(variants, showing_synced, self.tauon.prefs.lyrics_language) if variants else None
 
 		s = self.gui.scale
 		pad = round(7 * s)
@@ -26781,7 +27157,7 @@ class LyricSwitcher:
 		right = x + w - round(6 * s) - round(inset_right)
 		top = y + margin + round(inset_top)
 		avail = max(seg_h, right - x - margin)
-		self.icons_only = not any(variant.label for variant in variants)
+		self.icons_only = bool(variants) and not any(variant.label for variant in variants)
 
 		# Right to left, starting a new row below only if the view is too narrow for one
 		row_x = right
@@ -26798,14 +27174,33 @@ class LyricSwitcher:
 			self.layout.append((seg, variant, variant is active))
 			self.fields.add(seg)
 			row_x -= seg_w + gap
+
+		# Reading modes on a row of their own, below the variants
+		if readings:
+			if variants:
+				row_y += seg_h + gap
+			row_x = right
+			mode = self.tauon.lyric_variants.reading_mode()
+			for item in reversed(READING_MODES):
+				seg_w = min(avail, self.ddt.get_text_w(self.label(item), self.font) + pad * 2)
+				if row_x != right and row_x - seg_w < right - avail:
+					row_x = right
+					row_y += seg_h + gap
+				seg = (row_x - seg_w, row_y, seg_w, seg_h)
+				self.layout.append((seg, item, item == mode))
+				self.fields.add(seg)
+				row_x -= seg_w + gap
 		self.layout.reverse()
 
 		if self.inp.mouse_click:
-			for seg, variant, selected in self.layout:
+			for seg, item, selected in self.layout:
 				if self.coll(seg):
 					self.inp.mouse_click = False
 					if not selected:
-						self.tauon.lyric_variants.select(variant)
+						if isinstance(item, str):
+							self.tauon.set_lyrics_reading(item)
+						else:
+							self.tauon.lyric_variants.select(item)
 					self.gui.request_frame()
 					break
 		return row_y + seg_h + round(6 * s) - y
@@ -26846,11 +27241,12 @@ class LyricSwitcher:
 				colour = text if hover else alpha_blend(ColourRGBA(text.r, text.g, text.b, 160), fill)
 			self.ddt.bordered_rect((x + line, y + line, w - line * 2, h - line * 2), fill, border, line)
 
-			if self.icons_only:
+			reading = isinstance(variant, str)
+			if self.icons_only and not reading:
 				self.icon(x + (w - round(8 * s)) // 2, y + h // 2, variant.synced, selected, colour, fill, round(8 * s))
 				continue
 			tx = x + pad
-			if variant.synced:
+			if not reading and variant.synced:
 				self.icon(tx - round(1 * s), y + h // 2, True, selected, colour, fill, round(7 * s))
 				tx += round(10 * s)
 			ty = y + (h - round(15 * s)) // 2 - round(1 * s)
@@ -26880,9 +27276,16 @@ class MiniLyrics:
 		self.track: TrackClass | None = None
 		self.synced = False
 		self.entries: list[tuple[float | None, str]] = []
+		# Furigana per entry, kana-mode entries whose original is drawn smaller,
+		# and whether readings wait on the dictionary
+		self.ruby: list[tuple[tuple[int, int, str], ...]] = []
+		self.small_original: list[bool] = []
+		self.loading = False
 
 		self.layout_key: tuple | None = None
-		self.layouts: list[list[tuple[str, int, int]]] = []
+		# Per entry: wrapped rows as (text, y, height, offset of the text in the entry, font)
+		self.layouts: list[list[tuple[str, int, int, int, int]]] = []
+		self.ruby_gap = 0
 		self.tops: list[int] = []
 		self.heights: list[int] = []
 		self.gap = 0
@@ -26936,12 +27339,15 @@ class MiniLyrics:
 
 		key = None
 		if track is not None:
-			key = (track.index, self.prefs.prefer_synced_lyrics, len(track.lyrics or ""), len(track.synced or ""))
+			key = (track.index, self.prefs.prefer_synced_lyrics, self.prefs.lyrics_reading, len(track.lyrics or ""), len(track.synced or ""))
 		self.track = track
 		if key == self.source_key:
 			return
 		self.source_key = key
 		self.entries = []
+		self.ruby = []
+		self.small_original = []
+		self.loading = False
 		self.synced = False
 		self.layout_key = None
 		self.follow_key = None
@@ -26955,9 +27361,23 @@ class MiniLyrics:
 		if (self.prefs.prefer_synced_lyrics or not plain) and timed.generate(track):
 			self.synced = True
 			self.entries = list(timed.data)
+			self.ruby = list(timed.ruby)
+			self.small_original = list(timed.small_original)
+			self.loading = timed.loading
 		elif plain:
-			lines = strip_lrc_formatting(plain).strip("\n").splitlines()
-			self.entries = [(None, line.rstrip()) for line in lines]
+			stripped = strip_lrc_formatting(plain).strip("\n")
+			store = self.tauon.lyric_variants
+			mode = store.reading_mode()
+			self.loading = not store.readings_ready(stripped)
+			if mode in ("original", "furigana") or self.loading:
+				lines = [line.rstrip() for line in stripped.splitlines()]
+				if mode == "furigana" and not self.loading and has_japanese_kana(stripped):
+					self.ruby = [furigana(line) if is_japanese(line, entire_lyrics_has_kana=True) else () for line in lines]
+			else:
+				lines = [entry.rstrip() for entry in reading_plain_entries(stripped, mode)]
+				if mode == "kana":
+					self.small_original = ["\n" in line for line in lines]
+			self.entries = [(None, line) for line in lines]
 
 	def active_index(self) -> int:
 		"""Index of the synced line being sung, or -1."""
@@ -26984,7 +27404,9 @@ class MiniLyrics:
 		return max(0.0, min(1.0, (self.tauon.get_real_time() - start) / span))
 
 	def _layout(self, font: int, width: int, gap: int) -> None:
-		key = (self.source_key, font, width, gap, self.gui.scale)
+		# Room above each row for furigana
+		ruby_gap = self.tauon.lyric_ruby.gap(font) if any(self.ruby) else 0
+		key = (self.source_key, font, width, gap, ruby_gap, self.gui.scale)
 		if key == self.layout_key:
 			return
 		self.layout_key = key
@@ -26992,9 +27414,10 @@ class MiniLyrics:
 		self.tops = []
 		self.heights = []
 		self.gap = gap
+		self.ruby_gap = ruby_gap
 		blank = round(9 * self.gui.scale)
 		y = 0
-		for entry in self.entries:
+		for i, entry in enumerate(self.entries):
 			text = entry[1]
 			if not text.strip():
 				if not self.synced:
@@ -27004,9 +27427,23 @@ class MiniLyrics:
 					y += blank
 					continue
 				text = "♪"
-			lines = [
-				(line.lstrip("\n\r  "), line_y, line_h)
-				for line, line_y, line_h in self.ddt.get_wrapped_layout(text, font, width)]
+			small = i < len(self.small_original) and self.small_original[i]
+			lines = []
+			offset = 0
+			part_y = 0
+			parts = self.tauon.lyric_ruby.split_original(text, font, True) if small else [(text, font)]
+			for part, part_font in parts:
+				rows = self.ddt.get_wrapped_layout(part, part_font, width)
+				for k, (line, line_y, line_h) in enumerate(rows):
+					row = line.lstrip("\n\r\u2028\u2029")
+					lines.append((row, part_y + line_y + ruby_gap * (k + 1), line_h, offset + len(line) - len(row), part_font))
+					offset += len(line)
+				if rows:
+					part_y += rows[-1][1] + rows[-1][2] + ruby_gap * len(rows)
+				if small:
+					part_y += self.tauon.lyric_ruby.part_gap()
+				# The newline between the original and its kana
+				offset += 1
 			height = lines[-1][1] + lines[-1][2] + gap if lines else blank
 			self.layouts.append(lines)
 			self.tops.append(y)
@@ -27043,6 +27480,11 @@ class MiniLyrics:
 		if reserved:
 			y += reserved
 			h = max(1, h - reserved)
+
+		if self.loading:
+			self.tauon.lyric_ruby.spinner(x + w / 2, y + h / 2, colour_for(0, True), bg)
+			switcher.end()
+			return
 
 		active = self.active_index()
 		if self.synced:
@@ -27092,11 +27534,17 @@ class MiniLyrics:
 			is_active = i == active
 			distance = abs(i - active) if active >= 0 else i + 1
 			colour = colour_for(distance, is_active)
-			for line, line_y, _line_h in lines:
+			spans = self.ruby[i] if i < len(self.ruby) else ()
+			for line, line_y, _line_h, offset, line_font in lines:
+				# Rows in another font are an original above its kana
+				row_colour = self.tauon.lyric_ruby.dim(colour, bg) if line_font != font else colour
 				if centre:
-					self.ddt.text((text_x, entry_y + line_y, 2), line, colour, font, text_w, bg)
+					self.ddt.text((text_x, entry_y + line_y, 2), line, row_colour, line_font, text_w, bg)
 				else:
-					self.ddt.text((text_x, entry_y + line_y), line, colour, font, text_w, bg)
+					self.ddt.text((text_x, entry_y + line_y), line, row_colour, line_font, text_w, bg)
+				if spans:
+					left = text_x - self.ddt.get_text_w(line, line_font) / 2 if centre else text_x
+					self.tauon.lyric_ruby.draw_row(left, entry_y + line_y, line, offset, spans, line_font, colour, bg)
 			if decorate is not None:
 				decorate(i, entry_y, entry_h - self.gap, is_active)
 			if self.synced and self.inp.mouse_click and self.coll(self.scroll_rect) and self.coll((x, entry_y, w, entry_h)):
@@ -41997,7 +42445,7 @@ class MiniModeSignal:
 			if not is_active:
 				return
 			self.ddt.rect((text_x - round(10 * scale), line_y + round(2 * scale), round(3 * scale), max(1, text_h - round(2 * scale))), primary)
-			line_w = max((self.ddt.get_text_w(line, font) or 0 for line, _line_y, _line_h in lyrics.layouts[i]), default=0)
+			line_w = max((self.ddt.get_text_w(row[0], row[4]) or 0 for row in lyrics.layouts[i]), default=0)
 			fill = round(min(line_w, text_w) * lyrics.line_progress(i))
 			if fill > 0:
 				self.ddt.rect((text_x, line_y + text_h + round(1 * scale), fill, max(1, round(2 * scale))), secondary)
@@ -51656,9 +52104,15 @@ class MetaBox:
 
 			self.gui.request_frame()
 
-		tw, th = self.ddt.get_text_wh(
-			strip_lrc_formatting(self.tauon.lyric_variants.plain_text(track)) + "\n",
-			self.tauon.lyric_font(self.prefs.lyrics_font_size), w - 50 * self.gui.scale, True)
+		lyrics_font = self.tauon.lyric_font(self.prefs.lyrics_font_size)
+		shown_text, shown_ruby, shown_groups = self.tauon.lyric_variants.display_plain(track) or ("", (), ())
+		if shown_groups:
+			_heights, th, _gap, row_h = self.tauon.lyric_ruby.group_layout(
+				shown_groups, lyrics_font, w - 50 * self.gui.scale, self.tauon.lyric_variants.reading_mode() == "kana")
+			th += row_h
+		else:
+			ruby_gap = self.tauon.lyric_ruby.gap(lyrics_font) if shown_ruby else 0
+			th = self.ddt.get_text_wh(shown_text + "\n", lyrics_font, w - 50 * self.gui.scale, True, ruby_gap)[1] + ruby_gap
 
 		oth = th
 
@@ -56041,7 +56495,7 @@ class Showcase:
 					self.lyrics_ren.lyrics_position -= 35 * self.gui.scale
 
 				self.lyrics_ren.test_update(track)
-				tw, th = self.ddt.get_text_wh(self.lyrics_ren.text + "\n", self.tauon.lyric_font(17), w, True)
+				th = self.lyrics_ren.height(w)
 
 				self.lyrics_ren.lyrics_position = max(self.lyrics_ren.lyrics_position, th * -1 + 100 * self.gui.scale)
 				self.lyrics_ren.lyrics_position = min(self.lyrics_ren.lyrics_position, 70 * self.gui.scale)
@@ -63942,6 +64396,8 @@ def main(holder: Holder) -> None:
 				prefs.lyrics_word_style = save[217]
 			if len(save) > 218 and save[218] is not None:
 				prefs.lyrics_word_estimate = save[218]
+			if len(save) > 220 and save[220] in READING_MODES:
+				prefs.lyrics_reading = save[220]
 
 			del save
 			state_loaded = True

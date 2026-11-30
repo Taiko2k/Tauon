@@ -33,6 +33,8 @@ import requests
 from bs4 import BeautifulSoup
 from unidecode import unidecode
 
+from tauon.t_modules.t_romaji import has_japanese_kana, romanize_japanese
+
 
 def ovh(
 	artist: str, title: str, user_agent: str = "unused here but it needs to exist in every lyrics function"
@@ -237,17 +239,40 @@ def lrclib(artist: str, title: str, user_agent: str = "TauonMusicBox/Devel") -> 
 		"User-Agent": user_agent,
 	}
 
-	p = {
-		"track_name": title,
-		"artist_name": artist,
-	}
+	def _query(track_name: str, artist_name: str) -> tuple[str, str]:
+		p = {
+			"track_name": track_name,
+			"artist_name": artist_name,
+		}
+		r = requests.get("https://lrclib.net/api/get", headers=h, params=p, timeout=10)
+		if r.status_code == HTTPStatus.OK:
+			plain = r.json().get("plainLyrics") or ""
+			synced = r.json().get("syncedLyrics") or ""
+			if plain or synced:
+				return plain, synced
+		return "", ""
 
-	r = requests.get("https://lrclib.net/api/get", headers=h, params=p, timeout=10)
-	if r.status_code == HTTPStatus.OK:
-		p = r.json().get("plainLyrics")
-		s = r.json().get("syncedLyrics")
-		if p or s:
-			return p, s
+	plain, synced = _query(title, artist)
+	if plain or synced:
+		return plain, synced
+
+	# Try romaji title/artist if the exact lookup missed
+	if has_japanese_kana(title) or has_japanese_kana(artist):
+		rom_title = romanize_japanese(title) if has_japanese_kana(title) else title
+		rom_artist = romanize_japanese(artist) if has_japanese_kana(artist) else artist
+		if rom_title and rom_title.lower() != title.lower():
+			plain, synced = _query(rom_title, artist)
+			if plain or synced:
+				return plain, synced
+			if rom_artist and rom_artist.lower() != artist.lower():
+				plain, synced = _query(rom_title, rom_artist)
+				if plain or synced:
+					return plain, synced
+		elif rom_artist and rom_artist.lower() != artist.lower():
+			plain, synced = _query(title, rom_artist)
+			if plain or synced:
+				return plain, synced
+
 	return "", ""
 
 
