@@ -321,3 +321,41 @@ def test_lrclib_search_failure_keeps_line_sync(monkeypatch: pytest.MonkeyPatch) 
 		"plainLyrics": "Hi", "syncedLyrics": "[00:01.00]Hi", "hasWordSync": False}})
 
 	assert t_lyrics.lrclib("Artist", "Song") == ("Hi", "[00:01.00]Hi")
+
+
+def test_loose_romaji_folds_spelling_variants() -> None:
+	assert t_lyrics._loose_romaji("miki to P") == t_lyrics._loose_romaji("Mikito P")
+	assert t_lyrics._loose_romaji("kaijuu no hanauta") == t_lyrics._loose_romaji("Kaijū no Hanauta")
+	assert t_lyrics._loose_romaji("arigatou") == t_lyrics._loose_romaji("Arigato")
+	assert "yorunikakeru" in t_lyrics._loose_parts("夜に駆ける (Yoru ni Kakeru)")
+
+
+def test_lrclib_romaji_search_after_exact_miss(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_lyrics, "romanize_japanese", {"ロキ": "roki", "みきとP": "miki to P"}.get)
+	calls = fake_lrclib(monkeypatch, {"https://lrclib.net/api/search": [
+		{"trackName": "Roki", "artistName": "Someone Else", "syncedLyrics": "[00:01.00]Cover"},
+		{"trackName": "Roki", "artistName": "Mikito P", "instrumental": True},
+		{"trackName": "Roki", "artistName": "Mikito P", "plainLyrics": "Plain"},
+		{"trackName": "ロキ (Roki)", "artistName": "Mikito P", "plainLyrics": "Hi", "syncedLyrics": "[00:01.00]Hi"},
+	]})
+
+	assert t_lyrics.lrclib("みきとP", "ロキ") == ("Hi", "[00:01.00]Hi")
+	assert calls[:2] == ["https://lrclib.net/api/get", "https://lrclib.net/api/search"]
+
+
+def test_lrclib_romaji_falls_back_to_plain_match(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_lyrics, "romanize_japanese", {"ロキ": "roki"}.get)
+	fake_lrclib(monkeypatch, {"https://lrclib.net/api/search": [
+		{"trackName": "Roki", "artistName": "Someone Else", "syncedLyrics": "[00:01.00]Cover"},
+		{"trackName": "Roki", "artistName": "Mikito P", "plainLyrics": "Plain"},
+	]})
+
+	assert t_lyrics.lrclib("Mikito P", "ロキ") == ("Plain", "")
+
+
+def test_lrclib_skips_romaji_search_without_kana(monkeypatch: pytest.MonkeyPatch) -> None:
+	calls = fake_lrclib(monkeypatch, {"https://lrclib.net/api/search": [
+		{"trackName": "Song", "artistName": "Artist", "plainLyrics": "Hi"}]})
+
+	assert t_lyrics.lrclib("Artist", "Song") == ("", "")
+	assert calls == ["https://lrclib.net/api/get"]
