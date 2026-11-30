@@ -2292,6 +2292,8 @@ def player4(tauon: Tauon) -> None:
 				# Target bit-perfect may have changed the gain, speed or compressor
 				apply_live_replaygain(loaded_track)
 				apply_playback_speed()
+				# and the volume, which fades to its new level rather than jumping
+				aud.ramp_volume(int(pctl.output_volume), 750)
 			if command == "set-device":
 				set_config(set_device=True)
 			if command == "replaygain":
