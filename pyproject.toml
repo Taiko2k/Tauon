@@ -34,6 +34,7 @@
 		"requests",
 		"send2trash",
 		"unidecode",
+		"watchdog",
 	]
 
 [project.optional-dependencies]

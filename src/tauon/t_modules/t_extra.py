@@ -180,6 +180,7 @@ class TauonPlaylist:
 	pre_sort_ids: list[int] = field(default_factory=list)  # Order before the first column sort, empty when none
 	# Layout shown on entering the playlist: {"pos", "kind", "ref", "title"} as captured from the layout order
 	default_layout: dict | None = None
+	auto_scan: bool = False  # Rescan last_folder on startup and when files change
 
 
 def restore_track_order(saved: list[int], current: list[int]) -> list[int]:

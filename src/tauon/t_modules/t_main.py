@@ -153,6 +153,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 from tauon.t_modules.t_draw import QuickThumbnail, TDraw  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
+from tauon.t_modules.t_folder_watch import FolderWatcher, settled_folder  # noqa: E402
 from tauon.t_modules.t_generator import rename_playlist_references  # noqa: E402
 from tauon.t_modules.t_generator_ui import GeneratorEditBox  # noqa: E402
 from tauon.t_modules.t_musicbrainz_lookup import musicbrainz_call  # noqa: E402
@@ -2631,6 +2632,9 @@ class LoadClass:
 		self.preserve_order: bool = False
 		# Count the tracks into the "Imported N tracks" toast when done
 		self.toast:             bool = False
+		# Background rescan: keep the playlist's order, drop tracks gone from target and add new ones
+		self.sync:              bool = False
+		self.changed:           list[int] = []  # Known tracks whose files changed, for a tag rescan
 
 class MOD(Structure):
 	"""Access functions from libopenmpt for scanning tracker files"""
@@ -8814,6 +8818,7 @@ class Tauon:
 		self.sub_lyrics_box:                      SubLyricsBox = SubLyricsBox(tauon=self)
 		self.export_playlist_box:                 ExportPlaylistBox = ExportPlaylistBox(tauon=self)
 		self.relocate_box:                        RelocateBox = RelocateBox(tauon=self)
+		self.manage_folders_box:                  ManageFoldersBox = ManageFoldersBox(tauon=self)
 		self.generator_box:                        GeneratorEditBox = GeneratorEditBox(tauon=self)
 		self.rename_text_area:                    TextBox = TextBox(tauon=self)
 		self.rename_playlist_box:                 RenamePlaylistBox = RenamePlaylistBox(tauon=self)
@@ -8965,6 +8970,8 @@ class Tauon:
 		self.subsonic: SubsonicService = self.album_star_store.subsonic
 
 		self.playlist_autoscan = False
+		self.folder_watcher = FolderWatcher(self.folder_watch_relevant, self.folder_watch_wake)
+		self.folder_watch_key: tuple = ()
 		# A regenerate the server sync started, shown as background activity
 		self.regen_background = False
 		self.dropped_playlist = -1
@@ -13169,6 +13176,151 @@ class Tauon:
 
 		# base = os.path.basename(self.pctl.multi_playlist[pl].last_folder)
 		return Decorator(line_colour, self.colours.menu_background, None)
+
+	def folder_watch_relevant(self, path: str) -> bool:
+		"""Whether a change to this file can change a folder's tracks. Called off the main thread."""
+		ext = os.path.splitext(path)[1][1:].lower()
+		return ext in self.formats.DA or ext == "cue"
+
+	def folder_watch_wake(self) -> None:
+		"""Called off the main thread when a rescan is ready; the idle main loop skips frames otherwise."""
+		self.gui.request_frame()
+		self.wake()
+
+	def update_folder_watch(self) -> None:
+		"""Main loop: watch the folders of auto-scanning playlists and rescan them once changes settle."""
+		watcher = self.folder_watcher
+		if not watcher.available:
+			return
+		key = tuple((p.uuid_int, tuple(p.last_folder)) for p in self.pctl.multi_playlist if p.auto_scan)
+		if key != self.folder_watch_key:
+			self.folder_watch_key = key
+			watcher.set_roots(folder for _uid, folders in key for folder in folders)
+		for root, folder in watcher.take_ready():
+			logging.info(f"Folder changed, rescanning: {folder}")
+			for playlist in self.pctl.multi_playlist:
+				if playlist.auto_scan and root in playlist.last_folder:
+					self.queue_folder_sync(playlist.uuid_int, folder)
+
+	def sync_playlist_folders(self, playlist: TauonPlaylist) -> None:
+		"""Rescan all of a playlist's import folders in the background."""
+		for folder in playlist.last_folder:
+			# Skips missing and empty folders, which may be an unmounted drive
+			if settled_folder(folder, ()) is not None:
+				self.queue_folder_sync(playlist.uuid_int, folder)
+
+	def queue_folder_sync(self, playlist_uuid: int, folder: str) -> None:
+		for order in self.load_orders:
+			if order.sync and order.stage == 0 and order.playlist == playlist_uuid and order.target == folder:
+				return
+		load_order = LoadClass()
+		load_order.target = folder
+		load_order.playlist = playlist_uuid
+		load_order.sync = True
+		self.load_orders.append(load_order)
+		self.gui.request_frame()
+
+	def changed_since_scan(self, track_ids: list[int]) -> list[int]:
+		"""Known tracks whose files were modified after their last tag scan. Runs on the worker."""
+		changed = []
+		for track_id in track_ids:
+			track = self.pctl.master_library.get(track_id)
+			# New tracks have no modified time until their first scan
+			if track is None or track.is_network or track.is_cue or not track.modified_time:
+				continue
+			try:
+				modified = os.path.getmtime(track.fullpath)
+			except OSError:
+				continue
+			if modified != track.modified_time:
+				changed.append(track_id)
+		return changed
+
+	def apply_folder_sync(self, order: LoadClass, pl: int) -> None:
+		"""Match a playlist's tracks under order.target to a background rescan, keeping their order.
+
+		Tracks no longer found are removed. New tracks go after the last track from
+		the same folder, else after the last track under the target, else at the end.
+		"""
+		pctl = self.pctl
+		gui = self.gui
+		playlist = pctl.multi_playlist[pl]
+		stem = order.target.replace("\\", "/").rstrip("/")
+		folders: dict[int, str] = {}
+
+		def folder_of(track_id: int) -> str:
+			if track_id not in folders:
+				track = pctl.master_library.get(track_id)
+				folders[track_id] = track.parent_folder_path.replace("\\", "/").rstrip("/") if track else ""
+			return folders[track_id]
+
+		def under(track_id: int) -> bool:
+			folder = folder_of(track_id)
+			return folder == stem or folder.startswith(stem + "/")
+
+		if order.changed:
+			queued = set(self.to_scan)
+			self.to_scan.extend(track_id for track_id in order.changed if track_id not in queued)
+			self.thread_manager.ready("worker")
+
+		found = set(order.tracks)
+		ids = playlist.playlist_ids
+		removed = [k for k, track_id in enumerate(ids) if track_id not in found and under(track_id)]
+		present = set(ids)
+		new = unique_playlist_tracks(order.tracks, present)
+		if not removed and not new:
+			return
+		logging.info(f"Folder rescan of {stem}: {len(new)} added, {len(removed)} removed")
+
+		viewing = pctl.active_playlist_viewing == pl
+		if removed:
+			for k in reversed(removed):
+				del ids[k]
+			self.repair_playing_position_after_removals(removed, pl)
+			if viewing:
+				pctl.selected_in_playlist -= sum(k < pctl.selected_in_playlist for k in removed)
+				pctl.selected_in_playlist = max(0, min(pctl.selected_in_playlist, len(ids) - 1))
+				gui.shift_selection = [pctl.selected_in_playlist]
+
+		if new:
+			last_in_folder: dict[str, int] = {}
+			last_under = -1
+			for k, track_id in enumerate(ids):
+				if under(track_id):
+					last_in_folder[folder_of(track_id)] = k
+					last_under = k
+			inserts: dict[int, list[int]] = {}
+			for track_id in new:
+				anchor = last_in_folder.get(folder_of(track_id), last_under)
+				if anchor < 0:
+					anchor = len(ids) - 1
+				inserts.setdefault(anchor, []).append(track_id)
+
+			merged = inserts.get(-1, [])[:]
+			for k, track_id in enumerate(ids):
+				merged.append(track_id)
+				merged.extend(inserts.get(k, ()))
+
+			def shifted(position: int) -> int:
+				return position + sum(len(run) for anchor, run in inserts.items() if anchor < position)
+
+			if pctl.active_playlist_playing == pl and pctl.playlist_playing_position >= 0:
+				pctl.playlist_playing_position = shifted(pctl.playlist_playing_position)
+			if viewing:
+				pctl.selected_in_playlist = min(shifted(pctl.selected_in_playlist), len(merged) - 1)
+				gui.shift_selection = [shifted(k) for k in gui.shift_selection if k < len(ids)]
+			ids[:] = merged
+
+			if self.prefs.import_sort_tracks:
+				for run in inserts.values():
+					if len(run) > 1:
+						self.queue_import_resort(playlist.uuid_int, run)
+
+		pctl.update_shuffle_pool(playlist.uuid_int)
+		self.reload()
+		self.tree_view_box.clear_target_pl(pl)
+		gui.request_tracklist_redraw()
+		gui.request_frame()
 
 	def regenerate_deco(self, pl: int) -> Decorator:
 		id = self.pctl.pl_to_id(pl)
@@ -31583,6 +31735,188 @@ class RelocateBox:
 			ddt.text((x + pad, text_top(yy, button_h, 212)), status, status_colour, 212, max_w=text_w)
 		if details:
 			ddt.text((x + pad, text_top(yy + button_h, round(18 * s), 11)), details, colours.box_text_label, 11, max_w=text_w)
+
+class ManageFoldersBox:
+	"""A playlist's import folders: remove them, or have them rescanned automatically."""
+
+	visible_rows = 8
+
+	def __init__(self, tauon: Tauon) -> None:
+		self.tauon        = tauon
+		self.ddt          = tauon.ddt
+		self.gui          = tauon.gui
+		self.inp          = tauon.inp
+		self.coll         = tauon.coll
+		self.draw         = tauon.draw
+		self.pctl         = tauon.pctl
+		self.fields       = tauon.fields
+		self.colours      = tauon.colours
+		self.pref_box     = tauon.pref_box
+		self.window_size  = tauon.window_size
+		self.active = False
+		self.playlist_id = 0
+		self.scroll = 0
+		self.box_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
+		self.trunc_cache: dict[tuple[str, int], str] = {}
+		self.exists: dict[str, bool] = {}
+		self.exists_timer = Timer()
+
+	def activate(self, pl: int) -> None:
+		self.playlist_id = self.pctl.multi_playlist[pl].uuid_int
+		self.scroll = 0
+		self.trunc_cache.clear()
+		self.exists.clear()
+		self.active = True
+		self.gui.box_over = True
+
+	def close(self) -> None:
+		self.active = False
+		self.gui.box_over = False
+		self.gui.request_frame()
+
+	def folder_exists(self, folder: str) -> bool:
+		if self.exists_timer.get() > 2:
+			self.exists.clear()
+			self.exists_timer.set()
+		if folder not in self.exists:
+			self.exists[folder] = os.path.isdir(folder)
+		return self.exists[folder]
+
+	def status(self, playlist: TauonPlaylist, folder: str) -> str:
+		if not self.folder_exists(folder):
+			return _("Not found")
+		watcher = self.tauon.folder_watcher
+		if playlist.auto_scan and watcher.failed.get(folder, "missing") != "missing":
+			return _("Can't watch")
+		return ""
+
+	def truncated(self, folder: str, width: int) -> str:
+		key = (folder, width)
+		if key not in self.trunc_cache:
+			self.trunc_cache[key] = self.tauon.right_trunc(folder, 211, width)
+		return self.trunc_cache[key]
+
+	def render(self) -> None:
+		if not self.active:
+			return
+		gui = self.gui
+		ddt = self.ddt
+		colours = self.colours
+		s = gui.scale
+
+		pl = self.pctl.id_to_pl(self.playlist_id)
+		if pl is None:
+			self.close()
+			return
+		playlist = self.pctl.multi_playlist[pl]
+		folders = playlist.last_folder
+
+		def text_top(top: int, height: int, font: int) -> int:
+			"""Y that vertically centres a line of `font` in a row, matching draw.button."""
+			return top + height // 2 - round({11: 8, 211: 8, 212: 9, 213: 10, 214: 11}[font] * s)
+
+		pad = round(20 * s)
+		w = min(round(600 * s), self.window_size[0] - round(40 * s))
+		inner_w = w - pad * 2
+		title_h = round(46 * s)
+		sub_h = round(24 * s)
+		row_h = round(30 * s)
+		rows = max(1, min(len(folders), self.visible_rows))
+		list_h = row_h * rows + round(2 * s)
+		toggle_h = round(30 * s)
+		note_h = round(22 * s)
+		button_h = round(26 * s)
+		h = title_h + sub_h + list_h + round(16 * s) + toggle_h + note_h + round(16 * s) + button_h + pad
+		x = int(self.window_size[0] / 2) - int(w / 2)
+		y = max(round(20 * s), int(self.window_size[1] / 2) - int(h / 2))
+		self.box_rect = (x, y, w, h)
+
+		if not self.tauon.glass_box(self.box_rect):
+			ddt.rect_a((x - 2 * s, y - 2 * s), (w + 4 * s, h + 4 * s), colours.box_border)
+			ddt.rect_a((x, y), (w, h), colours.box_background)
+			ddt.text_background_colour = colours.box_background
+
+		if self.inp.key_esc_press or (
+			(self.inp.mouse_click or gui.level_2_click or self.inp.right_click or self.inp.level_2_right_click)
+			and not self.coll(self.box_rect)):
+			self.close()
+			return
+
+		ddt.text(
+			(x + pad, text_top(y + round(6 * s), title_h - round(6 * s), 214)), _("Manage Folders"),
+			colours.box_title_text, 214, max_w=inner_w)
+		yy = y + title_h
+		ddt.text(
+			(x + pad, text_top(yy - round(6 * s), sub_h, 211)),
+			_("Folders imported into {name}").format(name=playlist.title), colours.box_text_label, 211, max_w=inner_w)
+		yy += sub_h
+
+		# Folder list
+		list_rect = (x + pad, yy, inner_w, list_h)
+		ddt.rect_s(list_rect, colours.box_text_border, max(1, round(s)))
+		self.fields.add(list_rect)
+		overflow = max(0, len(folders) - self.visible_rows)
+		if overflow and self.coll(list_rect) and self.inp.mouse_wheel:
+			self.scroll -= round(self.inp.mouse_wheel)
+			self.inp.mouse_wheel = 0
+		self.scroll = max(0, min(self.scroll, overflow))
+
+		if not folders:
+			ddt.text(
+				(x + pad + round(10 * s), text_top(yy, row_h, 211)),
+				_("No folders have been imported into this playlist"), colours.box_text_label, 211,
+				max_w=inner_w - round(20 * s))
+
+		remove_text = _("Remove")
+		remove_w = ddt.get_text_w(remove_text, 212) + round(20 * s)
+		remove_h = round(22 * s)
+		bar_w = round(4 * s) if overflow else 0
+		ry = yy + round(1 * s)
+		for folder in folders[self.scroll:self.scroll + self.visible_rows]:
+			bx = x + pad + inner_w - round(6 * s) - bar_w - remove_w
+			if self.draw.button(
+				remove_text, bx, ry + (row_h - remove_h) // 2, w=remove_w, h=remove_h, press=gui.level_2_click):
+				folders.remove(folder)
+				gui.request_frame()
+				break
+			status = self.status(playlist, folder)
+			text_right = bx - round(10 * s)
+			if status:
+				status_w = ddt.get_text_w(status, 11)
+				ddt.text((text_right - status_w, text_top(ry, row_h, 11)), status, colours.box_text_label, 11)
+				text_right -= status_w + round(12 * s)
+			path_x = x + pad + round(10 * s)
+			colour = colours.box_sub_text if not status else colours.box_text_label
+			ddt.text(
+				(path_x, text_top(ry, row_h, 211)), self.truncated(folder, text_right - path_x), colour, 211)
+			ry += row_h
+
+		if overflow:
+			track_h = list_h - round(4 * s)
+			thumb_h = max(round(16 * s), track_h * self.visible_rows // len(folders))
+			thumb_y = yy + round(2 * s) + (track_h - thumb_h) * self.scroll // overflow
+			ddt.rect((x + pad + inner_w - round(2 * s) - bar_w, thumb_y, bar_w, thumb_h), colours.box_text_border)
+		yy += list_h + round(16 * s)
+
+		# Auto scan toggle
+		auto_scan = self.pref_box.toggle_square(
+			x + pad, yy + round(5 * s), playlist.auto_scan, _("Auto scan for changes"), gui.level_2_click)
+		if auto_scan != playlist.auto_scan:
+			playlist.auto_scan = auto_scan
+			if auto_scan:
+				self.tauon.sync_playlist_folders(playlist)
+		yy += toggle_h
+		if self.tauon.folder_watcher.available:
+			note = _("Rescans these folders on startup and a few seconds after their files change")
+		else:
+			note = _("Rescans these folders on startup. Install watchdog to also rescan when files change")
+		ddt.text((x + pad, text_top(yy, note_h, 11)), note, colours.box_text_label, 11, max_w=inner_w)
+		yy += note_h + round(16 * s)
+
+		label = _("Done")
+		bw = ddt.get_text_w(label, 212) + round(28 * s)
+		if self.draw.button(label, x + w - pad - bw, yy, w=bw, h=button_h, press=gui.level_2_click):
+			self.close()
 
 class SearchOverlay:
 
@@ -63158,6 +63492,8 @@ def worker1(tauon: Tauon) -> None:
 								del order.tracks[i]
 
 					tauon.added = []
+					if order.sync:
+						order.changed = tauon.changed_since_scan(order.tracks)
 					if not order.preserve_order and prefs.import_sort_tracks:
 						tauon.sort_import_batch(order.tracks)
 					active_drop_action = None
@@ -65597,6 +65933,7 @@ def main(holder: Holder) -> None:
 	tab_menu.br()
 
 	tab_menu.add(MenuItem(_("Rescan Folder"), pctl.re_import2, tauon.rescan_deco, pass_ref=True, pass_ref_deco=True))
+	tab_menu.add(MenuItem(_("Manage Folders…"), tauon.manage_folders_box.activate, pass_ref=True))
 	tab_menu.add(MenuItem(_("Rescan Tags"), tauon.rescan_tags, pass_ref=True))
 
 	tab_menu.add(MenuItem(_("Paste"), tauon.s_append, tauon.paste_deco, pass_ref=True))
@@ -66291,6 +66628,8 @@ def main(holder: Holder) -> None:
 
 	for playlist in pctl.multi_playlist:
 		pctl.try_reload_playlist_from_file(playlist, False)
+		if playlist.auto_scan:
+			tauon.sync_playlist_folders(playlist)
 	tauon.playlist_autoscan = True
 	tauon.thread_manager.ready("worker")
 
@@ -69873,6 +70212,8 @@ def main(holder: Holder) -> None:
 
 			inp.media_key = ""
 
+		tauon.update_folder_watch()
+
 		if len(tauon.load_orders) > 0:
 			pctl.loading_in_progress = True
 			pctl.after_import_flag = True
@@ -70355,6 +70696,17 @@ def main(holder: Holder) -> None:
 							else:
 								del tauon.load_orders[i]
 								logging.error("Target playlist lost")
+								break
+
+							if order.sync:
+								tauon.apply_folder_sync(order, target_pl)
+								del tauon.load_orders[i]
+								if not tauon.load_orders:
+									pctl.loading_in_progress = False
+									pctl.notify_database_changed()
+									gui.auto_play_import = False
+									gui.album_artist_dict.clear()
+									gui.album_year_dict.clear()
 								break
 
 							if order.replace_stem:
@@ -71911,6 +72263,9 @@ def main(holder: Holder) -> None:
 				if tauon.relocate_box.active:
 					tauon.relocate_box.render()
 
+				if tauon.manage_folders_box.active:
+					tauon.manage_folders_box.render()
+
 				if tauon.trans_edit_box.active:
 					tauon.trans_edit_box.render()
 
@@ -73343,6 +73698,7 @@ def main(holder: Holder) -> None:
 
 	pctl.playerCommand = "unload"
 	pctl.playerCommandReady = True
+	tauon.folder_watcher.stop()
 
 	if prefs.reload_play_state and pctl.playing_state in (PlayingState.PLAYING, PlayingState.PAUSED):
 		logging.info("Saving play state...")
