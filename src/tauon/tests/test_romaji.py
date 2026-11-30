@@ -109,53 +109,81 @@ def test_particle_reading_overrides() -> None:
 
 def test_no_space_morphological_rules() -> None:
 	assert t_romaji.romanize_japanese("待った") == "matta"
-	assert t_romaji.romanize_japanese("綺麗な花") == "kireina hana"
-	assert t_romaji.romanize_japanese("私たちは走っている") == "watashitachi wa hashitteiru"
-	assert t_romaji.romanize_japanese("新時代はこの未来だ") == "shin jidai wa kono miraida"
+	assert t_romaji.romanize_japanese("綺麗な花") == "kirei na hana"
+	assert t_romaji.romanize_japanese("私たちは走っている") == "watashitachi wa hashitte iru"
+	assert t_romaji.romanize_japanese("新時代はこの未来だ") == "shin jidai wa kono mirai da"
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+	# Copula is its own word
+	("君が好きだから", "kimi ga suki da kara"),
+	("綺麗だった", "kirei datta"),
+	("そうでしょう", "sou deshou"),
+	# Te-forms and conditionals join the verb
+	("もっと書いて", "motto kaite"),
+	("読んで", "yonde"),
+	("行けば", "ikeba"),
+	("負けないで", "makenaide"),
+	# Helper verbs after a te-form stay apart; chau joins
+	("食べてしまった", "tabete shimatta"),
+	("見てほしい", "mite hoshii"),
+	("抱きしめてくれた", "dakishimete kureta"),
+	("食べちゃう", "tabechau"),
+	# Dependent nouns stay apart, explanatory n joins
+	("君のことが好きなのは", "kimi no koto ga suki na no wa"),
+	("行くんだ", "ikun da"),
+	# Adverbs ending in ni
+	("既についに", "sude ni tsui ni"),
+	# Inflections join
+	("止まらない", "tomaranai"),
+	("知らんけど", "shiran kedo"),
+])
+def test_lyric_site_word_spacing(text: str, expected: str) -> None:
+	assert t_romaji.romanize_japanese(text) == expected
 
 
 def test_prolonged_sound_and_small_vowel_kana_after_hiragana() -> None:
-	assert t_romaji.romanize_japanese("いっせーのーせで") == "issee noo sede"
+	assert t_romaji.romanize_japanese("いっせーのーせで") == "issee noo se de"
 	assert t_romaji.romanize_japanese("うっせぇうっせぇうっせぇわ") == "usseeusseeusseewa"
 	assert t_romaji.romanize_japanese("クソだりぃな") == "kuso dariina"
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-	("本当に?", "hontouni?"),
+	("本当に?", "hontou ni?"),
 	("行くぞ!", "iku zo!"),
 	("さぁ one, two, three", "saa one, two, three"),
-	("ああ.そうだ", "aa. souda"),
-	("前途洋々だし...", "zento youyouda shi..."),
-	("本当に？", "hontouni？"),
-	("行くぞ！", "iku zo！"),
-	("ありがとう、さよなら。", "arigatou、 sayonara。"),
-	("こんなわたしじゃ……", "konna watashi ja……"),
+	("ああ.そうだ", "aa. sou da"),
+	("前途洋々だし...", "zento youyou da shi..."),
+	("本当に？", "hontou ni?"),
+	("行くぞ！", "iku zo!"),
+	("ありがとう、さよなら。", "arigatou, sayonara."),
+	("こんなわたしじゃ……", "konna watashi ja..."),
 	("100%は分からない", "100% wa wakaranai"),
-	("(Question 大胆に演じて)", "(question daitan ni enji te)"),
-	("[Chorus] 歌おう", "[chorus] utaou"),
-	("{Echo} 響く", "{echo} hibiku"),
-	("「さよならだ」", "「sayonarada」"),
-	("『夢の中』", "『yume nonaka』"),
-	("（クラクラ）", "（kurakura）"),
-	("等身大の「私」で", "toushindai no 「watashi」 de"),
-	("挑むよ「Who am I?」に", "idomu yo 「who am i?」 ni"),
-	("「もっと書いて」「もっと歌って」", "「motto kai te」 「motto utatte」"),
-	("ロック・ン・ロール", "rokku・n・rooru"),
-	("(ムリムリ！)ようこそ「ここ」へ…", "(muri muri！) you koso 「koko」 e…"),
-	("こんなドキドキ今しかっ(ムリムリ！)", "konna dokidoki ima shika (muri muri！)"),
-	("ヤバ まさか赤点(red point)！？", "yaba masaka akaten (red point)！？"),
-	("トラップ＆ヘイト", "torappu ＆ heito"),
+	("(Question 大胆に演じて)", "(Question daitan ni enjite)"),
+	("[Chorus] 歌おう", "[Chorus] utaou"),
+	("{Echo} 響く", "{Echo} hibiku"),
+	("「さよならだ」", "\"sayonara da\""),
+	("『夢の中』", "\"yume no naka\""),
+	("（クラクラ）", "(kurakura)"),
+	("等身大の「私」で", "toushindai no \"watashi\" de"),
+	("挑むよ「Who am I?」に", "idomu yo \"Who am I?\" ni"),
+	("「もっと書いて」「もっと歌って」", "\"motto kaite\" \"motto utatte\""),
+	("ロック・ン・ロール", "rokku n rooru"),
+	("(ムリムリ！)ようこそ「ここ」へ…", "(muri muri!) you koso \"koko\" e..."),
+	("こんなドキドキ今しかっ(ムリムリ！)", "konna dokidoki ima shika (muri muri!)"),
+	("ヤバ まさか赤点(red point)！？", "yaba masaka akaten (red point)!?"),
+	("トラップ＆ヘイト", "torappu & heito"),
 ])
 def test_punctuation_brackets_and_middle_dot_spacing(text: str, expected: str) -> None:
 	assert t_romaji.romanize_japanese(text) == expected
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-	("それは自供か？ \"口ばっか\"か？", "sore wa jikyou ka？ \"guchi bakka\" ka？"),
-	("\"暇で空っぽ\"なだけだろ", "\"hima de karappo\" na dakedaro"),
-	("Please don't say \"You are lazy\"", "please don't say \"you are lazy\""),
+	("それは自供か？ \"口ばっか\"か？", "sore wa jikyou ka? \"guchi bakka\" ka?"),
+	("\"暇で空っぽ\"なだけだろ", "\"hima de karappo\" na dake daro"),
+	("Please don't say \"You are lazy\"", "Please don't say \"You are lazy\""),
 	("時が引き裂く mm, yeah-yeah-yeah", "toki ga hikisaku mm, yeah-yeah-yeah"),
-	("(Tu-tu-tu-ru, tu-tu) 超 cute", "(tu-tu-tu-ru, tu-tu) chou cute"),
+	("(Tu-tu-tu-ru, tu-tu) 超 cute", "(Tu-tu-tu-ru, tu-tu) chou cute"),
 	("3.14と4:00と1,000円", "3.14 to 4:00 to 1,000en"),
 ])
 def test_quotes_hyphens_and_numeric_punctuation(text: str, expected: str) -> None:
@@ -163,45 +191,45 @@ def test_quotes_hyphens_and_numeric_punctuation(text: str, expected: str) -> Non
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-	("I'm ここにいるよ", "i'm koko ni iru yo"),
-	("愛 don't KNOW 革命?", "ai don't know kakumei?"),
-	("Don't stop 止まらない", "don't stop tomaranai"),
+	("I'm ここにいるよ", "I'm koko ni iru yo"),
+	("愛 don't KNOW 革命?", "ai don't KNOW kakumei?"),
+	("Don't stop 止まらない", "Don't stop tomaranai"),
 	("won't let go 離さない", "won't let go hanasanai"),
 	("跳ね返ったアマチュアにどうぞ it's real", "hanekaetta amachua ni douzo it's real"),
-	("'cause 君が好きだから", "'cause kimi ga sukida kara"),
-	("Don't stop beating 'em up 進め", "don't stop beating 'em up susume"),
-	("I don't stop beatin', 響け", "i don't stop beatin', hibike"),
+	("'cause 君が好きだから", "'cause kimi ga suki da kara"),
+	("Don't stop beating 'em up 進め", "Don't stop beating 'em up susume"),
+	("I don't stop beatin', 響け", "I don't stop beatin', hibike"),
 	("rock'n'roll が鳴り響く", "rock'n'roll ga narihibiku"),
-	("I’m don’t ’cause 君と", "i’m don’t ’cause kimi to"),
+	("I’m don’t ’cause 君と", "I’m don’t ’cause kimi to"),
 ])
 def test_english_contractions_in_mixed_lines(text: str, expected: str) -> None:
 	assert t_romaji.romanize_japanese(text) == expected
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-	("全部", "zembu"),
-	("先輩", "sempai"),
-	("半端なく", "hampa naku"),
-	("蛍光ランプ", "keikou rampu"),
-	("頑張った", "gambatta"),
+	("全部", "zenbu"),
+	("先輩", "senpai"),
+	("半端なく", "hanpa naku"),
+	("蛍光ランプ", "keikou ranpu"),
+	("頑張った", "ganbatta"),
 	("rainbow の空", "rainbow no sora"),
 	("unbelievable な世界", "unbelievable na sekai"),
 	("input するだけ", "input suru dake"),
-	("rainbow unbelievable input 全部 先輩", "rainbow unbelievable input zembu sempai"),
-	("unbroken pinpoint 完璧", "unbroken pinpoint kampeki"),
+	("rainbow unbelievable input 全部 先輩", "rainbow unbelievable input zenbu senpai"),
+	("unbroken pinpoint 完璧", "unbroken pinpoint kanpeki"),
 ])
-def test_hepburn_m_applies_only_to_japanese_tokens(text: str, expected: str) -> None:
+def test_n_before_b_and_p_stays_n_and_english_is_untouched(text: str, expected: str) -> None:
 	assert t_romaji.romanize_japanese(text) == expected
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-	("ＮＧ ワード", "ng waado"),
-	("Ａ ランク", "a ranku"),
+	("ＮＧ ワード", "NG waado"),
+	("Ａ ランク", "A ranku"),
 	("１ 番目", "1 banme"),
-	("ＮＧ・Ａ・１ テスト", "ng・a・1 tesuto"),
-	("Ｉｎｐｕｔ 全部", "input zembu"),
-	("ｱ、ｱﾉｫ…最近ここで見た", "a、 anoo… saikin koko de mita"),
-	("ﾁｮ、ちょっとまって", "cho、 chotto matte"),
+	("ＮＧ・Ａ・１ テスト", "NG A 1 tesuto"),
+	("Ｉｎｐｕｔ 全部", "Input zenbu"),
+	("ｱ、ｱﾉｫ…最近ここで見た", "a, anoo... saikin koko de mita"),
+	("ﾁｮ、ちょっとまって", "cho, chotto matte"),
 ])
 def test_fullwidth_alnum_and_halfwidth_katakana(text: str, expected: str) -> None:
 	assert t_romaji.romanize_japanese(text) == expected
@@ -217,10 +245,13 @@ def test_kana_only_fallback_when_janome_missing(monkeypatch: pytest.MonkeyPatch)
 	monkeypatch.setattr(t_romaji, "_TOKENIZER_INIT_DONE", True)
 
 	assert t_romaji.romanize_japanese("ありがとう") == "arigatou"
-	assert t_romaji.romanize_japanese("せんぱい ぜんぶ") == "sempai zembu"
-	assert t_romaji.romanize_japanese("rainbow unbelievable input せんぱい") == "rainbow unbelievable input sempai"
-	assert t_romaji.romanize_japanese("ＮＧ ｱﾉｫ") == "ng anoo"
+	assert t_romaji.romanize_japanese("せんぱい ぜんぶ") == "senpai zenbu"
+	assert t_romaji.romanize_japanese("rainbow unbelievable input せんぱい") == "rainbow unbelievable input senpai"
+	assert t_romaji.romanize_japanese("ＮＧ ｱﾉｫ") == "NG anoo"
 	assert t_romaji.romanize_japanese("世界") is None
+	# Lines with kanji are skipped rather than half converted
+	assert t_romaji.romanize_japanese("二人だけの空") is None
+	assert t_romaji.romanize_plain_lyrics("二人だけの空\nありがとう") == "二人だけの空\nありがとう\narigatou"
 
 
 def test_romanize_plain_lyrics_interleaves_japanese_and_skips_other_languages() -> None:
@@ -294,7 +325,7 @@ def test_integration_with_parse_lrc_lines_preserves_enhanced_word_stamps(
 	assert len(romanized) == 2
 	assert romanized[0].text == "二人だけの空\nfutari dake no sora"
 	assert [romanized[0].text[w.first:w.last] for w in romanized[0].words] == ["二人", "だけの", "空"]
-	assert romanized[1].text == "I'm rainbow 全部\ni'm rainbow zembu\nI'm a rainbow, all of it"
+	assert romanized[1].text == "I'm rainbow 全部\nI'm rainbow zenbu\nI'm a rainbow, all of it"
 
 
 def test_romanize_plain_entries_groups_romaji_per_line() -> None:

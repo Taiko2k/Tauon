@@ -1,8 +1,10 @@
 """Romaji conversion for Japanese lyrics.
 
 Uses Janome (IPADIC) for kanji readings, particle overrides, and word spacing,
-then converts kana to Hepburn romaji. Falls back to kana-only conversion if
-Janome is unavailable.
+then converts kana to Hepburn romaji in the style lyric sites use: "ou" for long
+vowels, n before b/p (senpai), the copula as its own word (kirei na), te-forms
+joined (kaite), Latin punctuation, and other text kept as written. Janome is
+optional: without it, only lines written entirely in kana get romaji.
 """
 from __future__ import annotations
 
@@ -21,10 +23,9 @@ _TOKENIZER: Any = None
 _TOKENIZER_INIT_DONE = False
 
 _MULTI_SPACE_RE = re.compile(r"\s+")
-_HEPBURN_M_RE = re.compile(r"n(?=[bp])")
 # Full-width Latin letters/digits and half-width Katakana runs (normalized via NFKC)
 _NORM_RUN_RE = re.compile(r"[\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff65-\uff9f]+")
-# Contiguous Hiragana/Katakana/prolonged-sound runs so Hepburn n->m never mutates English words
+# Contiguous Hiragana/Katakana/prolonged-sound runs; text outside them is kept as written
 _KANA_RUN_RE = re.compile(r"[\u3041-\u3096\u30a1-\u30fa\u30fc]+")
 
 # Digraph Katakana -> Hepburn romaji (checked before single-char table)
@@ -78,8 +79,19 @@ _KATA_SINGLE: dict[str, str] = {
 }
 
 _VOWELS = frozenset("aeiou")
-_NO_SPACE_POS1 = frozenset(("助動詞", "記号"))
-_NO_SPACE_POS2 = frozenset(("接尾", "非自立"))
+# Copula stays its own word: "kirei na", "mirai da", "sou deshou"
+_COPULA_BASES = frozenset(("だ", "です"))
+# Conjunctive particles that join the verb or adjective before them: "kaite", "yonde", "ikeba"
+_JOINED_CONJUNCTIVES = frozenset(("て", "で", "ば", "ちゃ", "じゃ", "たり", "だり"))
+_INFLECTING_POS = frozenset(("動詞", "形容詞", "助動詞"))
+# Japanese punctuation as written in Latin lyrics
+_LATIN_PUNCT = str.maketrans({
+	"、": ",", "。": ".", "，": ",", "．": ".", "！": "!", "？": "?", "：": ":", "；": ";",
+	"「": "\"", "」": "\"", "『": "\"", "』": "\"", "（": "(", "）": ")", "【": "[", "】": "]",
+	"《": "\"", "》": "\"", "〈": "\"", "〉": "\"", "～": "~", "〜": "~", "‥": "..",
+	"・": " ", "＆": "&", "％": "%", "＋": "+", "＝": "=",
+})
+_ELLIPSIS_RE = re.compile(r"…+")
 _PARTICLE_MAP = {"は": "ワ", "へ": "エ", "を": "オ"}
 _SINGLE_IRREGULARS = {
 	"一人": "ヒトリ",
@@ -141,6 +153,13 @@ def has_japanese_kana(text: str) -> bool:
 	)
 
 
+def _has_kanji(text: str) -> bool:
+	return any(
+		"\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf" or "\uf900" <= ch <= "\ufaff"
+		for ch in text
+	)
+
+
 def is_japanese(text: str, entire_lyrics_has_kana: bool = False) -> bool:
 	"""Detect whether a lyric line is Japanese.
 
@@ -148,10 +167,7 @@ def is_japanese(text: str, entire_lyrics_has_kana: bool = False) -> bool:
 	"""
 	if has_japanese_kana(text):
 		return True
-	return entire_lyrics_has_kana and any(
-		"\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf" or "\uf900" <= ch <= "\ufaff"
-		for ch in text
-	)
+	return entire_lyrics_has_kana and _has_kanji(text)
 
 
 def _hiragana_to_katakana(text: str) -> str:
@@ -214,29 +230,46 @@ def katakana_to_hepburn(text: str) -> str:
 		if single is not None:
 			out.append(single)
 		else:
-			out.append(ch.lower())
+			out.append(ch)
 		i += 1
 
 	return "".join(out)
 
 
-def _transliterate_with_hepburn_m(text: str) -> str:
-	"""Convert kana runs to Hepburn romaji, applying n->m before b/p only inside kana."""
-	out: list[str] = []
-	pos = 0
-	for match in _KANA_RUN_RE.finditer(text):
-		start, end = match.span()
-		if start > pos:
-			out.append(text[pos:start].lower())
-		rom = katakana_to_hepburn(match.group(0))
-		out.append(_HEPBURN_M_RE.sub("m", rom))
-		pos = end
-	if pos < len(text):
-		out.append(text[pos:].lower())
-	return "".join(out)
+def _transliterate(text: str) -> str:
+	"""Convert kana runs to romaji and Japanese punctuation to Latin, keeping other text as written."""
+	latin = _KANA_RUN_RE.sub(lambda match: katakana_to_hepburn(match.group(0)), text)
+	latin = _ELLIPSIS_RE.sub("...", latin).translate(_LATIN_PUNCT)
+	return _MULTI_SPACE_RE.sub(" ", latin).strip()
 
 
-def _join_readings(readings: list[tuple[str, str, str, bool]]) -> str:
+def _attaches(pos_parts: list[str], base_form: str, surface: str, prev: tuple[str, str] | None) -> bool:
+	"""Whether a token joins the word before it, as lyric romaji is usually spaced.
+
+	prev is the (pos1, surface) of the previous token, if any.
+	"""
+	pos1 = pos_parts[0] if pos_parts else ""
+	pos2 = pos_parts[1] if len(pos_parts) > 1 else ""
+	prev_pos1, prev_surface = prev or ("", "")
+	if pos1 == "記号":
+		return True
+	if pos1 == "助動詞":
+		# Inflections join (matta, tomaranai, utaou); the copula doesn't (mirai da)
+		return base_form not in _COPULA_BASES
+	if pos1 == "助詞":
+		return pos2 == "接続助詞" and surface in _JOINED_CONJUNCTIVES and prev_pos1 in _INFLECTING_POS
+	if pos2 == "接尾":
+		return True
+	if pos2 == "非自立":
+		if pos1 == "名詞":
+			# Explanatory ん joins (ikun da); koto, mono, no stay apart
+			return surface == "ん"
+		# Helper verbs after a te-form stay apart (hashitte iru); chau joins (tabechau)
+		return not (prev_pos1 == "助詞" and prev_surface in _JOINED_CONJUNCTIVES)
+	return False
+
+
+def _join_readings(readings: list[tuple[str, bool, bool]]) -> str:
 	"""Join token readings with spacing and punctuation rules."""
 	kata_parts: list[str] = []
 	num_readings = len(readings)
@@ -244,10 +277,10 @@ def _join_readings(readings: list[tuple[str, str, str, bool]]) -> str:
 	prev_was_closing_punct_or_quote = False
 	in_double_quote = False
 
-	for idx, (kata, pos1, pos2, had_space_before) in enumerate(readings):
+	for idx, (kata, attaches, had_space_before) in enumerate(readings):
 		prev_kata = readings[idx - 1][0] if idx > 0 else ""
 		nxt_kata = readings[idx + 1][0] if idx + 1 < num_readings else ""
-		nxt_had_space = readings[idx + 1][3] if idx + 1 < num_readings else True
+		nxt_had_space = readings[idx + 1][2] if idx + 1 < num_readings else True
 
 		starts_open_dquote = False
 		starts_close_dquote = False
@@ -338,7 +371,7 @@ def _join_readings(readings: list[tuple[str, str, str, bool]]) -> str:
 		prev_ends_ascii_alpha = bool(prev_kata) and prev_kata[-1].isascii() and prev_kata[-1].isalpha()
 		is_japanese_pos_attach = (
 			not had_space_before
-			and (pos1 in _NO_SPACE_POS1 or pos2 in _NO_SPACE_POS2)
+			and attaches
 			and not starts_open
 			and not is_spaced_symbol
 			and not prev_was_closing_punct_or_quote
@@ -379,25 +412,24 @@ def _join_readings(readings: list[tuple[str, str, str, bool]]) -> str:
 
 @lru_cache(maxsize=4096)
 def romanize_japanese(japanese_text: str) -> str | None:
-	"""Convert a Japanese line into lowercase Hepburn romaji."""
+	"""Convert a Japanese line into Hepburn romaji, keeping non-Japanese text as written."""
 	if not japanese_text or not japanese_text.strip():
 		return None
 
 	normalized = _normalize_input(japanese_text)
 	tokenizer = _get_tokenizer()
 	if tokenizer is None:
-		# Fallback when Janome is unavailable: transliterate kana directly
-		if not has_japanese_kana(normalized):
+		# Without Janome only kana can be read; skip lines with kanji rather than half-convert them
+		if not has_japanese_kana(normalized) or _has_kanji(normalized):
 			return None
-		latin = _transliterate_with_hepburn_m(normalized)
-		result = _MULTI_SPACE_RE.sub(" ", latin).strip()
-		return result or None
+		return _transliterate(normalized) or None
 
 	try:
 		tokens = list(tokenizer.tokenize(normalized))
 
 		# Resolve readings with compound and particle overrides
-		readings: list[tuple[str, str, str, bool]] = []
+		readings: list[tuple[str, bool, bool]] = []
+		prev: tuple[str, str] | None = None
 		i = 0
 		num_tokens = len(tokens)
 		pending_space = False
@@ -414,23 +446,20 @@ def romanize_japanese(japanese_text: str) -> str | None:
 			pending_space = False
 			nxt_surface: str = tokens[i + 1].surface if i + 1 < num_tokens else ""
 
-			if surface == "一" and nxt_surface == "人":
-				readings.append(("ヒトリ", "名詞", "一般", had_space_before))
-				i += 2
-				continue
-			if surface == "二" and nxt_surface == "人":
-				readings.append(("フタリ", "名詞", "一般", had_space_before))
+			if surface in ("一", "二") and nxt_surface == "人":
+				readings.append(("ヒトリ" if surface == "一" else "フタリ", False, had_space_before))
+				prev = ("名詞", surface + nxt_surface)
 				i += 2
 				continue
 			irregular = _SINGLE_IRREGULARS.get(surface)
 			if irregular is not None:
-				readings.append((irregular, "名詞", "一般", had_space_before))
+				readings.append((irregular, False, had_space_before))
+				prev = ("名詞", surface)
 				i += 1
 				continue
 
 			pos_parts = (token.part_of_speech or "").split(",")
-			pos1 = pos_parts[0] if len(pos_parts) > 0 else ""
-			pos2 = pos_parts[1] if len(pos_parts) > 1 else ""
+			pos1 = pos_parts[0]
 			raw_reading = getattr(token, "reading", None)
 			reading = raw_reading if raw_reading and raw_reading != "*" else None
 
@@ -441,16 +470,17 @@ def romanize_japanese(japanese_text: str) -> str | None:
 			else:
 				kata = reading or surface
 
-			readings.append((kata, pos1, pos2, had_space_before))
+			if pos1 == "副詞" and len(kata) >= 3 and kata.endswith("ニ") and surface.endswith("に"):
+				# Adverbs like 本当に, ついに read as "hontou ni", "tsui ni"
+				readings.append((kata[:-1], False, had_space_before))
+				readings.append(("ニ", False, False))
+			else:
+				attaches = _attaches(pos_parts, getattr(token, "base_form", "") or "", surface, prev)
+				readings.append((kata, attaches, had_space_before))
+			prev = (pos1, surface)
 			i += 1
 
-		# Join readings with word spacing
-		katakana_text = _join_readings(readings)
-
-		# Convert kana runs to Hepburn romaji
-		latin = _transliterate_with_hepburn_m(katakana_text)
-		result = _MULTI_SPACE_RE.sub(" ", latin).strip()
-		return result or None
+		return _transliterate(_join_readings(readings)) or None
 	except Exception:
 		logging.exception("Failed to romanize Japanese lyrics line")
 		return None

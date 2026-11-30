@@ -17,7 +17,6 @@
 		"beautifulsoup4",
 		"comtypes ; sys_platform == 'win32'",
 		"dbus-python ; sys_platform == 'linux'",
-		"janome",
 		"jxlpy",
 		"keyboard ; sys_platform == 'win32'",
 		"musicbrainzngs",
@@ -40,6 +39,7 @@
 [project.optional-dependencies]
 	all = [
 		"colored-traceback ; sys_platform != 'win32'", # Disabled for Windows due to https://github.com/staticshock/colored-traceback.py/issues/25
+		"janome",  # Kanji readings for lyrics romaji; without it only kana lines get romaji
 		"natsort",
 		"opencc ; sys_platform != 'win32'",
 		"opencc-python-reimplemented ; sys_platform == 'win32'",
