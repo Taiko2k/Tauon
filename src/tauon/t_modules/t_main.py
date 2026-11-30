@@ -38352,10 +38352,10 @@ class Over:
 				(_("Artist"), prefs.discord_member_list_display == "artist", lambda: set_member_list_display("artist")),
 			),
 		)
-		prefs.discord_clean_title = rows.switch(prefs.discord_clean_title, _("Clean title (Removes .feat etc)"))
+		prefs.discord_clean_title = rows.switch(prefs.discord_clean_title, _("Clean title (Removes .feat etc)"), _("Attempt to clean the song title"))
 		prefs.discord_lastfm_button = rows.switch(prefs.discord_lastfm_button, _("Last.fm link button"))
-		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"))
-		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"))
+		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"), _("Show a button linking to Tauon's website"))
+		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"), _("Keeps the current Discord status but removes the time bar"))
 		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"))
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
