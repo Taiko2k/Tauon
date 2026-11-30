@@ -31819,14 +31819,12 @@ class ManageFoldersBox:
 		w = min(round(600 * s), self.window_size[0] - round(40 * s))
 		inner_w = w - pad * 2
 		title_h = round(46 * s)
-		sub_h = round(24 * s)
 		row_h = round(30 * s)
 		rows = max(1, min(len(folders), self.visible_rows))
 		list_h = row_h * rows + round(2 * s)
-		toggle_h = round(30 * s)
-		note_h = round(22 * s)
 		button_h = round(26 * s)
-		h = title_h + sub_h + list_h + round(16 * s) + toggle_h + note_h + round(16 * s) + button_h + pad
+		note_h = 0 if self.tauon.folder_watcher.available else round(22 * s)
+		h = title_h + list_h + round(16 * s) + button_h + note_h + pad
 		x = int(self.window_size[0] / 2) - int(w / 2)
 		y = max(round(20 * s), int(self.window_size[1] / 2) - int(h / 2))
 		self.box_rect = (x, y, w, h)
@@ -31846,10 +31844,6 @@ class ManageFoldersBox:
 			(x + pad, text_top(y + round(6 * s), title_h - round(6 * s), 214)), _("Manage Folders"),
 			colours.box_title_text, 214, max_w=inner_w)
 		yy = y + title_h
-		ddt.text(
-			(x + pad, text_top(yy - round(6 * s), sub_h, 211)),
-			_("Folders imported into {name}").format(name=playlist.title), colours.box_text_label, 211, max_w=inner_w)
-		yy += sub_h
 
 		# Folder list
 		list_rect = (x + pad, yy, inner_w, list_h)
@@ -31864,7 +31858,7 @@ class ManageFoldersBox:
 		if not folders:
 			ddt.text(
 				(x + pad + round(10 * s), text_top(yy, row_h, 211)),
-				_("No folders have been imported into this playlist"), colours.box_text_label, 211,
+				_("No imported folders"), colours.box_text_label, 211,
 				max_w=inner_w - round(20 * s))
 
 		remove_text = _("Remove")
@@ -31898,25 +31892,24 @@ class ManageFoldersBox:
 			ddt.rect((x + pad + inner_w - round(2 * s) - bar_w, thumb_y, bar_w, thumb_h), colours.box_text_border)
 		yy += list_h + round(16 * s)
 
-		# Auto scan toggle
+		# Auto scan toggle, sharing a row with Done
 		auto_scan = self.pref_box.toggle_square(
-			x + pad, yy + round(5 * s), playlist.auto_scan, _("Auto scan for changes"), gui.level_2_click)
+			x + pad, yy + round(4 * s), playlist.auto_scan, _("Auto scan for changes"), gui.level_2_click)
 		if auto_scan != playlist.auto_scan:
 			playlist.auto_scan = auto_scan
 			if auto_scan:
 				self.tauon.sync_playlist_folders(playlist)
-		yy += toggle_h
-		if self.tauon.folder_watcher.available:
-			note = _("Rescans these folders on startup and a few seconds after their files change")
-		else:
-			note = _("Rescans these folders on startup. Install watchdog to also rescan when files change")
-		ddt.text((x + pad, text_top(yy, note_h, 11)), note, colours.box_text_label, 11, max_w=inner_w)
-		yy += note_h + round(16 * s)
 
 		label = _("Done")
 		bw = ddt.get_text_w(label, 212) + round(28 * s)
 		if self.draw.button(label, x + w - pad - bw, yy, w=bw, h=button_h, press=gui.level_2_click):
 			self.close()
+		yy += button_h
+
+		if note_h:
+			ddt.text(
+				(x + pad, text_top(yy, note_h, 11)), _("Startup only, watchdog isn't installed"),
+				colours.box_text_label, 11, max_w=inner_w)
 
 class SearchOverlay:
 
