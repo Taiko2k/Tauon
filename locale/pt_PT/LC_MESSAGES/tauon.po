@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "POT-Creation-Date: 2026-11-28 15:45+1300\n"
-"PO-Revision-Date: 2026-10-21 22:27+0000\n"
+"PO-Revision-Date: 2026-11-30 12:51+0000\n"
 "Last-Translator: Ricardo Simões "
 "<ricardosimoes@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Portuguese (Portugal) <https://hosted.weblate.org/projects/"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: pygettext.py 1.5\n"
-"X-Generator: Weblate 2026.11.dev0\n"
+"X-Generator: Weblate 2026.12.dev0\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
 
 #: src/tauon/t_modules/t_activity.py:104
@@ -1188,43 +1188,43 @@ msgstr "obter álbuns favoritos do Subsonic"
 
 #: src/tauon/t_modules/t_generator.py:352
 msgid "Tidal playlist"
-msgstr "Lista de reprodução TIDAL"
+msgstr "Lista de reprodução Tidal"
 
 #: src/tauon/t_modules/t_generator.py:352
 msgid "take Tidal playlist"
-msgstr "obter lista de reprodução TIDAL"
+msgstr "obter lista de reprodução Tidal"
 
 #: src/tauon/t_modules/t_generator.py:353
 msgid "Tidal albums"
-msgstr "Álbuns TIDAL"
+msgstr "Álbuns Tidal"
 
 #: src/tauon/t_modules/t_generator.py:353
 msgid "take Tidal favourite albums"
-msgstr "obter álbuns favoritos do TIDAL"
+msgstr "obter álbuns favoritos do Tidal"
 
 #: src/tauon/t_modules/t_generator.py:354
 msgid "Tidal tracks"
-msgstr "Faixas TIDAL"
+msgstr "Faixas Tidal"
 
 #: src/tauon/t_modules/t_generator.py:354
 msgid "take Tidal favourite tracks"
-msgstr "obter faixas favoritas do TIDAL"
+msgstr "obter faixas favoritas do Tidal"
 
 #: src/tauon/t_modules/t_generator.py:355
 msgid "Tidal artist"
-msgstr "Artista TIDAL"
+msgstr "Artista Tidal"
 
 #: src/tauon/t_modules/t_generator.py:355
 msgid "take Tidal artist"
-msgstr "obter artista TIDAL"
+msgstr "obter artista Tidal"
 
 #: src/tauon/t_modules/t_generator.py:356
 msgid "Tidal mix"
-msgstr "Mix TIDAL"
+msgstr "Mix Tidal"
 
 #: src/tauon/t_modules/t_generator.py:356
 msgid "take Tidal mix"
-msgstr "obter mix TIDAL"
+msgstr "obter mix Tidal"
 
 #: src/tauon/t_modules/t_generator.py:359
 msgid "Not in"
@@ -1701,23 +1701,23 @@ msgstr "Lista de reprodução Satellite do Tauon"
 
 #: src/tauon/t_modules/t_generator.py:592
 msgid "Tidal playlist…"
-msgstr "Lista de reprodução TIDAL…"
+msgstr "Lista de reprodução Tidal…"
 
 #: src/tauon/t_modules/t_generator.py:593
 msgid "Tidal favourite albums"
-msgstr "Álbuns favoritos do TIDAL"
+msgstr "Álbuns favoritos do Tidal"
 
 #: src/tauon/t_modules/t_generator.py:594
 msgid "Tidal favourite tracks"
-msgstr "Faixas favoritas do TIDAL"
+msgstr "Faixas favoritas do Tidal"
 
 #: src/tauon/t_modules/t_generator.py:595
 msgid "Tidal artist…"
-msgstr "Artista TIDAL…"
+msgstr "Artista Tidal…"
 
 #: src/tauon/t_modules/t_generator.py:596
 msgid "Tidal mix…"
-msgstr "Mix TIDAL…"
+msgstr "Mix Tidal…"
 
 #: src/tauon/t_modules/t_generator.py:601 src/tauon/t_modules/t_main.py:47716
 msgid "Filter"
@@ -7555,8 +7555,7 @@ msgstr "o dispositivo"
 #: src/tauon/t_modules/t_main.py:52390
 msgid "Leaves PHAzOR as decoded; the sound server is not checked"
 msgstr ""
-"Deixa o PHAzOR tal como foi descodificado; o servidor de som não é "
-"verificado."
+"Deixa o PHAzOR tal como foi descodificado; o servidor de som não é verificado"
 
 #: src/tauon/t_modules/t_main.py:52392
 msgid "Straight to {device}"
