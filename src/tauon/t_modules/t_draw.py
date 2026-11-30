@@ -361,8 +361,9 @@ class TDraw:
 		self.font_desc_cache[font] = font_description
 		return font_description
 
-	def get_text_wh(self, text: str, font: int, max_x: int, wrap: bool = False) -> tuple[int, int] | None:
-		cache_key = (text, font, max_x, wrap)
+	def get_text_wh(self, text: str, font: int, max_x: int, wrap: bool = False, line_gap: int = 0) -> tuple[int, int] | None:
+		"""line_gap: extra pixels between wrapped rows (room for furigana)."""
+		cache_key = (text, font, max_x, wrap, line_gap)
 		cached = self.text_wh_cache.get(cache_key)
 		if cached is not None:
 			self.text_wh_cache.move_to_end(cache_key)
@@ -371,6 +372,7 @@ class TDraw:
 		self.layout.set_font_description(self._font_description(font))
 		self.layout.set_ellipsize(Pango.EllipsizeMode.END)
 		self.layout.set_width(max_x * Pango.SCALE)
+		self.layout.set_spacing(round(line_gap) * Pango.SCALE)
 		if wrap:
 			self.layout.set_wrap(Pango.WrapMode.WORD_CHAR)
 			self.layout.set_height(20000 * Pango.SCALE)
@@ -392,6 +394,7 @@ class TDraw:
 
 	def get_y_offset(self, text: str, font: int, max_x: int, wrap: bool = False) -> int:
 		"""HACKY"""
+		self.layout.set_spacing(0)
 		self.layout.set_font_description(self._font_description(font))
 		self.layout.set_ellipsize(Pango.EllipsizeMode.END)
 		self.layout.set_width(max_x * Pango.SCALE)
@@ -461,6 +464,7 @@ class TDraw:
 		real_bg: bool = False,
 		key: tuple[int, str, int, int, int, int, int, int, int, int] | None = None,
 		centre: bool = False,
+		line_gap: int = 0,
 	) -> int:
 		# perf.set()
 		force_cache = False
@@ -485,7 +489,7 @@ class TDraw:
 		y = round(location[1])
 
 		if self.pretty_rect:
-			w, h = self.get_text_wh(text, font, max_x, wrap)
+			w, h = self.get_text_wh(text, font, max_x, wrap, line_gap)
 			quick_box = [x, y, w, h]
 
 			if align == 1:
@@ -514,6 +518,8 @@ class TDraw:
 			key = (max_x, text, font, colour.r, colour.g, colour.b, colour.a, bg.r, bg.g, bg.b)
 			if centre:
 				key = (*key, "centre")
+			if line_gap:
+				key = (*key, "gap", line_gap)
 
 		if not real_bg or force_cache:
 			if self._counting_tracklist:
@@ -533,7 +539,7 @@ class TDraw:
 				return sd[0].w
 
 		if not self.pretty_rect:  # Would have already done this if True
-			w, h = self.get_text_wh(text, font, max_x, wrap)
+			w, h = self.get_text_wh(text, font, max_x, wrap, line_gap)
 
 		if w < 1:
 			return 0
@@ -591,6 +597,7 @@ class TDraw:
 			layout = self.draw_layout
 			PangoCairo.update_layout(context, layout)
 			layout.set_auto_dir(False)
+			layout.set_spacing(round(line_gap) * Pango.SCALE)
 			if wrap:
 				layout.set_wrap(Pango.WrapMode.WORD_CHAR)
 			# Centres each wrapped line in the full width; the layout is shared, so always reset
@@ -716,7 +723,9 @@ class TDraw:
 		range_height: int | None = None,
 		real_bg: bool = False,
 		key: tuple[int, str, int, int, int, int, int, int, int, int] | None = None,
+		line_gap: int = 0,
 	) -> int | None:
+		"""line_gap: extra pixels between wrapped rows (align 4 and 5 only)."""
 		# logging.info((text, font))
 
 		if not text:
@@ -739,7 +748,7 @@ class TDraw:
 			try:
 				drop = max(1, round(self.scale))
 				self.text((location[0], location[1] + drop, *location[2:]), text, shadow, font,
-					max_w, bg, range_top, range_height, real_bg, None)
+					max_w, bg, range_top, range_height, real_bg, None, line_gap)
 			finally:
 				self.text_shadow = shadow
 				self.text_glow = glow
@@ -769,6 +778,7 @@ class TDraw:
 					range_top=range_top,
 					range_height=range_height,
 					centre=location[2] == 5,
+					line_gap=line_gap,
 				)
 
 		return self.__draw_text_cairo(location, text, colour, font, max_w, bg, align, real_bg=real_bg, key=key)
@@ -853,6 +863,7 @@ class TDraw:
 
 		layout = self.layout
 		layout.set_auto_dir(False)
+		layout.set_spacing(0)
 		layout.set_font_description(self._font_description(font))
 		layout.set_wrap(Pango.WrapMode.WORD_CHAR)
 		layout.set_ellipsize(Pango.EllipsizeMode.NONE)
@@ -877,7 +888,7 @@ class TDraw:
 		return lines
 
 	def wrapped_text_geometry(
-		self, text: str, font: int, max_w: int, centre: bool, offsets: list[int],
+		self, text: str, font: int, max_w: int, centre: bool, offsets: list[int], line_gap: int = 0,
 	) -> tuple[list[tuple[int, int, int, int]], list[tuple[int, float]]] | None:
 		"""Layout of text drawn by text() with align 4 or 5 and width max_w.
 
@@ -891,6 +902,7 @@ class TDraw:
 		layout = self._geometry_layout
 		# Same settings as the wrapped path of __draw_text_cairo
 		layout.set_auto_dir(False)
+		layout.set_spacing(round(line_gap) * Pango.SCALE)
 		layout.set_font_description(self._font_description(font))
 		layout.set_wrap(Pango.WrapMode.WORD_CHAR)
 		layout.set_ellipsize(Pango.EllipsizeMode.NONE)

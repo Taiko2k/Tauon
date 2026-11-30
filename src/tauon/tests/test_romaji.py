@@ -31,12 +31,18 @@ class StubLrcLine(NamedTuple):
 @pytest.fixture(autouse=True)
 def _clear_romaji_caches() -> Iterator[None]:
 	t_romaji.romanize_japanese.cache_clear()
-	t_romaji.romanize_plain_entries.cache_clear()
-	t_romaji.romanize_plain_lyrics.cache_clear()
+	t_romaji.kana_reading.cache_clear()
+	t_romaji.furigana.cache_clear()
+	t_romaji.reading_plain_entries.cache_clear()
+	t_romaji.reading_plain_lyrics.cache_clear()
+	t_romaji.plain_furigana.cache_clear()
 	yield
 	t_romaji.romanize_japanese.cache_clear()
-	t_romaji.romanize_plain_entries.cache_clear()
-	t_romaji.romanize_plain_lyrics.cache_clear()
+	t_romaji.kana_reading.cache_clear()
+	t_romaji.furigana.cache_clear()
+	t_romaji.reading_plain_entries.cache_clear()
+	t_romaji.reading_plain_lyrics.cache_clear()
+	t_romaji.plain_furigana.cache_clear()
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -251,22 +257,22 @@ def test_kana_only_fallback_when_janome_missing(monkeypatch: pytest.MonkeyPatch)
 	assert t_romaji.romanize_japanese("世界") is None
 	# Lines with kanji are skipped rather than half converted
 	assert t_romaji.romanize_japanese("二人だけの空") is None
-	assert t_romaji.romanize_plain_lyrics("二人だけの空\nありがとう") == "二人だけの空\nありがとう\narigatou"
+	assert t_romaji.reading_plain_lyrics("二人だけの空\nありがとう", "romaji") == "二人だけの空\nありがとう\narigatou"
 
 
 def test_romanize_plain_lyrics_interleaves_japanese_and_skips_other_languages() -> None:
 	jp_lyrics = "二人だけの空\n永遠\nDon't stop me now"
-	result = t_romaji.romanize_plain_lyrics(jp_lyrics)
+	result = t_romaji.reading_plain_lyrics(jp_lyrics, "romaji")
 	assert result == "二人だけの空\nfutari dake no sora\n永遠\neien\nDon't stop me now"
 
 	english = "Hello from the other side\nI must have called a thousand times"
-	assert t_romaji.romanize_plain_lyrics(english) == english
+	assert t_romaji.reading_plain_lyrics(english, "romaji") == english
 
 	chinese = "夜空中最亮的星\n能否听清"
-	assert t_romaji.romanize_plain_lyrics(chinese) == chinese
+	assert t_romaji.reading_plain_lyrics(chinese, "romaji") == chinese
 
 	already_romaji = "Itsuka bokura no ue wo\nSuresure ni toorisugite"
-	assert t_romaji.romanize_plain_lyrics(already_romaji) == already_romaji
+	assert t_romaji.reading_plain_lyrics(already_romaji, "romaji") == already_romaji
 
 
 def test_romanize_lrc_lines_appends_subline_and_preserves_word_offsets() -> None:
@@ -279,7 +285,7 @@ def test_romanize_lrc_lines_appends_subline_and_preserves_word_offsets() -> None
 		StubLrcLine(9.0, "明日へ\nashita e", []),
 	]
 
-	out = t_romaji.romanize_lrc_lines(lines)
+	out = t_romaji.reading_lrc_lines(lines, "romaji")
 
 	assert out[0].text == "二人だけの空\nfutari dake no sora"
 	assert out[0].words == words
@@ -298,7 +304,7 @@ def test_romanize_lrc_lines_appends_subline_and_preserves_word_offsets() -> None
 	[],
 ])
 def test_romanize_lrc_lines_leaves_non_japanese_and_empty_untouched(lines: list[Any]) -> None:
-	assert t_romaji.romanize_lrc_lines(lines) == lines
+	assert t_romaji.reading_lrc_lines(lines, "romaji") == lines
 
 
 def test_integration_with_parse_lrc_lines_preserves_enhanced_word_stamps(
@@ -320,7 +326,7 @@ def test_integration_with_parse_lrc_lines_preserves_enhanced_word_stamps(
 		"[00:04.00]I'm a rainbow, all of it",
 	]
 	parsed = variants.parse_lrc_lines(raw_lrc)
-	romanized = t_romaji.romanize_lrc_lines(parsed)
+	romanized = t_romaji.reading_lrc_lines(parsed, "romaji")
 
 	assert len(romanized) == 2
 	assert romanized[0].text == "二人だけの空\nfutari dake no sora"
@@ -330,9 +336,9 @@ def test_integration_with_parse_lrc_lines_preserves_enhanced_word_stamps(
 
 def test_romanize_plain_entries_groups_romaji_per_line() -> None:
 	text = "二人だけの空\n\nDon't stop"
-	entries = t_romaji.romanize_plain_entries(text)
+	entries = t_romaji.reading_plain_entries(text, "romaji")
 	assert entries == ("二人だけの空\nfutari dake no sora", "", "Don't stop")
-	assert t_romaji.romanize_plain_entries("Just English\nLyrics") == ("Just English", "Lyrics")
+	assert t_romaji.reading_plain_entries("Just English\nLyrics", "romaji") == ("Just English", "Lyrics")
 
 
 def test_lrclib_falls_back_to_romanized_japanese_title(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -365,3 +371,64 @@ def test_lrclib_falls_back_to_romanized_japanese_title(monkeypatch: pytest.Monke
 		{"track_name": "夜に駆ける", "artist_name": "YOASOBI"},
 		{"track_name": "yoru ni kakeru", "artist_name": "YOASOBI"},
 	]
+
+
+def test_kana_reading_replaces_only_words_with_kanji() -> None:
+	assert t_romaji.kana_reading("二人だけの空") == "ふたりだけのそら"
+	assert t_romaji.kana_reading("君の名前を呼んだ") == "きみのなまえをよんだ"
+	# Kana, katakana and English stay as written, particles keep their spelling
+	assert t_romaji.kana_reading("私はロックが好き yeah") == "わたしはロックがすき yeah"
+	assert t_romaji.kana_reading("ありがとう") is None
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+	("二人だけの空", ((0, 2, "ふたり"), (5, 6, "そら"))),
+	# Okurigana stays outside the reading
+	("走っている", ((0, 1, "はし"),)),
+	("夜空を見上げた", ((0, 2, "よぞら"), (3, 5, "みあ"))),
+	# So does an honorific o-
+	("お母さん", ((1, 2, "かあ"),)),
+	("ありがとう", ()),
+])
+def test_furigana_spans_cover_kanji_only(text: str, expected: tuple) -> None:
+	assert t_romaji.furigana(text) == expected
+
+
+def test_plain_furigana_offsets_span_the_whole_block() -> None:
+	text = "Hello\n空と海\nさよなら"
+	spans = t_romaji.plain_furigana(text)
+	assert [text[start:end] for start, end, _reading in spans] == ["空", "海"]
+	assert [reading for _start, _end, reading in spans] == ["そら", "うみ"]
+	assert t_romaji.plain_furigana("No Japanese here") == ()
+
+
+def test_reading_modes_for_plain_and_synced_lyrics() -> None:
+	text = "二人だけの空\nDon't stop"
+	assert t_romaji.reading_plain_lyrics(text, "kana") == "二人だけの空\nふたりだけのそら\nDon't stop"
+	assert t_romaji.reading_plain_lyrics(text, "furigana") == text
+	assert t_romaji.reading_plain_lyrics(text, "original") == text
+
+	lines: list[Any] = [StubLrcLine(1.0, "夜空を見上げた", []), StubLrcLine(2.0, "Hello", [])]
+	assert t_romaji.reading_lrc_lines(lines, "kana")[0].text == "夜空を見上げた\nよぞらをみあげた"
+	assert t_romaji.reading_lrc_lines(lines, "furigana") == lines
+	assert t_romaji.lrc_furigana(lines) == [((0, 2, "よぞら"), (3, 5, "みあ")), ()]
+
+
+def test_load_tokenizer_async_runs_once_and_reports_back(monkeypatch: pytest.MonkeyPatch) -> None:
+	import threading  # noqa: PLC0415
+
+	monkeypatch.setattr(t_romaji, "_TOKENIZER_INIT_DONE", False)
+	monkeypatch.setattr(t_romaji, "_LOAD_STARTED", False)
+	loaded = threading.Event()
+	calls: list[int] = []
+
+	def fake_get_tokenizer() -> None:
+		calls.append(1)
+		t_romaji._TOKENIZER_INIT_DONE = True
+
+	monkeypatch.setattr(t_romaji, "_get_tokenizer", fake_get_tokenizer)
+	t_romaji.load_tokenizer_async(loaded.set)
+	t_romaji.load_tokenizer_async(loaded.set)
+	assert loaded.wait(5)
+	assert calls == [1]
+	assert t_romaji.tokenizer_loaded()

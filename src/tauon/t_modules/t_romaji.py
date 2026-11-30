@@ -1,13 +1,15 @@
-"""Romaji conversion for Japanese lyrics.
+"""Reading aids for Japanese lyrics: furigana, kana and romaji.
 
 Uses Janome (IPADIC) for kanji readings, particle overrides, and word spacing,
 then converts kana to Hepburn romaji in the style lyric sites use: "ou" for long
 vowels, n before b/p (senpai), the copula as its own word (kirei na), te-forms
 joined (kaite), Latin punctuation, and other text kept as written. Janome is
-optional: without it, only lines written entirely in kana get romaji.
+optional: without it, only lines written entirely in kana get romaji, and the
+lyrics views offer no reading modes.
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import re
 import threading
@@ -16,11 +18,19 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+	from collections.abc import Callable
+
 	from tauon.t_modules.t_lyric_variants import LrcLine
 
+READING_MODES = ("original", "furigana", "kana", "romaji")
+
 _TOKENIZER_LOCK = threading.Lock()
+_TOKENIZE_LOCK = threading.Lock()
+_LOAD_LOCK = threading.Lock()
 _TOKENIZER: Any = None
 _TOKENIZER_INIT_DONE = False
+_LOAD_STARTED = False
+_AVAILABLE: bool | None = None
 
 _MULTI_SPACE_RE = re.compile(r"\s+")
 # Full-width Latin letters/digits and half-width Katakana runs (normalized via NFKC)
@@ -128,6 +138,40 @@ def _get_tokenizer() -> Any:
 			_TOKENIZER = None
 		_TOKENIZER_INIT_DONE = True
 		return _TOKENIZER
+
+
+def tokenizer_available() -> bool:
+	"""Whether Janome is installed, checked without loading it."""
+	global _AVAILABLE
+	if _AVAILABLE is None:
+		_AVAILABLE = importlib.util.find_spec("janome") is not None
+	return _AVAILABLE
+
+
+def tokenizer_loaded() -> bool:
+	"""Whether loading has finished (successfully or not), so readings need no wait."""
+	return _TOKENIZER_INIT_DONE
+
+
+def load_tokenizer_async(on_done: Callable[[], None]) -> None:
+	"""Load Janome on a background thread, once. on_done runs on that thread."""
+	global _LOAD_STARTED
+	with _LOAD_LOCK:
+		if _LOAD_STARTED or _TOKENIZER_INIT_DONE:
+			return
+		_LOAD_STARTED = True
+
+	def load() -> None:
+		_get_tokenizer()
+		on_done()
+
+	threading.Thread(target=load, name="janome-load", daemon=True).start()
+
+
+def _tokenize(tokenizer: Any, text: str) -> list[Any]:
+	# Lyrics views and lyrics fetching can tokenize from different threads
+	with _TOKENIZE_LOCK:
+		return list(tokenizer.tokenize(text))
 
 
 def _is_ascii_alnum(ch: str) -> bool:
@@ -425,7 +469,7 @@ def romanize_japanese(japanese_text: str) -> str | None:
 		return _transliterate(normalized) or None
 
 	try:
-		tokens = list(tokenizer.tokenize(normalized))
+		tokens = _tokenize(tokenizer, normalized)
 
 		# Resolve readings with compound and particle overrides
 		readings: list[tuple[str, bool, bool]] = []
@@ -486,40 +530,126 @@ def romanize_japanese(japanese_text: str) -> str | None:
 		return None
 
 
+def _katakana_to_hiragana(text: str) -> str:
+	return "".join(chr(ord(ch) - 0x60) if "ァ" <= ch <= "ヶ" else ch for ch in text)
+
+
+def _reading_tokens(text: str) -> list[tuple[int, str, str | None]]:
+	"""(offset, surface, katakana reading) for each word of text, with the irregular readings."""
+	tokenizer = _get_tokenizer()
+	if tokenizer is None:
+		return []
+	tokens = _tokenize(tokenizer, text)
+	out: list[tuple[int, str, str | None]] = []
+	pos = 0
+	i = 0
+	while i < len(tokens):
+		surface: str = tokens[i].surface or ""
+		start = text.find(surface, pos) if surface else -1
+		if start < 0:
+			start = pos
+		nxt = tokens[i + 1].surface if i + 1 < len(tokens) else ""
+		if surface in ("一", "二") and nxt == "人" and text.startswith(surface + nxt, start):
+			out.append((start, surface + nxt, "ヒトリ" if surface == "一" else "フタリ"))
+			pos = start + 2
+			i += 2
+			continue
+		reading = _SINGLE_IRREGULARS.get(surface)
+		if reading is None:
+			raw = getattr(tokens[i], "reading", None)
+			reading = raw if raw and raw != "*" else None
+		out.append((start, surface, reading))
+		pos = start + len(surface)
+		i += 1
+	return out
+
+
+@lru_cache(maxsize=4096)
+def kana_reading(line: str) -> str | None:
+	"""The line with every word that has kanji written in hiragana, or None if
+	there is nothing to read. Kana, punctuation and other text stay as written."""
+	if not _has_kanji(line):
+		return None
+	tokens = _reading_tokens(line)
+	if not tokens:
+		return None
+	out: list[str] = []
+	pos = 0
+	for start, surface, reading in tokens:
+		out.append(line[pos:start])
+		out.append(_katakana_to_hiragana(reading) if reading and _has_kanji(surface) else surface)
+		pos = start + len(surface)
+	out.append(line[pos:])
+	result = "".join(out)
+	return result if result != line else None
+
+
+@lru_cache(maxsize=4096)
+def furigana(line: str) -> tuple[tuple[int, int, str], ...]:
+	"""(start, end, hiragana) over the kanji of each word in line. Kana at either
+	end of a word (okurigana, honorific o-) is left out of the span."""
+	if not _has_kanji(line):
+		return ()
+	spans: list[tuple[int, int, str]] = []
+	for start, surface, reading in _reading_tokens(line):
+		if not reading or not _has_kanji(surface):
+			continue
+		hira = _katakana_to_hiragana(reading)
+		kana = _katakana_to_hiragana(surface)
+		s0, s1, r0, r1 = 0, len(surface), 0, len(hira)
+		while s1 - s0 > 1 and r1 - r0 > 1 and kana[s1 - 1] == hira[r1 - 1] and not _has_kanji(surface[s1 - 1]):
+			s1 -= 1
+			r1 -= 1
+		while s1 - s0 > 1 and r1 - r0 > 1 and kana[s0] == hira[r0] and not _has_kanji(surface[s0]):
+			s0 += 1
+			r0 += 1
+		spans.append((start + s0, start + s1, hira[r0:r1]))
+	return tuple(spans)
+
+
+def line_reading(line: str, mode: str) -> str | None:
+	"""The kana or romaji reading of one Japanese line for a reading mode."""
+	if mode == "romaji":
+		return romanize_japanese(line)
+	if mode == "kana":
+		return kana_reading(line)
+	return None
+
+
 @lru_cache(maxsize=64)
-def romanize_plain_entries(text: str) -> tuple[str, ...]:
-	"""Return one entry per plain lyric line, with romaji on a second line."""
+def reading_plain_entries(text: str, mode: str) -> tuple[str, ...]:
+	"""One entry per plain lyric line, with its kana or romaji reading on a second line."""
 	if not text:
 		return ()
 	raw_lines = text.splitlines()
-	if not has_japanese_kana(text):
+	if mode not in ("kana", "romaji") or not has_japanese_kana(text):
 		return tuple(raw_lines)
 
 	out: list[str] = []
 	for line in raw_lines:
 		if is_japanese(line, entire_lyrics_has_kana=True):
-			romaji = romanize_japanese(line)
-			if romaji and romaji.lower() != line.strip().lower():
-				out.append(f"{line}\n{romaji}")
+			reading = line_reading(line, mode)
+			if reading and reading.lower() != line.strip().lower():
+				out.append(f"{line}\n{reading}")
 				continue
 		out.append(line)
 	return tuple(out)
 
 
 @lru_cache(maxsize=64)
-def romanize_plain_lyrics(text: str) -> str:
-	"""Add romaji below each Japanese line in plain-text lyrics."""
-	if not text or not has_japanese_kana(text):
+def reading_plain_lyrics(text: str, mode: str) -> str:
+	"""Plain-text lyrics with a kana or romaji line below each Japanese line."""
+	if not text or mode not in ("kana", "romaji") or not has_japanese_kana(text):
 		return text
-	return "\n".join(romanize_plain_entries(text))
+	return "\n".join(reading_plain_entries(text, mode))
 
 
-def romanize_lrc_lines(lines: list[LrcLine]) -> list[LrcLine]:
-	"""Add romaji below each Japanese line in synced LRC entries.
+def reading_lrc_lines(lines: list[LrcLine], mode: str) -> list[LrcLine]:
+	"""Synced LRC entries with a kana or romaji line below each Japanese line.
 
 	Keeps the original text on line 0 so enhanced LRC word offsets stay valid.
 	"""
-	if not lines or not any(has_japanese_kana(line.text) for line in lines):
+	if mode not in ("kana", "romaji") or not lines or not any(has_japanese_kana(line.text) for line in lines):
 		return lines
 
 	result: list[LrcLine] = []
@@ -527,11 +657,36 @@ def romanize_lrc_lines(lines: list[LrcLine]) -> list[LrcLine]:
 		parts = line.text.split("\n")
 		primary = parts[0]
 		if is_japanese(primary, entire_lyrics_has_kana=True):
-			romaji = romanize_japanese(primary)
+			reading = line_reading(primary, mode)
 			existing_sub = {p.strip().lower() for p in parts[1:]}
-			if romaji and romaji.lower() != primary.strip().lower() and romaji.lower() not in existing_sub:
-				new_text = "\n".join([primary, romaji, *parts[1:]])
+			if reading and reading.lower() != primary.strip().lower() and reading.lower() not in existing_sub:
+				new_text = "\n".join([primary, reading, *parts[1:]])
 				result.append(line._replace(text=new_text))
 				continue
 		result.append(line)
 	return result
+
+
+def lrc_furigana(lines: list[LrcLine]) -> list[tuple[tuple[int, int, str], ...]]:
+	"""Furigana spans for the first line of each synced entry."""
+	if not any(has_japanese_kana(line.text) for line in lines):
+		return [() for _line in lines]
+	out = []
+	for line in lines:
+		primary = line.text.split("\n", 1)[0]
+		out.append(furigana(primary) if is_japanese(primary, entire_lyrics_has_kana=True) else ())
+	return out
+
+
+@lru_cache(maxsize=64)
+def plain_furigana(text: str) -> tuple[tuple[int, int, str], ...]:
+	"""Furigana spans across a whole block of plain lyrics."""
+	if not has_japanese_kana(text):
+		return ()
+	spans: list[tuple[int, int, str]] = []
+	offset = 0
+	for line in text.split("\n"):
+		if is_japanese(line, entire_lyrics_has_kana=True):
+			spans.extend((offset + start, offset + end, reading) for start, end, reading in furigana(line))
+		offset += len(line) + 1
+	return tuple(spans)

@@ -230,7 +230,7 @@ class Prefs:
 	lyrics_centre: bool = False
 	lyrics_word_style: str = "line"  # Synced lyrics highlight: "line", "step" or "sweep"
 	lyrics_word_estimate: bool = False  # Guess word timing for lines without word stamps
-	lyrics_romaji: bool = True  # Show romaji under Japanese lyrics
+	lyrics_reading: str = "original"  # Japanese lyrics: "original", "furigana", "kana" or "romaji"
 	sync_lyrics_time_offset: int = 0  # In milliseconds, on top of the measured output latency
 
 	playback_follow_cursor: bool = False
