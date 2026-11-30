@@ -252,11 +252,19 @@ def _lrc_stamp(ms: int) -> str:
 	return f"{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms // 10 % 100:02d}"
 
 
+def _yaml_ms(value: str) -> int | None:
+	"""Milliseconds from a scalar, None for null or anything unparsable"""
+	try:
+		return int(float(_yaml_scalar(value)))
+	except ValueError:
+		return None
+
+
 def lyricsfile_to_lrc(lyricsfile: str) -> str:
 	"""Convert LRCLIB's Lyricsfile YAML to enhanced LRC, or "" without word timings.
 
 	shortcut: reads only the lines/words/text/start_ms/end_ms keys LRCLIB emits,
-	switch to a real YAML parser if Lyricsfiles start using block scalars.
+	switch to a real YAML parser if those values start using block scalars.
 	"""
 	lines: list[dict] = []
 	line_indent = -1
@@ -288,7 +296,9 @@ def lyricsfile_to_lrc(lyricsfile: str) -> str:
 		else:
 			target = lines[-1]
 		if key in ("start_ms", "end_ms"):
-			target[key] = int(float(value))
+			ms = _yaml_ms(value)
+			if ms is not None:
+				target[key] = ms
 		elif key == "text":
 			target[key] = _yaml_scalar(value)
 
@@ -296,44 +306,55 @@ def lyricsfile_to_lrc(lyricsfile: str) -> str:
 		return ""
 	out: list[str] = []
 	for line in lines:
-		if "start_ms" not in line:
-			continue
 		words = [w for w in line["words"] if "start_ms" in w]
+		start = line.get("start_ms", words[0]["start_ms"] if words else None)
+		if start is None:
+			continue
 		if not words:
-			out.append(f"[{_lrc_stamp(line['start_ms'])}]{line.get('text', '')}")
+			out.append(f"[{_lrc_stamp(start)}]{line.get('text', '')}")
 			continue
 		text = "".join(f"<{_lrc_stamp(w['start_ms'])}>{w.get('text', '')}" for w in words)
 		end = line.get("end_ms", words[-1].get("end_ms"))
 		if end is not None:
 			text += f"<{_lrc_stamp(end)}>"
-		out.append(f"[{_lrc_stamp(line['start_ms'])}]{text}")
+		out.append(f"[{_lrc_stamp(start)}]{text}")
 	return "\n".join(out)
 
 
 def _lrclib_word_synced(record: dict, artist: str, title: str, headers: dict) -> str:
-	"""Enhanced LRC from the record, or from a word-synced copy of the same song"""
-	if record.get("hasWordSync") and record.get("lyricsfile"):
-		return lyricsfile_to_lrc(record["lyricsfile"])
+	"""Enhanced LRC from the record, or from a word-synced copy of the same song.
+
+	Returns "" on any failure so the caller keeps its line-synced lyrics.
+	"""
 	try:
+		if record.get("hasWordSync") and record.get("lyricsfile"):
+			return lyricsfile_to_lrc(record["lyricsfile"])
+		# Optional extra lookup, so it gives up sooner than the main request
 		r = requests.get(
 			"https://lrclib.net/api/v2/search",
-			headers=headers, params={"track_name": title, "artist_name": artist}, timeout=10)
+			headers=headers, params={"track_name": title, "artist_name": artist}, timeout=5)
 		if r.status_code != HTTPStatus.OK:
 			return ""
 		duration = record.get("duration")
+		tries = 0
 		for hit in r.json():
 			if not hit.get("hasWordSync") or hit.get("instrumental"):
 				continue
-			if hit.get("trackName", "").casefold() != title.casefold() or hit.get("artistName", "").casefold() != artist.casefold():
+			if (hit.get("trackName") or "").casefold() != title.casefold() \
+					or (hit.get("artistName") or "").casefold() != artist.casefold():
 				continue
 			# LRCLIB matches by duration within 2 seconds, so a different cut is skipped
 			if duration and hit.get("duration") and abs(hit["duration"] - duration) > 2:
 				continue
-			r = requests.get(f"https://lrclib.net/api/get/{hit['id']}", headers=headers, timeout=10)
+			r = requests.get(f"https://lrclib.net/api/get/{hit['id']}", headers=headers, timeout=5)
 			if r.status_code == HTTPStatus.OK:
-				return lyricsfile_to_lrc(r.json().get("lyricsfile") or "")
-			return ""
-	except (requests.RequestException, ValueError):
+				lrc = lyricsfile_to_lrc(r.json().get("lyricsfile") or "")
+				if lrc:
+					return lrc
+			tries += 1
+			if tries >= 2:
+				break
+	except Exception:
 		logging.exception("LRCLIB word-synced lookup failed")
 	return ""
 

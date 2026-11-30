@@ -246,3 +246,78 @@ lines:
 
 def test_lyricsfile_to_lrc_without_words_is_empty() -> None:
 	assert t_lyrics.lyricsfile_to_lrc("lines:\n- text: Hi\n  start_ms: 1000\n") == ""
+
+
+def test_lyricsfile_to_lrc_real_format_and_odd_lines() -> None:
+	# Shaped like LRCLIB's output: double-quoted text, plain/ block after lines
+	lyricsfile = """version: "1.0"
+lines:
+- text: "Hi there "
+  words:
+  - text: "Hi "
+    start_ms: 1000
+    end_ms: 1400
+  - text: "there "
+    start_ms: 1400
+    end_ms: 2000
+- text: "Broken"
+  start_ms: null
+plain: |-
+  text: Hi there
+"""
+	assert t_lyrics.lyricsfile_to_lrc(lyricsfile) == "[00:01.00]<00:01.00>Hi <00:01.40>there <00:02.00>"
+
+
+WORD_LYRICSFILE = """lines:
+- text: Hi
+  start_ms: 1000
+  words:
+  - text: Hi
+    start_ms: 1000
+"""
+
+
+def fake_lrclib(monkeypatch: pytest.MonkeyPatch, routes: dict[str, object]) -> list[str]:
+	"""Point t_lyrics.requests.get at canned JSON by URL; returns the URLs requested."""
+	calls: list[str] = []
+
+	def get(url: str, **_kwargs: object) -> Mock:
+		calls.append(url)
+		body = routes.get(url)
+		return Mock(status_code=200 if body is not None else 404, json=Mock(return_value=body))
+
+	monkeypatch.setattr(t_lyrics.requests, "get", get)
+	return calls
+
+
+def test_lrclib_keeps_line_sync_when_lyricsfile_is_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_lyrics, "lyricsfile_to_lrc", Mock(side_effect=TypeError))
+	fake_lrclib(monkeypatch, {"https://lrclib.net/api/get": {
+		"plainLyrics": "Hi", "syncedLyrics": "[00:01.00]Hi", "hasWordSync": True, "lyricsfile": "x"}})
+
+	assert t_lyrics.lrclib("Artist", "Song") == ("Hi", "[00:01.00]Hi")
+
+
+def test_lrclib_finds_word_synced_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+	hit = {"hasWordSync": True, "trackName": "song", "artistName": "ARTIST", "duration": 201.0}
+	calls = fake_lrclib(monkeypatch, {
+		"https://lrclib.net/api/get": {
+			"plainLyrics": "Hi", "syncedLyrics": "[00:01.00]Hi", "hasWordSync": False, "duration": 200.0},
+		"https://lrclib.net/api/v2/search": [
+			{**hit, "id": 1, "duration": 230.0},  # Different cut
+			{**hit, "id": 2, "artistName": None},  # Different artist
+			{**hit, "id": 3},  # Fetch fails, so the next hit is tried
+			{**hit, "id": 4},
+		],
+		"https://lrclib.net/api/get/4": {"lyricsfile": WORD_LYRICSFILE},
+	})
+
+	assert t_lyrics.lrclib("Artist", "Song") == ("Hi", "[00:01.00]<00:01.00>Hi")
+	assert calls[2:] == ["https://lrclib.net/api/get/3", "https://lrclib.net/api/get/4"]
+
+
+def test_lrclib_search_failure_keeps_line_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+	fake_lrclib(monkeypatch, {"https://lrclib.net/api/get": {
+		"plainLyrics": "Hi", "syncedLyrics": "[00:01.00]Hi", "hasWordSync": False}})
+
+	assert t_lyrics.lrclib("Artist", "Song") == ("Hi", "[00:01.00]Hi")
