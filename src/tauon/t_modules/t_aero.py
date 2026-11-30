@@ -3106,22 +3106,95 @@ class Aero:
 		if ring:
 			self.ring("outer", rect, r, mix(rgba8(0, 20, 40, 0.4), rgba8(0, 0, 0, 0.5), self.mono))
 
-	def reflection(self, tex, rect, r: float, reflect: float, clip: float | None = None) -> None:
-		"""Wet-floor reflection of `tex` (drawn in `rect`) below it, cut off at y `clip`."""
+	def panel_inner_radii(self, panel, rect) -> tuple[float, float, float, float]:
+		"""Corner radii (tl, tr, br, bl) that keep `rect` inside the rounded
+		corners of the glass panel drawn at `panel`. A corner set in from the
+		panel's corner needs less rounding, or none."""
+		px, py, pw, ph = panel
+		x, y, w, h = rect
+		left = x - px
+		top = y - py
+		right = px + pw - (x + w)
+		bottom = py + ph - (y + h)
+		R = min(self.s(self.RADIUS), pw / 2, ph / 2)
+		cap = min(w / 2, h / 2)
+		return tuple(max(0.0, min(R - max(a, b, 0.0), cap))
+			for a, b in ((left, top), (right, top), (right, bottom), (left, bottom)))
+
+	def panel_fill(self, rect, panel, colour=None, *, texture=None, flip: bool = False,
+			rims: bool = True) -> None:
+		"""Fill `rect`, a widget's area on the glass panel at `panel`, cut to the
+		panel's rounded corners: flat `colour`, or `texture` stretched over it
+		(upside down with `flip`) through the texture's own blend mode, tinted
+		by `colour`. With `rims`, an opaque fill that reaches the panel's edge
+		gets the panel's rims laid back over it."""
+		x, y, w, h = rect
+		if w <= 0 or h <= 0:
+			return
+		r = self.panel_inner_radii(panel, rect)
+		uv = None
+		if texture is not None:
+			if flip:
+				uv = lambda px, py: ((px - x) / w, 1 - (py - y) / h)
+			else:
+				uv = lambda px, py: ((px - x) / w, (py - y) / h)
+		self.shape(rect, r, colour, texture=texture, uv=uv)
+		px, py, pw, ph = panel
+		if rims and min(x - px, y - py, px + pw - (x + w), py + ph - (y + h)) < 1:
+			R = min(self.s(self.RADIUS), pw / 2, ph / 2)
+			self.ring("inner", panel, R, self.RIM_SOFT)
+			self.ring("top", panel, R, self.RIM)
+			self.ring("outer", panel, R, self.EDGE)
+
+	def reflection(self, tex, rect, r: float, reflect: float, clip: float | None = None, *,
+			alpha: float = 1.0, flip: bool = False, premultiplied: bool = False) -> None:
+		"""Wet-floor reflection of `tex` (drawn in `rect`) below it, cut off at y
+		`clip`. `alpha` scales the fade; `flip` is for a texture stored upside
+		down; `premultiplied` fades the colour along with the alpha."""
 		x, y, w, h = rect
 		if w < 2 or h < 2:
 			return
 		ry = y + h + self.s(3)
 		rh = min(reflect, h)
+
+		def stop(a: float) -> RGBA:
+			a *= alpha
+			return (a, a, a, a) if premultiplied else (1, 1, 1, a)
+
 		# The fade keeps its full length; the clip only cuts it short
-		g = vgrad(ry, rh, [(0.0, (1, 1, 1, 0.42)), (0.85, (1, 1, 1, 0.0)), (1.0, (1, 1, 1, 0.0))])
+		g = vgrad(ry, rh, [(0.0, stop(0.42)), (0.85, stop(0.0)), (1.0, stop(0.0))])
 		if clip is not None:
 			rh = min(rh, clip - ry)
 		if rh < 1:
 			return
-		# Flipped: the reflection's top shows the art's bottom row
-		self.shape((x, ry, w, rh), (r, r, 0, 0), grad=g, texture=tex,
-			uv=lambda px, py: ((px - x) / w, 1 - (py - ry) / h))
+		# Mirrored: the reflection's top shows the picture's bottom row
+		if flip:
+			uv = lambda px, py: ((px - x) / w, (py - ry) / h)
+		else:
+			uv = lambda px, py: ((px - x) / w, 1 - (py - ry) / h)
+		self.shape((x, ry, w, rh), (r, r, 0, 0), grad=g, texture=tex, uv=uv)
+
+	def vis_frame(self, tex, rect, r: float, colour=None, *, flip: bool = False,
+			premultiplied: bool = False, reflect: float = 0.0, reflect_clip: float | None = None) -> None:
+		"""A visualiser frame where album art would be: `tex` stretched over `rect`
+		with art()'s rounded corners and ring, tinted by `colour`, through the
+		texture's own blend mode (upside down with `flip`), plus a wet-floor
+		reflection `reflect` px tall."""
+		x, y, w, h = rect
+		if w < 2 or h < 2:
+			return
+		if flip:
+			uv = lambda px, py: ((px - x) / w, 1 - (py - y) / h)
+		else:
+			uv = lambda px, py: ((px - x) / w, (py - y) / h)
+		self.shape(rect, r, colour, texture=tex, uv=uv)
+		if reflect > 0:
+			# Faded, so it has to blend whatever the frame itself used
+			sdl3.set_texture_blend_mode(tex,
+				sdl3.SDL_BLENDMODE_BLEND_PREMULTIPLIED if premultiplied else sdl3.SDL_BLENDMODE_BLEND)
+			self.reflection(tex, rect, r, reflect, reflect_clip,
+				alpha=colour[3] if colour is not None else 1.0, flip=flip, premultiplied=premultiplied)
+		self.ring("outer", rect, r, mix(rgba8(0, 20, 40, 0.4), rgba8(0, 0, 0, 0.5), self.mono))
 
 	def set_art_style(self, **style) -> None:
 		"""Ask for the next album art drawn through AlbumArt to be drawn with

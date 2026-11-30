@@ -45449,22 +45449,35 @@ class ArtBox:
 				tauon.video.draw_reflection(video_rect, reflect, reflect_clip)
 		elif target_track:  # Only show if song playing or paused
 
+			milk = tauon.prefs.milk and not gui.milkdrop_in_widget and self.tauon.pctl.playing_state in (PlayingState.PLAYING, PlayingState.URL_STREAM, PlayingState.PAUSED)
+			# The visualiser covers the art and brings its own reflection
+			milk_frame = milk and self.pctl.a_time >= 1.3 and tauon.milky.available \
+				and not tauon.milk_fullscreen.active
+
 			# Candy Factory: rounded, glossed art with a drop shadow (and, in the
 			# side panel, its reflection)
-			tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="large", reflect=reflect, reflect_clip=reflect_clip)
+			tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="large",
+				reflect=0 if milk_frame else reflect, reflect_clip=reflect_clip)
 			result = tauon.album_art_gen.display(target_track, (rect[0], rect[1]), (box_w, box_h), gui.side_drag or quick_draw, async_hold=True, caller_id="art_box")
 			tauon.aero.end_art_style()
 			showc = tauon.album_art_gen.get_info(target_track)
 
 			# Milkdrop visualiser
 			# code mirrored in l_panel
-			if tauon.prefs.milk and not gui.milkdrop_in_widget and self.tauon.pctl.playing_state in (PlayingState.PLAYING, PlayingState.URL_STREAM, PlayingState.PAUSED):
+			if milk:
 				if self.pctl.a_time < 1.3:
 					if 1 < self.pctl.a_time < 1.3:
 						tauon.milky.render(discard=True)
 						tauon.milky.burn(target_track)
 				else:
-					tauon.milky.render()
+					# Candy Factory: the frame takes the art's corners and reflection,
+					# unless the custom layout has cut it to its panel instead
+					if tauon.aero.active and tauon.milky.round_panel is None:
+						tauon.milky.art_style = {"r": tauon.aero.s(6), "reflect": reflect, "reflect_clip": reflect_clip}
+					try:
+						tauon.milky.render()
+					finally:
+						tauon.milky.art_style = None
 					show_vis = True
 				if self.tauon.pctl.playing_state != PlayingState.PAUSED:
 					# Re-arm the next frame while the visualiser animates (the flag
@@ -55232,6 +55245,12 @@ class Milky:
 		self.fps = FPSCounter(window_size=10, min_update_interval=0.1, max_frame_time=0.5)
 		self.cut_out_blend_mode = None  # composed lazily on first use (shader fallback)
 		self._last_keyed = False  # whether the last real frame was blitted keyed (Cut Out shader)
+		# Candy Factory: the glass panel rect the frame is cut into, set by the
+		# custom layout's MilkDrop widget around its render() call
+		self.round_panel: tuple[int, int, int, int] | None = None
+		# Candy Factory: aero.vis_frame() options (r, reflect, reflect_clip) for
+		# a frame drawn where album art would be, set by ArtBox around render()
+		self.art_style: dict | None = None
 
 		# Cut Out key pass: a GL shader copies the visualiser frame into a
 		# second texture with alpha keyed from brightness, leaving the projectM
@@ -55487,6 +55506,23 @@ class Milky:
 			blend = sdl3.SDL_BLENDMODE_BLEND if opacity < 255 else sdl3.SDL_BLENDMODE_NONE
 
 		sdl3.set_texture_blend_mode(texture, blend)
+		aero = self.tauon.aero
+		if aero.active and (self.round_panel is not None or self.art_style is not None):
+			# Vertex colours carry the fade here; the texture mods stay neutral
+			sdl3.set_texture_color_mod(texture, 255, 255, 255)
+			sdl3.set_texture_alpha_mod(texture, 255)
+			c = colour_mod / 255
+			rect = (srect.x, srect.y, srect.w, srect.h)
+			flip = bool(self.projectm.own_gl_context)
+			if self.round_panel is not None:
+				aero.panel_fill(
+					rect, self.round_panel, (c, c, c, opacity / 255), texture=texture, flip=flip,
+					rims=blend == sdl3.SDL_BLENDMODE_NONE)
+			else:
+				aero.vis_frame(
+					texture, rect, colour=(c, c, c, opacity / 255), flip=flip,
+					premultiplied=keyed, **self.art_style)
+			return
 		sdl3.set_texture_color_mod(texture, colour_mod, colour_mod, colour_mod)
 		sdl3.set_texture_alpha_mod(texture, opacity)
 		if self.projectm.own_gl_context:

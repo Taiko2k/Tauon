@@ -119,6 +119,9 @@ class Widget:
 	# set by _draw_leaf before each draw so widgets that paint their own border
 	# (e.g. the Art Box) can skip it rather than double up.
 	leaf_border: bool = False
+	# Candy Factory: the glass panel under this widget (its own, or its tab
+	# group's), set by _draw_leaf before each draw. None otherwise.
+	glass_panel: tuple[int, int, int, int] | None = None
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		raise NotImplementedError
@@ -189,9 +192,16 @@ class ArtBoxWidget(Widget):
 		# art path the preset uses during a side-bar drag.
 		cm = tauon.custom
 		dragging = cm.drag is not None or cm.widget_drag is not None
-		tauon.art_box.draw(round(x), round(y), round(w), round(h),
-			target_track=tauon.pctl.show_object(), inset=False, quick_draw=dragging,
-			draw_border=not self.leaf_border)
+		# Candy Factory: its MilkDrop frame is cut to the glass panel's corners
+		if tauon.aero.active:
+			rect = (round(x), round(y), round(w), round(h))
+			tauon.milky.round_panel = self.glass_panel or content_rect or rect
+		try:
+			tauon.art_box.draw(round(x), round(y), round(w), round(h),
+				target_track=tauon.pctl.show_object(), inset=False, quick_draw=dragging,
+				draw_border=not self.leaf_border)
+		finally:
+			tauon.milky.round_panel = None
 
 
 class MilkDropWidget(Widget):
@@ -225,9 +235,18 @@ class MilkDropWidget(Widget):
 		track = tauon.pctl.show_object()
 		hover = tauon.coll(rect) and tauon.is_level_zero(False)
 
+		# Candy Factory: everything here is cut to the glass panel's corners
+		panel = (self.glass_panel or content_rect or rect) if tauon.aero.active else None
+
+		def fill() -> None:
+			if panel is not None:
+				tauon.aero.panel_fill(rect, panel, (8 / 255, 8 / 255, 8 / 255, 1.0))
+			else:
+				ddt.rect(rect, ColourRGBA(8, 8, 8, 255))
+
 		if not tauon.prefs.milk or not tauon.milky.available:
 			text = _("MilkDrop is disabled") if tauon.milky.available else _("MilkDrop is unavailable")
-			ddt.rect(rect, ColourRGBA(8, 8, 8, 255))
+			fill()
 			ddt.text_background_colour = ColourRGBA(8, 8, 8, 255)
 			ddt.text(
 				(rect[0] + rect[2] // 2, rect[1] + rect[3] // 2 - round(8 * gui.scale), 2),
@@ -245,7 +264,11 @@ class MilkDropWidget(Widget):
 			# Unlike the ArtBox there is no album art to fall back to, so render
 			# every frame through track start and only burn the new art in during
 			# the same window the ArtBox uses.
-			tauon.milky.render()
+			tauon.milky.round_panel = panel
+			try:
+				tauon.milky.render()
+			finally:
+				tauon.milky.round_panel = None
 			show_vis = True
 			if 1 < tauon.pctl.a_time < 1.3 and track is not None:
 				tauon.milky.burn(track)
@@ -257,7 +280,7 @@ class MilkDropWidget(Widget):
 			# visualiser isn't covering the segment, so fill an opaque background
 			# rather than leave it transparent. While the vis is live we skip this
 			# so the frame — and its keyed-transparent pixels under Cut Out — show.
-			ddt.rect(rect, ColourRGBA(8, 8, 8, 255))
+			fill()
 
 		if hover:
 			if inp.mouse_click and inp.key_focused == 0 and show_vis:
@@ -544,6 +567,8 @@ class SpectrogramWidget(Widget):
 	_flow_palette_buffer = None
 	_flow_smooth: list[float] | None = None  # per-bin temporal smoothing state
 	_flow_render_scroll = 0.0                # scroll clock when the field was built
+	_glass_tex = None                        # Candy Factory offscreen composite
+	_glass_size = (0, 0)
 	# Adaptive playout buffer. The producer appends columns at a jittery rate;
 	# the display consumes them at a smooth, self-pacing rate instead of draining
 	# the whole queue every frame. _col_period is seconds per on-screen column;
@@ -650,6 +675,20 @@ class SpectrogramWidget(Widget):
 		if not glass:
 			tauon.ddt.rect(rect, ColourRGBA(lut0[2], lut0[1], lut0[0], 255))
 		field_blend = sdl3.SDL_BLENDMODE_ADD if glass else sdl3.SDL_BLENDMODE_NONE
+		renderer = tauon.renderer
+		# Candy Factory: light a black offscreen copy instead, then add that onto
+		# the glass through the panel's rounded corners
+		target = self._glass_target(tauon, rect[2], rect[3]) if glass and cls._filled else None
+		if target is not None:
+			prev_target = sdl3.get_render_target(renderer)
+			sdl3.set_render_target(renderer, target)
+			sdl3.set_render_draw_color(renderer, 0, 0, 0, 255)
+			sdl3.render_clear(renderer)
+			bx, by = x - rect[0], y - rect[1]
+			clip = sdl3.Rect(0, 0, rect[2], rect[3])
+		else:
+			bx, by = x, y
+			clip = sdl3.Rect(rect[0], rect[1], rect[2], rect[3])
 
 		if cls._filled and flow_mode:
 			period = cls.FLOW_NATIVE_FRAME_PERIOD if cls._flow_native is not None \
@@ -676,20 +715,19 @@ class SpectrogramWidget(Widget):
 			# maintaining another full-size render target.
 			glow_pad = 3.0 * gui.scale
 			glow_dst = sdl3.FRect(
-				x - glow_pad, y - glow_pad, w + glow_pad * 2, h + glow_pad * 2)
-			clip = sdl3.Rect(rect[0], rect[1], rect[2], rect[3])
-			sdl3.set_render_clip_rect(tauon.renderer, clip)
+				bx - glow_pad, by - glow_pad, w + glow_pad * 2, h + glow_pad * 2)
+			sdl3.set_render_clip_rect(renderer, clip)
 			sdl3.set_texture_blend_mode(cls._flow_tex, sdl3.SDL_BLENDMODE_ADD)
 			sdl3.set_texture_alpha_mod(cls._flow_tex, 34)
 			sdl3.render_texture(
-				tauon.renderer, cls._flow_tex, src, glow_dst)
+				renderer, cls._flow_tex, src, glow_dst)
 			sdl3.set_texture_alpha_mod(cls._flow_tex, 255)
 			sdl3.set_texture_blend_mode(cls._flow_tex, field_blend)
-			dst = sdl3.FRect(x, y, w, h)
+			dst = sdl3.FRect(bx, by, w, h)
 			sdl3.render_texture(
-				tauon.renderer, cls._flow_tex, src, dst)
+				renderer, cls._flow_tex, src, dst)
 			sdl3.set_texture_blend_mode(cls._flow_tex, sdl3.SDL_BLENDMODE_NONE)
-			sdl3.set_render_clip_rect(tauon.renderer, None)
+			sdl3.set_render_clip_rect(renderer, None)
 		elif cls._filled:
 			col_px = 1.5 * gui.scale
 			offset = cls._frac_accum * col_px
@@ -701,20 +739,23 @@ class SpectrogramWidget(Widget):
 			else:
 				runs = [(start, cls._cols - start), (0, visible - (cls._cols - start))]
 
-			clip = sdl3.Rect(rect[0], rect[1], rect[2], rect[3])
-			sdl3.set_render_clip_rect(tauon.renderer, clip)
+			sdl3.set_render_clip_rect(renderer, clip)
 			# The newest column's left edge sits at (right - offset): it is
 			# revealed from the right edge as time passes, then the next column
 			# lands exactly where it left off — constant leftward velocity.
-			dx = x + w - offset - (visible - 1) * col_px
+			dx = bx + w - offset - (visible - 1) * col_px
 			sdl3.set_texture_blend_mode(cls._tex, field_blend)
 			for s, n in runs:
 				src = sdl3.FRect(s, 0, n, bins)
-				dst = sdl3.FRect(dx, y, n * col_px, h)
-				sdl3.render_texture(tauon.renderer, cls._tex, src, dst)
+				dst = sdl3.FRect(dx, by, n * col_px, h)
+				sdl3.render_texture(renderer, cls._tex, src, dst)
 				dx += n * col_px
 			sdl3.set_texture_blend_mode(cls._tex, sdl3.SDL_BLENDMODE_NONE)
-			sdl3.set_render_clip_rect(tauon.renderer, None)
+			sdl3.set_render_clip_rect(renderer, None)
+
+		if target is not None:
+			sdl3.set_render_target(renderer, prev_target)
+			tauon.aero.panel_fill(rect, self.glass_panel or content_rect or rect, texture=target, rims=False)
 
 		if tauon.coll(rect) and tauon.inp.right_click and tauon.is_level_zero(False):
 			tauon.spectrogram_menu.activate()
@@ -723,6 +764,25 @@ class SpectrogramWidget(Widget):
 		draining = playing_state == PlayingState.STOPPED and flow_mode and cls._drain_remaining > 0
 		if playing or draining:
 			gui.delay_frame(tauon.frame_pace())  # keep frames coming for the smooth scroll
+
+	@staticmethod
+	def _glass_target(tauon: Tauon, w: int, h: int):
+		"""Render target for Candy Factory's rounded composite, exactly w x h."""
+		cls = SpectrogramWidget
+		if w <= 0 or h <= 0:
+			return None
+		if cls._glass_tex is None or cls._glass_size != (w, h):
+			if cls._glass_tex is not None:
+				sdl3.destroy_texture(cls._glass_tex)
+			cls._glass_tex = sdl3.create_texture(
+				tauon.renderer, sdl3.SDL_PIXELFORMAT_ARGB8888, sdl3.SDL_TEXTUREACCESS_TARGET, w, h)
+			cls._glass_size = (w, h)
+			if not cls._glass_tex:
+				cls._glass_tex = None
+				return None
+			# Black where nothing is lit, so adding it leaves the glass as it was
+			sdl3.set_texture_blend_mode(cls._glass_tex, sdl3.SDL_BLENDMODE_ADD)
+		return cls._glass_tex
 
 	def _ensure(self, tauon: Tauon, bins: int, w: float, h: float) -> None:
 		cls = SpectrogramWidget
@@ -7108,6 +7168,8 @@ class CustomLayout:
 			if isinstance(leaf, Leaf):
 				parent = find_parent(root, leaf)
 				tab_border = isinstance(parent, TabStack) and parent.border
+				if leaf.widget is not None:
+					leaf.widget.glass_panel = self._glass_panel(root, leaf) if aero is not None else None
 				self._draw_leaf(leaf, interactive, tab_border)
 
 		# A visible TracklistWidget clears pl_update when it consumes the redraw.
@@ -7629,6 +7691,19 @@ class CustomLayout:
 		AERO_GAP = float(aero.gutter()) if active else 0.0
 		AERO_EDGE = float(aero.edge_gap()) if active else 0.0
 		AERO_TOP_EXTRA = float(aero.si(aero.TOP_H) - aero.si(30)) if active else 0.0
+
+	@staticmethod
+	def _glass_panel(root: Node, leaf: Leaf) -> tuple[int, int, int, int]:
+		"""The rect of the glass panel _draw_aero_panels puts under `leaf`: the
+		outermost tab group holding it, else the leaf's own."""
+		panel: Node = leaf
+		node = find_parent(root, leaf)
+		while node is not None:
+			if isinstance(node, TabStack):
+				panel = node
+			node = find_parent(root, node)
+		x, y, w, h = (round(v) for v in panel.rect)
+		return (x, y, w, h)
 
 	def _draw_aero_panels(self, aero, node: Node) -> None:
 		"""A glass panel under every widget, and one under each tab group
