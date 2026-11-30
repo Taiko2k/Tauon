@@ -24,6 +24,7 @@ Finally add provider name and function reference to lyric_sources dict below
 #     You should have received a copy of the GNU General Public License
 #     along with Tauon Music Box.  If not, see <http://www.gnu.org/licenses/>.
 
+import json
 import logging
 import re
 import urllib.parse
@@ -234,6 +235,130 @@ def genius(
 	return _genius_scrape(line)
 
 
+def _yaml_scalar(value: str) -> str:
+	"""Decode a flow scalar the way LRCLIB's Lyricsfile YAML writes them"""
+	value = value.strip()
+	if len(value) >= 2 and value[0] == value[-1] == "'":
+		return value[1:-1].replace("''", "'")
+	if len(value) >= 2 and value[0] == value[-1] == '"':
+		try:
+			return json.loads(value)
+		except ValueError:
+			return value[1:-1]
+	return value
+
+
+def _lrc_stamp(ms: int) -> str:
+	return f"{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms // 10 % 100:02d}"
+
+
+def _yaml_ms(value: str) -> int | None:
+	"""Milliseconds from a scalar, None for null or anything unparsable"""
+	try:
+		return int(float(_yaml_scalar(value)))
+	except ValueError:
+		return None
+
+
+def lyricsfile_to_lrc(lyricsfile: str) -> str:
+	"""Convert LRCLIB's Lyricsfile YAML to enhanced LRC, or "" without word timings.
+
+	shortcut: reads only the lines/words/text/start_ms/end_ms keys LRCLIB emits,
+	switch to a real YAML parser if those values start using block scalars.
+	"""
+	lines: list[dict] = []
+	line_indent = -1
+	word_indent = -1
+	in_lines = False
+	for raw in lyricsfile.splitlines():
+		m = re.match(r"^(\s*)(- )?(\w+):(.*)$", raw)
+		if not m:
+			continue
+		indent, item, key, value = len(m.group(1)), m.group(2), m.group(3), m.group(4)
+		if indent == 0 and not item:
+			in_lines = key == "lines"
+			continue
+		if not in_lines:
+			continue
+		is_word = False
+		if item and (line_indent < 0 or indent == line_indent):
+			line_indent = indent
+			lines.append({"words": []})
+		elif item and lines:
+			word_indent = indent
+			lines[-1]["words"].append({})
+			is_word = True
+		if not lines:
+			continue
+		# Word keys sit deeper than the word's "- ", line keys don't
+		if is_word or (lines[-1]["words"] and indent > word_indent):
+			target = lines[-1]["words"][-1]
+		else:
+			target = lines[-1]
+		if key in ("start_ms", "end_ms"):
+			ms = _yaml_ms(value)
+			if ms is not None:
+				target[key] = ms
+		elif key == "text":
+			target[key] = _yaml_scalar(value)
+
+	if not any(line["words"] for line in lines):
+		return ""
+	out: list[str] = []
+	for line in lines:
+		words = [w for w in line["words"] if "start_ms" in w]
+		start = line.get("start_ms", words[0]["start_ms"] if words else None)
+		if start is None:
+			continue
+		if not words:
+			out.append(f"[{_lrc_stamp(start)}]{line.get('text', '')}")
+			continue
+		text = "".join(f"<{_lrc_stamp(w['start_ms'])}>{w.get('text', '')}" for w in words)
+		end = line.get("end_ms", words[-1].get("end_ms"))
+		if end is not None:
+			text += f"<{_lrc_stamp(end)}>"
+		out.append(f"[{_lrc_stamp(start)}]{text}")
+	return "\n".join(out)
+
+
+def _lrclib_word_synced(record: dict, artist: str, title: str, headers: dict) -> str:
+	"""Enhanced LRC from the record, or from a word-synced copy of the same song.
+
+	Returns "" on any failure so the caller keeps its line-synced lyrics.
+	"""
+	try:
+		if record.get("hasWordSync") and record.get("lyricsfile"):
+			return lyricsfile_to_lrc(record["lyricsfile"])
+		# Optional extra lookup, so it gives up sooner than the main request
+		r = requests.get(
+			"https://lrclib.net/api/v2/search",
+			headers=headers, params={"track_name": title, "artist_name": artist}, timeout=5)
+		if r.status_code != HTTPStatus.OK:
+			return ""
+		duration = record.get("duration")
+		tries = 0
+		for hit in r.json():
+			if not hit.get("hasWordSync") or hit.get("instrumental"):
+				continue
+			if (hit.get("trackName") or "").casefold() != title.casefold() \
+					or (hit.get("artistName") or "").casefold() != artist.casefold():
+				continue
+			# LRCLIB matches by duration within 2 seconds, so a different cut is skipped
+			if duration and hit.get("duration") and abs(hit["duration"] - duration) > 2:
+				continue
+			r = requests.get(f"https://lrclib.net/api/get/{hit['id']}", headers=headers, timeout=5)
+			if r.status_code == HTTPStatus.OK:
+				lrc = lyricsfile_to_lrc(r.json().get("lyricsfile") or "")
+				if lrc:
+					return lrc
+			tries += 1
+			if tries >= 2:
+				break
+	except Exception:
+		logging.exception("LRCLIB word-synced lookup failed")
+	return ""
+
+
 def lrclib(artist: str, title: str, user_agent: str = "TauonMusicBox/Devel") -> tuple[str, str]:
 	h = {
 		"User-Agent": user_agent,
@@ -246,8 +371,12 @@ def lrclib(artist: str, title: str, user_agent: str = "TauonMusicBox/Devel") -> 
 		}
 		r = requests.get("https://lrclib.net/api/get", headers=h, params=p, timeout=10)
 		if r.status_code == HTTPStatus.OK:
-			plain = r.json().get("plainLyrics") or ""
-			synced = r.json().get("syncedLyrics") or ""
+			record = r.json()
+			plain = record.get("plainLyrics") or ""
+			synced = record.get("syncedLyrics") or ""
+			if synced:
+				# Word-synced lyrics win over line-synced when LRCLIB has them
+				synced = _lrclib_word_synced(record, artist_name, track_name, h) or synced
 			if plain or synced:
 				return plain, synced
 		return "", ""

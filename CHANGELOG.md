@@ -17,6 +17,7 @@ Changelog
  - Added disable volume control setting
  - Added add to playlist to track menu
  - Added per playlist layout default option
+ - Added LRCLIB word-synced lyrics
  - Improved folder import speed
  - Previous and next now stay within the album on repeat album
  - XDG Config and State are now used
