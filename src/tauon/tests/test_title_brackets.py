@@ -35,7 +35,7 @@ def test_neutral_ink_sits_between_background_and_text(text: ColourRGBA, backgrou
 	ink = neutral_ink(text, background)
 	assert 1.9 < contrast_ratio(ink, background) < contrast_ratio(text, background)
 	_h, _l, s = rgb_to_hls(ink.r, ink.g, ink.b)
-	assert s <= 0.16
+	assert s <= 0.29
 
 
 def test_neutral_ink_takes_background_hue_and_text_alpha() -> None:

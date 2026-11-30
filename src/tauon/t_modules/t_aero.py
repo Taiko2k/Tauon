@@ -766,6 +766,18 @@ class Aero:
 		put("volume_bar_fill", acc)
 		put("bar_time", muted)
 
+	def backdrop_tone(self) -> ColourRGBA:
+		"""Roughly what shows through a glass panel: the middle of the frosted
+		sky under the panel tint. Text derived from the background uses it,
+		since the panel colours themselves are transparent."""
+		h1, h2, _acc = self.target
+		m = 1.0 if self._mono_applied == 1 else 0.0
+		hue = _hue_lerp(_hue_lerp(h1, h2, 0.5), 215, m)
+		sky = hsl(hue, _lerp(0.70, 0.10, m), _lerp(0.24, 0.14, m))
+		tint = self.OBSIDIAN["TINT"] if m else self._dusk["TINT"]
+		c = mix(sky, (tint[0], tint[1], tint[2], 1.0), tint[3])
+		return to_colour((c[0], c[1], c[2], 1.0))
+
 	def _sync_text_colours(self) -> None:
 		"""Swap the theme's text colours as the blend crosses the middle (the
 		tracklist is a cached texture, so it is redrawn once, not per step)."""
@@ -811,6 +823,7 @@ class Aero:
 		if self._glint_armed and tuple(entry) != previous:
 			self.glint_start = time.monotonic()
 		self._glint_armed = True
+		old_tone = self.backdrop_tone()
 		self.target = entry[:3]
 		self.art_dark = entry[3]
 		self.target_oacc = entry[4]
@@ -820,6 +833,9 @@ class Aero:
 			obs = 1.0 if self._mono_applied == 1 else 0.0
 			if to_colour(self.muted_for(self.target[2], self.target_oacc, obs)) != self._muted_applied:
 				self._apply_text_colours(self._colours)
+				self.gui.request_tracklist_redraw()
+			elif self.backdrop_tone() != old_tone:
+				# Dimmed title brackets are derived from it
 				self.gui.request_tracklist_redraw()
 
 	def target_mono(self) -> float:

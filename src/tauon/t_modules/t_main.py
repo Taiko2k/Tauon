@@ -22720,6 +22720,18 @@ class Tauon:
 			self.pctl.mpris.update(force=True)
 		return None
 
+	def muted_ink(self, colour: ColourRGBA, bg: ColourRGBA) -> ColourRGBA:
+		"""neutral_ink for `colour` on what actually shows behind it: Candy
+		Factory's sky under its transparent panels (a lighter ink, as the sky's
+		blooms are brighter than its estimate), or a translucent panel over
+		the art background sample."""
+		if self.aero.active and bg.a < 255:
+			return neutral_ink(colour, self.aero.backdrop_tone(), 0.5)
+		sample = self.style_overlay.tracklist_sample
+		if bg.a < 255 and sample is not None:
+			bg = alpha_blend(bg, sample)
+		return neutral_ink(colour, bg)
+
 	def draw_track_title(
 		self, location: tuple[float, float], title: str, colour: ColourRGBA, font: int,
 		max_w: int, prefix: str = "", playing: bool = False,
@@ -22733,11 +22745,7 @@ class Tauon:
 		if len(runs) < 2 or (playing and self.aero.active):
 			return ddt.text(location, prefix + title, colour, font, max_w=max_w)
 
-		bg = ddt.text_background_colour
-		sample = self.style_overlay.tracklist_sample
-		if bg.a < 255 and sample is not None:
-			bg = alpha_blend(bg, sample)
-		dim = neutral_ink(colour, bg)
+		dim = self.muted_ink(colour, ddt.text_background_colour)
 
 		x, y = location
 		left = max_w
@@ -66622,6 +66630,9 @@ def main(holder: Holder) -> None:
 			card_mode = False
 			if prefs.use_card_style and colours.lm and gui.gallery_show_text:
 				card_mode = True
+			else:
+				# Artist and year in a muted ink on the background's own hue
+				line1_colour = tauon.muted_ink(line2_colour, colours.gallery_background)
 
 			rect = (window_size[0] - 40 * gui.scale, gui.panelY, 38 * gui.scale, h)
 			tauon.fields.add(rect)
