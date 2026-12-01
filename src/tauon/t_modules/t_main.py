@@ -2005,6 +2005,9 @@ class ColoursClass:
 		self.menu_tab = self.grey(30)
 
 		self.gallery_highlight = self.artist_playing
+		# Optional; None keeps the colours derived from gallery_background
+		self.gallery_title_text: ColourRGBA | None = None
+		self.gallery_artist_text: ColourRGBA | None = None
 
 		self.status_info_text = ColourRGBA(245, 205, 0, 255)
 		self.lyrics = self.grey(245)
@@ -22789,6 +22792,31 @@ class Tauon:
 			bg = alpha_blend(bg, sample)
 		return neutral_ink(colour, bg)
 
+	def gallery_text_colours(self, colours: ColoursClass | None = None) -> tuple[ColourRGBA, ColourRGBA]:
+		"""Gallery (title, artist/year) colours: derived from the gallery
+		background unless the theme sets gallery title/artist text."""
+		colours = colours or self.colours
+		bg = colours.gallery_background
+		artist = colours.gallery_artist_line
+		title = colours.grey(240)
+		if colours.side_panel_background != bg:
+			title = ColourRGBA(240, 240, 240, 255)
+			# A light, mostly-neutral tint on the gallery background's own
+			# hue, instead of a fixed cyan that clashes with some themes.
+			artist = hue_matched(bg, ColourRGBA(20, 220, 220, 255), 175, lighten=0.5, desaturate=0.55)
+		card_style = self.prefs.use_card_style and colours.lm
+		if test_lumi(bg) < 0.5 or card_style:
+			artist = colours.grey(80)
+			title = colours.grey(40)
+		if not (card_style and self.gui.gallery_show_text):
+			# Artist and year in a muted ink on the background's own hue
+			artist = self.muted_ink(title, bg)
+		if colours.gallery_title_text is not None:
+			title = colours.gallery_title_text
+		if colours.gallery_artist_text is not None:
+			artist = colours.gallery_artist_text
+		return title, artist
+
 	def draw_track_title(
 		self, location: tuple[float, float], title: str, colour: ColourRGBA, font: int,
 		max_w: int, prefix: str = "", playing: bool = False,
@@ -34586,8 +34614,18 @@ class Over:
 		source = self.theme_editor_draft_colours or self.tauon.colours
 		colour = getattr(source, self.theme_editor_selected_attr, None)
 		if colour is None:
+			colour = self.theme_editor_derived_colour(source, self.theme_editor_selected_attr)
+		if colour is None:
 			return ColourRGBA(255, 255, 255, 255)
 		return ColourRGBA(colour.r, colour.g, colour.b, colour.a)
+
+	def theme_editor_derived_colour(self, source: ColoursClass, name: str) -> ColourRGBA | None:
+		"""What an optional colour the theme leaves unset currently draws as."""
+		if name == "gallery_title_text":
+			return self.tauon.gallery_text_colours(source)[0]
+		if name == "gallery_artist_text":
+			return self.tauon.gallery_text_colours(source)[1]
+		return None
 
 	def apply_theme_preview_colours(self, source: ColoursClass) -> None:
 		preview = clone_theme_colours(source)
@@ -36258,6 +36296,8 @@ class Over:
 			return fallback
 
 		colour = getattr(self.theme_editor_draft_colours, name, None)
+		if colour is None:
+			colour = self.theme_editor_derived_colour(self.theme_editor_draft_colours, name)
 		return colour if isinstance(colour, ColourRGBA) else fallback
 
 	def render_theme_editor_window(self) -> None:
@@ -60746,6 +60786,8 @@ THEME_EDITOR_COMPONENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 	(_("Playlist box BG"), ("playlist_box_background",)),
 	(_("Queue panel: BG"), ("queue_background",)),
 	(_("Gallery panel BG"), ("gallery_background",)),
+	(_("Gallery: title text"), ("gallery_title_text",)),
+	(_("Gallery: artist text"), ("gallery_artist_text",)),
 	(_("Info panel: BG"), ("lyrics_panel_background", "side_panel_background",)),
 	(_("Info panel: main text"), ("side_bar_line1", "active_lyric", )),
 	(_("Info panel: 2nd text"), ("side_bar_line2", "lyrics", )),
@@ -66772,20 +66814,7 @@ def main(holder: Holder) -> None:
 
 			ddt.text_background_colour = colours.gallery_background
 
-			line1_colour = colours.gallery_artist_line
-			line2_colour = colours.grey(240)  # colours.side_bar_line1
-
-			if colours.side_panel_background != colours.gallery_background:
-				line2_colour = ColourRGBA(240, 240, 240, 255)
-				# A light, mostly-neutral tint on the gallery background's own
-				# hue, instead of a fixed cyan that clashes with some themes.
-				line1_colour = hue_matched(
-					colours.gallery_background, ColourRGBA(20, 220, 220, 255), 175,
-					lighten=0.5, desaturate=0.55)
-
-			if test_lumi(colours.gallery_background) < 0.5 or (prefs.use_card_style and colours.lm):
-				line1_colour = colours.grey(80)
-				line2_colour = colours.grey(40)
+			line2_colour, line1_colour = tauon.gallery_text_colours()
 
 			if row_len == 0:
 				row_len = 1
@@ -66905,12 +66934,7 @@ def main(holder: Holder) -> None:
 				h,
 			)
 
-			card_mode = False
-			if prefs.use_card_style and colours.lm and gui.gallery_show_text:
-				card_mode = True
-			else:
-				# Artist and year in a muted ink on the background's own hue
-				line1_colour = tauon.muted_ink(line2_colour, colours.gallery_background)
+			card_mode = bool(prefs.use_card_style and colours.lm and gui.gallery_show_text)
 
 			rect = (window_size[0] - 40 * gui.scale, gui.panelY, 38 * gui.scale, h)
 			tauon.fields.add(rect)

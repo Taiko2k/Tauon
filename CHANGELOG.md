@@ -19,6 +19,7 @@ Changelog
  - Added per playlist layout default option
  - Added LRCLIB word-synced lyrics
  - Added exclude artist generator code
+ - Added gallery title and artist text colours to themes
  - Improved folder import speed
  - Previous and next now stay within the album on repeat album
  - XDG Config and State are now used
