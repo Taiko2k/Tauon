@@ -20187,6 +20187,23 @@ class Tauon:
 					if search_magic(quote.lower(), line):
 						del playlist[i]
 
+			# Drop tracks whose artist or album artist is exactly the name
+			elif cm.startswith('ax"'):
+				name = quote.strip().lower()
+				if not name:
+					continue
+				fold = name.isascii()
+
+				def is_excluded(track_id: int, name: str = name, fold: bool = fold) -> bool:
+					tr = self.pctl.get_track(track_id)
+					for artist in (tr.artist, tr.album_artist, *get_split_artists(tr), *(tr.album_artists or ())):
+						artist = artist.strip().lower()
+						if artist == name or (fold and unidecode(artist) == name):
+							return True
+					return False
+
+				playlist[:] = [x for x in playlist if not is_excluded(x)]
+
 			elif cm.startswith(('find"', 'f"', 'fs"')):
 				if not selections:
 					for plist in self.pctl.multi_playlist:
