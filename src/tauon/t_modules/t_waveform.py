@@ -5,7 +5,8 @@
 WaveformCache decodes the playing track with FFmpeg on a worker thread and
 reduces it to one RMS amplitude per BLOCK_S of audio, published as it goes
 so the bar can reveal the waveform while the scan is still running. Results
-live in memory only.
+live in memory only. A track streamed from a server can be scanned directly
+from the bytes downloaded for playback via a WaveformStream.
 
 Needles animates the bar between the flat seek bar and the needle waveform,
 one tween per needle, and coverage_quads draws a rect whose fractional edges
@@ -17,14 +18,18 @@ from __future__ import annotations
 import logging
 import math
 import os
+import queue
 import subprocess
 import threading
 import time
 from array import array
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from contextlib import suppress
+from typing import IO, TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+	from io import BufferedReader
+
 	from tauon.t_modules.t_main import Tauon, TrackClass
 
 BLOCK_S = 0.05
@@ -111,15 +116,36 @@ class Waveform:
 		return self._spans[1]
 
 
+class WaveformStream:
+	"""Byte sink that feeds a playing stream's bytes into a waveform scan
+	without blocking the downloader."""
+
+	def __init__(self) -> None:
+		self.chunks: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
+		self.closed = False
+		self.complete = False  # True when the entire file was received
+
+	def write(self, data: bytes) -> None:
+		if not self.closed:
+			self.chunks.put(bytes(data))
+
+	def close(self, complete: bool = False) -> None:
+		if not self.closed:
+			self.closed = True
+			self.complete = complete
+			self.chunks.put(None)
+
+
 class _Job:
 	def __init__(self, key: tuple, ffmpeg: str, source: str, start: float, length: float,
-			waveform: Waveform) -> None:
+			waveform: Waveform, stream: WaveformStream | None = None) -> None:
 		self.key = key
 		self.ffmpeg = ffmpeg
 		self.source = source
 		self.start = start
 		self.length = length
 		self.waveform = waveform
+		self.stream = stream
 
 
 class WaveformCache:
@@ -159,7 +185,28 @@ class WaveformCache:
 			with self.lock:
 				self.missing[key] = time.monotonic() + RETRY_S
 			return None
+		return self._queue(key, track, str(ffmpeg), source)
 
+	def begin_stream(self, track: TrackClass) -> WaveformStream | None:
+		"""Start a waveform scan fed by an incoming audio stream, or return
+		None when waveforms are disabled or this track is already cached."""
+		tauon = self.tauon
+		if not tauon.prefs.feux_panel_waveform:
+			return None
+		key = self.key(track)
+		with self.lock:
+			known = self.cache.get(key)
+			if known is not None and known.done and not known.failed:
+				return None
+		ffmpeg = tauon.get_ffmpeg()
+		if not ffmpeg:
+			return None
+		stream = WaveformStream()
+		self._queue(key, track, str(ffmpeg), "pipe:0", stream)
+		return stream
+
+	def _queue(self, key: tuple, track: TrackClass, ffmpeg: str, source: str,
+			stream: WaveformStream | None = None) -> Waveform:
 		waveform = Waveform(track.length)
 		start = float(track.start_time) if track.is_cue or track.start_time else 0.0
 		# A cue track at 0:00 still has to stop at its own end
@@ -171,9 +218,12 @@ class WaveformCache:
 				self.cache.popitem(last=False)
 			# A queued job that never started would leave its waveform empty for good
 			replaced = self.pending
-			if replaced is not None and self.cache.get(replaced.key) is replaced.waveform:
-				del self.cache[replaced.key]
-			self.pending = _Job(key, str(ffmpeg), source, start, length, waveform)
+			if replaced is not None:
+				if self.cache.get(replaced.key) is replaced.waveform:
+					del self.cache[replaced.key]
+				if replaced.stream is not None:
+					replaced.stream.close()
+			self.pending = _Job(key, ffmpeg, source, start, length, waveform, stream)
 			if self.thread is None:
 				self.thread = threading.Thread(target=self._run, name="waveform", daemon=True)
 				self.thread.start()
@@ -208,6 +258,80 @@ class WaveformCache:
 				del self.cache[job.key]
 
 	def _scan(self, job: _Job) -> None:
+		if job.stream is not None:
+			self._scan_stream(job)
+		else:
+			self._scan_file(job)
+
+	def _scan_file(self, job: _Job) -> None:
+		process = subprocess.Popen(
+			self._ffmpeg_command(job),
+			stdin=subprocess.DEVNULL,
+			stdout=subprocess.PIPE,
+			stderr=subprocess.DEVNULL,
+			creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+		)
+		stdout = cast("BufferedReader", process.stdout)
+		try:
+			completed = self._read_pcm(job, stdout)
+		finally:
+			if process.poll() is None:
+				process.kill()
+			stdout.close()
+			process.wait()
+		if not completed:
+			return
+		if process.returncode != 0 and not job.waveform.rms:
+			job.waveform.failed = True
+		job.waveform.done = True
+		self._redraw()
+
+	def _scan_stream(self, job: _Job) -> None:
+		stream = job.stream
+		assert stream is not None
+		# Wait for the first chunk so aborted or mismatched streams don't spawn FFmpeg.
+		first_chunk = stream.chunks.get()
+		if first_chunk is None or self._superseded():
+			self._drop(job)
+			return
+		process = subprocess.Popen(
+			self._ffmpeg_command(job),
+			stdin=subprocess.PIPE,
+			stdout=subprocess.PIPE,
+			stderr=subprocess.DEVNULL,
+			creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+		)
+		stdout = cast("BufferedReader", process.stdout)
+		threading.Thread(
+			target=self._write_stdin,
+			args=(stream, process.stdin, first_chunk),
+			name="waveform-stream",
+			daemon=True,
+		).start()
+		try:
+			completed = self._read_pcm(job, stdout)
+		finally:
+			if process.poll() is None:
+				process.kill()
+			stdout.close()
+			process.wait()
+			stream.close()
+		if not completed:
+			return
+		if not stream.complete:
+			# Drop if empty so a later get() can retry; otherwise keep the partial waveform.
+			if not job.waveform.rms:
+				self._drop(job)
+			else:
+				self._redraw()
+			return
+		if process.returncode != 0 and not job.waveform.rms:
+			job.waveform.failed = True
+		job.waveform.done = True
+		self._redraw()
+
+	@staticmethod
+	def _ffmpeg_command(job: _Job) -> list[str]:
 		command = [job.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]
 		if job.start:
 			command += ["-ss", f"{job.start:.3f}"]
@@ -218,45 +342,47 @@ class WaveformCache:
 			"-map", "0:a:0", "-vn", "-sn", "-dn", "-threads", "1",
 			"-ac", "1", "-ar", str(RATE), "-acodec", "pcm_s16le", "-f", "s16le", "pipe:1",
 		]
-		process = subprocess.Popen(
-			command,
-			stdin=subprocess.DEVNULL,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.DEVNULL,
-			creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-		)
+		return command
+
+	def _read_pcm(self, job: _Job, stdout: BufferedReader) -> bool:
+		"""Read decoded PCM from FFmpeg stdout into job.waveform.
+		Returns False if superseded before completion."""
 		waveform = job.waveform
 		carry = b""
 		last_frame = 0.0
-		try:
-			while True:
-				if self._superseded():
-					self._drop(job)
-					return
-				chunk = process.stdout.read1(READ_BYTES)
-				if not chunk:
-					break
-				carry += chunk
-				whole = len(carry) - len(carry) % (BLOCK_SAMPLES * 2)
-				if whole:
-					waveform.rms.extend(block_rms(carry[:whole]))
-					carry = carry[whole:]
-					now = time.monotonic()
-					if now - last_frame > FRAME_EVERY_S:
-						last_frame = now
-						self._redraw()
-		finally:
-			if process.poll() is None:
-				process.kill()
-			process.stdout.close()
-			process.wait()
+		while True:
+			if self._superseded():
+				self._drop(job)
+				return False
+			chunk = stdout.read1(READ_BYTES)
+			if not chunk:
+				break
+			carry += chunk
+			whole = len(carry) - len(carry) % (BLOCK_SAMPLES * 2)
+			if whole:
+				waveform.rms.extend(block_rms(carry[:whole]))
+				carry = carry[whole:]
+				now = time.monotonic()
+				if now - last_frame > FRAME_EVERY_S:
+					last_frame = now
+					self._redraw()
 		if carry:
-			# Pad the trailing partial block out to a whole one.
+			# pad the trailing partial block out to a whole one
 			waveform.rms.extend(block_rms(carry + bytes(BLOCK_SAMPLES * 2 - len(carry))))
-		if process.returncode != 0 and not waveform.rms:
-			waveform.failed = True
-		waveform.done = True
-		self._redraw()
+		return True
+
+	@staticmethod
+	def _write_stdin(stream: WaveformStream, pipe: IO[bytes], first_chunk: bytes) -> None:
+		"""Write stream chunks into FFmpeg's stdin until the stream or process ends."""
+		try:
+			pipe.write(first_chunk)
+			while (chunk := stream.chunks.get()) is not None:
+				pipe.write(chunk)
+		except OSError:
+			pass
+		finally:
+			with suppress(OSError):
+				pipe.close()
 
 	def _redraw(self) -> None:
 		self.tauon.gui.request_frame()
