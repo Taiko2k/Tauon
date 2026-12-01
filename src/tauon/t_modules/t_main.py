@@ -4369,6 +4369,9 @@ class PlayerCtl:
 		return track_id is not None and wrap is not None and wrap[1] and self.playing_playlist()[wrap[0]] == track_id
 
 	def back(self) -> None:
+		if self.radiobox.is_source():
+			self.radiobox.step_station(-1)
+			return
 
 		play = True
 		if self.playing_state == PlayingState.PAUSED and not self.prefs.resume_on_jump:
@@ -4515,7 +4518,10 @@ class PlayerCtl:
 		self.refresh_now_playing()
 
 	def pause_only(self) -> None:
-		if self.playing_state == PlayingState.PLAYING:
+		# Radio can't pause; stopping keeps the station so Play resumes it
+		if self.playing_state == PlayingState.URL_STREAM or self.radiobox.load_connecting:
+			self.stop()
+		elif self.playing_state == PlayingState.PLAYING:
 			self.playerCommand = "pauseon"
 			self.playing_state = PlayingState.PAUSED
 
@@ -4524,7 +4530,7 @@ class PlayerCtl:
 			self.refresh_now_playing()
 
 	def play_pause(self) -> None:
-		if self.playing_state == PlayingState.URL_STREAM:
+		if self.playing_state == PlayingState.URL_STREAM or self.radiobox.load_connecting:
 			self.stop()
 		elif self.playing_state != PlayingState.STOPPED:
 			self.pause()
@@ -4906,6 +4912,10 @@ class PlayerCtl:
 		self, rr: bool = False, quiet: bool = False, inplace: bool = False, end: bool = False,
 		force: bool = False, play: bool = True, dry: bool = False,
 	) -> int | None:
+		# Next while on the radio moves to the next station
+		if not (dry or end or inplace or force) and self.radiobox.is_source():
+			self.radiobox.step_station(1)
+			return None
 		queue = self.queue_box
 		with DATABASE_LOCK, queue.auto_queue_lock:
 			advancing = queue.auto_queue_advancing
@@ -46326,6 +46336,31 @@ class RadioBox:
 		shoot.daemon = True
 		shoot.start()
 
+	def is_source(self) -> bool:
+		"""Whether the radio, rather than the tracklist, is what Next/Previous act on."""
+		return self.loaded_station is not None and (
+			self.load_connecting or self.pctl.playing_state in (PlayingState.URL_STREAM, PlayingState.STOPPED))
+
+	def find_station(self, station: RadioStation) -> tuple[list[RadioStation], int] | None:
+		"""The list a station plays from and its index: the viewed list first, then any saved list, then Discover."""
+		lists = [self.pctl.radio_playlists[self.pctl.radio_playlist_viewing].stations] \
+			if 0 <= self.pctl.radio_playlist_viewing < len(self.pctl.radio_playlists) else []
+		lists += [playlist.stations for playlist in self.pctl.radio_playlists]
+		lists.append(self.temp_list)
+		for match in (lambda r: r is station, lambda r: r.stream_url == station.stream_url):
+			for stations in lists:
+				for index, radio in enumerate(stations):
+					if match(radio):
+						return stations, index
+		return None
+
+	def step_station(self, step: int) -> None:
+		"""Play the next (1) or previous (-1) station in the loaded station's list, wrapping."""
+		found = self.find_station(self.loaded_station) if self.loaded_station else None
+		if found:
+			stations, index = found
+			self.start(stations[(index + step) % len(stations)])
+
 	def fail_load(self, request_id: int) -> None:
 		"""Mark a radio load as failed, unless it has already been superseded"""
 		if request_id != self.load_request_id:
@@ -53639,13 +53674,67 @@ class RadioView:
 		self.drag = None
 		self.click_point = (0, 0)
 		self.discovery_loaded = False
+		# Keyboard selection in the saved station list
+		self.selected: RadioStation | None = None
+		self.visible_rows = 1
 
 	def interaction_allowed(self) -> bool:
 		"""Return whether the radio view is the topmost interactive UI layer."""
 		return self.tauon.is_level_zero(include_menus=True)
 
+	def handle_keys(self) -> None:
+		"""Up/Down move the selection through the saved stations, Enter plays it."""
+		if (
+			self.radiobox.tab != 0
+			or self.filter_open
+			or not self.interaction_allowed()
+			or not 0 <= self.pctl.radio_playlist_viewing < len(self.pctl.radio_playlists)
+		):
+			return
+		playlist = self.pctl.radio_playlists[self.pctl.radio_playlist_viewing]
+		stations = playlist.stations
+		if not stations:
+			return
+		keymaps = self.gui.keymaps
+		step = -1 if keymaps.test("select-up") else 1 if keymaps.test("select-down") else 0
+		index = next((i for i, r in enumerate(stations) if r is self.selected), None)
+		if step:
+			if index is None:
+				# Start from the playing station, else whichever end the key points to
+				found = self.radiobox.find_station(self.radiobox.loaded_station) if self.radiobox.loaded_station else None
+				index = found[1] if found and found[0] is stations else (0 if step > 0 else len(stations) - 1)
+			else:
+				index = min(max(index + step, 0), len(stations) - 1)
+			self.selected = stations[index]
+			# Keep the selection on screen
+			if index < playlist.scroll:
+				playlist.scroll = index
+			elif index > playlist.scroll + self.visible_rows - 1:
+				playlist.scroll = index - self.visible_rows + 1
+			self.gui.request_frame()
+		if self.inp.key_return_press and index is not None:
+			self.inp.key_return_press = False
+			self.radiobox.start(stations[index])
+
 	def hovered(self, rect: tuple[int, int, int, int], *, enabled: bool = True) -> bool:
 		return enabled and self.interaction_allowed() and self.coll(rect)
+
+	def glass(self) -> bool:
+		"""Whether surfaces are drawn as Candy Factory glass instead of flat fills."""
+		return self.tauon.aero.active
+
+	def glass_face(self, rect: tuple[int, int, int, int], *, hover: bool, active: bool = False, primary: bool = False) -> None:
+		"""A capsule button face in glass: accent gel, selected pill or plain tile."""
+		aero = self.tauon.aero
+		r = rect[3] / 2
+		if primary:
+			aero.gel(rect, r, glow=hover)
+		elif active:
+			aero.selection(rect, r)
+			if hover:
+				aero.hover_row(rect, r)
+		else:
+			aero.tile(rect, r, hover)
 
 	def palette(self) -> tuple[
 		ColourRGBA,
@@ -53656,6 +53745,15 @@ class RadioView:
 		ColourRGBA,
 		ColourRGBA,
 	]:
+		if self.glass():
+			# The panel colours are see-through under Candy Factory: text is set
+			# against what shows through the glass, surfaces are drawn as glass
+			aero = self.tauon.aero
+			tone = aero.backdrop_tone()
+			return (
+				tone, tone, tone, aero.colour("RIM_SOFT"),
+				aero.colour("TEXT"), aero.colour("MUTED"), aero.accent_colour(),
+			)
 		bg = self.colours.playlist_panel_background
 		# test_lumi() returns darkness (1 for black, 0 for white).
 		dark = test_lumi(bg) > 0.5
@@ -53694,9 +53792,12 @@ class RadioView:
 		button_bg = surface_over if hover or active else surface
 		button_border = accent if active or primary_action else border
 		text_colour = primary if hover or active or primary_action else secondary
-		if primary_action:
-			button_bg = alpha_blend(alpha_mod(accent, 42 if hover else 28), surface)
-		self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
+		if self.glass():
+			self.glass_face(rect, hover=hover, active=active, primary=primary_action)
+		else:
+			if primary_action:
+				button_bg = alpha_blend(alpha_mod(accent, 42 if hover else 28), surface)
+			self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
 		if hit_rect is not None:
 			self.fields.add(hit_rect)
 		self.ddt.text(
@@ -53754,14 +53855,19 @@ class RadioView:
 		interactive = enabled and self.interaction_allowed()
 		hit_rect = self.intersect_rect(rect, clip_to) if interactive else None
 		hover = hit_rect is not None and self.coll(hit_rect)
-		control, control_over = self.row_control_colours(background)
-		control_colour = control_over if hover else control
 		button_bg = background
-		if hover:
-			button_bg = alpha_blend(alpha_mod(control_over, 26), background)
-		button_border = alpha_blend(alpha_mod(control_colour, 150 if hover else 105), background)
-		text_colour = readable_text_colour(control_colour, button_bg, minimum_contrast=3.0)
-		self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
+		if self.glass():
+			palette = self.palette()
+			text_colour = palette[4] if hover else palette[5]
+			self.glass_face(rect, hover=hover)
+		else:
+			control, control_over = self.row_control_colours(background)
+			control_colour = control_over if hover else control
+			if hover:
+				button_bg = alpha_blend(alpha_mod(control_over, 26), background)
+			button_border = alpha_blend(alpha_mod(control_colour, 150 if hover else 105), background)
+			text_colour = readable_text_colour(control_colour, button_bg, minimum_contrast=3.0)
+			self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
 		if hit_rect is not None:
 			self.fields.add(hit_rect)
 		self.ddt.text(
@@ -53905,7 +54011,8 @@ class RadioView:
 		field_rect = (x, search_y, field_w, round(30 * s))
 		search_text_y = search_y + round(6 * s)
 		search_active = layer_interactive and not self.radiobox.active and not self.filter_open
-		self.ddt.bordered_rect(field_rect, surface, border, max(1, round(s)))
+		if not self.tauon.glass_field(field_rect):
+			self.ddt.bordered_rect(field_rect, surface, border, max(1, round(s)))
 		if search_active:
 			self.fields.add(field_rect)
 		if not self.radiobox.radio_field_search.text and not self.gui.editline:
@@ -53965,7 +54072,10 @@ class RadioView:
 				self.filter_chip_rect = (country_x, chip_y, country_w, chip_h)
 				chip_hover = self.hovered(self.filter_chip_rect)
 				chip_bg = surface_over if chip_hover else surface
-				self.ddt.bordered_rect(self.filter_chip_rect, chip_bg, accent, max(1, round(s)))
+				if self.glass():
+					self.glass_face(self.filter_chip_rect, hover=chip_hover, active=True)
+				else:
+					self.ddt.bordered_rect(self.filter_chip_rect, chip_bg, accent, max(1, round(s)))
 				if layer_interactive:
 					self.fields.add(self.filter_chip_rect)
 				remove_w = round(24 * s)
@@ -54053,7 +54163,13 @@ class RadioView:
 		rect = self.filter_panel_rect
 		pad = round(12 * s)
 		line = max(1, round(s))
-		self.ddt.bordered_rect(rect, surface_over, border, line)
+		glass = self.glass()
+		if glass:
+			# Dialog glass; its text is set against the menu colour
+			self.tauon.aero.menu_glass(rect, dialog=True)
+			surface = surface_over = self.tauon.aero.menu_bg()
+		else:
+			self.ddt.bordered_rect(rect, surface_over, border, line)
 
 		title_y = rect[1] + round(10 * s)
 		self.ddt.text((rect[0] + pad, title_y), _("Filters"), primary, 213, bg=surface_over)
@@ -54079,7 +54195,8 @@ class RadioView:
 		self.ddt.text((rect[0] + pad, label_y), _("Country"), secondary, 11, bg=surface_over)
 		search_y = rect[1] + round(60 * s)
 		search_rect = (rect[0] + pad, search_y, rect[2] - pad * 2, round(30 * s))
-		self.ddt.bordered_rect(search_rect, surface, border, line)
+		if not self.tauon.glass_field(search_rect):
+			self.ddt.bordered_rect(search_rect, surface, border, line)
 		if layer_interactive:
 			self.fields.add(search_rect)
 		search_text_y = search_y + round(6 * s)
@@ -54170,9 +54287,15 @@ class RadioView:
 			hover = row_hit is not None and self.hovered(row_hit)
 			selected = code == self.radiobox.country_filter_code
 			row_bg = surface if selected else surface_over if hover else surface
-			self.ddt.rect(row, row_bg)
-			if selected:
-				self.ddt.rect((row[0], row[1], max(2, round(3 * s)), row[3]), accent)
+			if glass:
+				if selected:
+					self.tauon.aero.selection(row, self.tauon.aero.s(5))
+				elif hover:
+					self.tauon.aero.hover_row(row, self.tauon.aero.s(5))
+			else:
+				self.ddt.rect(row, row_bg)
+				if selected:
+					self.ddt.rect((row[0], row[1], max(2, round(3 * s)), row[3]), accent)
 			self.ddt.text(
 				(row[0] + round(10 * s), row[1] + round(6 * s)),
 				name,
@@ -54264,6 +54387,8 @@ class RadioView:
 		gap = round(7 * s)
 		stride = row_h + gap
 		visible = max(1, rect[3] // stride)
+		if not discover:
+			self.visible_rows = visible
 		if discover:
 			scroll = float(self.radiobox.scroll_position)
 			scroll_key = "radio-discover"
@@ -54320,24 +54445,52 @@ class RadioView:
 				and self.radiobox.loaded_station is not None
 				and self.radiobox.loaded_station.stream_url == radio.stream_url
 			)
-			row_bg = surface_over if row_hover else surface
-			if playing:
-				row_bg = alpha_blend(alpha_mod(accent, 28), row_bg)
-			row_border = accent if playing else border
-			row_border_size = max(1, round(s))
-			self.ddt.bordered_rect(row, row_bg, row_border, row_border_size)
-			# bordered_rect draws outward, so SDL clips the top edge when a row
-			# begins exactly at the list boundary. Redraw that edge just inside.
-			if row[1] == rect[1]:
-				self.ddt.rect((row[0], row[1], row[2], row_border_size), row_border)
-			if playing:
-				playing_edge = max(2, round(3 * s))
-				self.ddt.rect((row[0], row[1], playing_edge, row[3]), accent)
-				self.ddt.rect((row[0] + row[2] - playing_edge, row[1], playing_edge, row[3]), accent)
+			selected = not discover and radio is self.selected
+			glass = self.glass()
+			if glass:
+				aero = self.tauon.aero
+				row_r = aero.s(8)
+				row_bg = bg
+				if playing:
+					aero.selection(row, row_r)
+				elif selected:
+					# The skin's selection pill, fainter
+					aero.tile(row, row_r, False)
+				if row_hover:
+					aero.hover_row(row, row_r)
+				if playing:
+					mark = aero.s(3)
+					aero.shape(
+						(row[0] + mark, row[1] + aero.s(14), mark, row_h - aero.s(28)), mark / 2, aero.colour_rgba(accent))
+			else:
+				row_bg = surface_over if row_hover else surface
+				if selected and not row_hover:
+					# Halfway to the hover shade
+					row_bg = alpha_blend(alpha_mod(surface_over, 128), surface)
+				if playing:
+					row_bg = alpha_blend(alpha_mod(accent, 28), row_bg)
+				row_border = border
+				if playing:
+					row_border = accent
+				elif selected:
+					row_border = alpha_blend(alpha_mod(secondary, 90), border)
+				row_border_size = max(1, round(s))
+				self.ddt.bordered_rect(row, row_bg, row_border, row_border_size)
+				# bordered_rect draws outward, so SDL clips the top edge when a row
+				# begins exactly at the list boundary. Redraw that edge just inside.
+				if row[1] == rect[1]:
+					self.ddt.rect((row[0], row[1], row[2], row_border_size), row_border)
+				if playing:
+					playing_edge = max(2, round(3 * s))
+					self.ddt.rect((row[0], row[1], playing_edge, row[3]), accent)
+					self.ddt.rect((row[0] + row[2] - playing_edge, row[1], playing_edge, row[3]), accent)
 
 			thumb_size = row_h - round(14 * s)
 			thumb = (row[0] + round(8 * s), row[1] + round(7 * s), thumb_size, thumb_size)
-			self.ddt.rect(thumb, bg)
+			if glass:
+				self.tauon.aero.art_placeholder(thumb, self.tauon.aero.s(5))
+			else:
+				self.ddt.rect(thumb, bg)
 			if not self.tauon.radio_thumb_gen.draw(radio, thumb[0], thumb[1], thumb[2]):
 				icon = self.broadcast_icon
 				icon.render(
@@ -54380,7 +54533,10 @@ class RadioView:
 			)
 
 			hit_control = False
-			control_colour, control_hover_colour = self.row_control_colours(row_bg)
+			if glass:
+				control_colour, control_hover_colour = secondary, primary
+			else:
+				control_colour, control_hover_colour = self.row_control_colours(row_bg)
 			play_hit_rect = self.intersect_rect(play_rect, rect) if list_interactive else None
 			play_hover = play_hit_rect is not None and self.coll(play_hit_rect)
 			if play_hit_rect is not None:
@@ -54426,6 +54582,8 @@ class RadioView:
 				else:
 					self.tauon.radio_context_menu.activate((index, radio))
 			elif row_hover and self.inp.mouse_click and not hit_control:
+				if not discover:
+					self.selected = radio
 				self.drag = radio
 				self.click_point = copy.copy(self.inp.mouse_position)
 			elif row_hover and self.inp.mouse_up and self.drag:
@@ -54472,7 +54630,10 @@ class RadioView:
 		accent = palette[6]
 		s = self.gui.scale
 		hero_bg = surface
-		self.ddt.bordered_rect(rect, hero_bg, border, max(1, round(s)))
+		if self.glass():
+			self.tauon.aero.tile(rect, self.tauon.aero.s(10), False)
+		else:
+			self.ddt.bordered_rect(rect, hero_bg, border, max(1, round(s)))
 		pad = round(28 * s)
 		self.ddt.text((rect[0] + pad, rect[1] + round(22 * s)), _("NOW PLAYING"), secondary, 11, bg=hero_bg)
 		station = self.radiobox.loaded_station
@@ -54500,7 +54661,10 @@ class RadioView:
 		art_x = rect[0] + (rect[2] - art_size) // 2
 		art_y = rect[1] + round(54 * s)
 		art_rect = (art_x, art_y, art_size, art_size)
-		self.ddt.rect(art_rect, bg)
+		if self.glass():
+			self.tauon.aero.art_placeholder(art_rect)
+		else:
+			self.ddt.rect(art_rect, bg)
 		result = 1
 		if self.pctl.radio_image_bin or self.radiobox.custom_image_path(station) is not None:
 			result = self.tauon.album_art_gen.display(
@@ -54587,7 +54751,9 @@ class RadioView:
 		window_size = self.window_size
 		bg = self.palette()[0]
 		s = gui.scale
-		self.ddt.rect((0, gui.panelY, window_size[0], window_size[1] - gui.panelY), bg)
+		# Under Candy Factory the view sits on the panel's glass
+		if not self.glass():
+			self.ddt.rect((0, gui.panelY, window_size[0], window_size[1] - gui.panelY), bg)
 		if not pctl.radio_playlists:
 			return
 		if pctl.radio_playlist_viewing >= len(pctl.radio_playlists):
@@ -71176,7 +71342,9 @@ def main(holder: Holder) -> None:
 					tauon.tracklist_layout_panel.render()
 
 				anchor = playlist_render.empty_notice_anchor
-				if anchor is not None and not pctl.default_playlist and not tauon.add_music_box.active:
+				# The anchor is stale while the radio or art view hides the tracklist
+				if anchor is not None and not pctl.default_playlist and not tauon.add_music_box.active \
+						and not gui.combo_mode:
 					label = _("Add files…")
 					button_w = ddt.get_text_w(label, 212) + round(28 * gui.scale)
 					button_h = round(26 * gui.scale)
@@ -72301,6 +72469,9 @@ def main(holder: Holder) -> None:
 							tauon.goto_album(pctl.playlist_playing_position)
 						gui.quick_search_mode = False
 						tauon.search_clear_timer.set()
+				# The radio view hides the tracklist, so its arrows and Enter go to the stations
+				elif gui.radio_view:
+					tauon.radio_view.handle_keys()
 				# Arrows still move the selection under the track info box, which follows it
 				elif not tauon.search_over.active and tauon.is_level_zero(include_menus=False, ignore_track_box=True):
 					# shift-up/down extend the selection in the main loop; the view follows here
