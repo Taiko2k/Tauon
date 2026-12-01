@@ -37593,7 +37593,7 @@ class Over:
 			self.settings_track_key(_("Theme")), _("Theme"), gui.theme_name,
 			"theme colour color scheme palette dark light mode skin preset", rect[1])
 		bg = self.ddt.text_background_colour
-		self.ddt.text((rect[0] + rows.pad, rect[1] + round(9 * s)), gui.theme_name, self.colours.box_text, 12, bg=bg)
+		self.ddt.text((rect[0] + rows.pad, rect[1] + round(9 * s)), _("Select theme"), self.colours.box_text, 12, bg=bg)
 		icon_w = round(26 * s)
 		icon_gap = round(4 * s)
 		action_x = rect[0] + rect[2] - rows.pad - icon_w * 3 - icon_gap * 2
@@ -37601,67 +37601,7 @@ class Over:
 		self.settings_icon_button((action_x + icon_w + icon_gap, rect[1], icon_w, rect[3]), self.open_theme_editor, accent=accent, icon=gui.rename_tracks_icon, tooltip=_("Edit"))
 		self.settings_icon_button((action_x + (icon_w + icon_gap) * 2, rect[1], icon_w, rect[3]), self.delete_active_user_theme, accent=accent, icon=gui.delete_icon, tooltip=_("Delete"))
 
-		preset_gap = round(6 * s)
-		preset_w = round(28 * s)
-		preset_h = round(16 * s)
-		inner_w = rows.w - rows.pad * 2
-		theme_count = max(len(self.themes), 1)
-		preset_columns = max(1, min(theme_count, (inner_w + preset_gap) // max(preset_w + preset_gap, 1)))
-		preset_rows = max(1, math.ceil(theme_count / preset_columns))
-		grid_h = preset_rows * preset_h + max(0, preset_rows - 1) * preset_gap
-		rect = rows.custom(grid_h + round(20 * s), divider=False)
-		grid_x = rect[0] + rows.pad
-		grid_y = rect[1] + round(4 * s)
-		for index, (theme_colours, theme_name, theme_number) in enumerate(self.themes):
-			cell_x = grid_x + (index % preset_columns) * (preset_w + preset_gap)
-			cell_y = grid_y + (index // preset_columns) * (preset_h + preset_gap)
-			cell = (cell_x, cell_y, preset_w, preset_h)
-			hit_rect = grow_rect(cell, round(3 * s))
-			hover = self.coll(hit_rect)
-			active = theme_name == gui.theme_name
-			border = self.settings_overlay(bg, 60 if hover else 30)
-			if active:
-				border = accent
-				self.ddt.rect(grow_rect(cell, round(2 * s)), accent)
-			self.ddt.rect_s(cell, border, max(1, round(1 * s)))
-			self.fields.add(hit_rect)
-			if hover:
-				self.tauon.tool_tip.test(cell_x + round(15 * s), cell_y - round(28 * s), theme_name)
-				if self.click:
-					prefs.theme = theme_number
-					gui.reload_theme = True
-
-			c1 = theme_colours.playlist_panel_background
-			c2 = theme_colours.artist_playing
-			c3 = theme_colours.title_playing
-			c4 = theme_colours.bottom_panel_colour
-			if theme_name == "Carbon":
-				c1 = theme_colours.title_playing
-				c2 = theme_colours.playlist_panel_background
-				c3 = theme_colours.top_panel_background
-			if theme_name == "Lavender Light":
-				c1 = theme_colours.tab_background_active
-			if theme_name == "Neon Love":
-				c2 = theme_colours.artist_text
-				c4 = ColourRGBA(118, 85, 194, 255)
-				c1 = c4
-			if theme_name == "Sky":
-				c2 = theme_colours.artist_text
-			if theme_name == "Sunken":
-				c2 = theme_colours.title_text
-				c3 = theme_colours.artist_text
-				c4 = ColourRGBA(59, 115, 109, 255)
-				c1 = c4
-			strip_x = cell_x + max(1, round(1 * s))
-			strip_y = cell_y + max(1, round(1 * s))
-			strip_w = preset_w - max(1, round(1 * s)) * 2
-			strip_h = preset_h - max(1, round(1 * s)) * 2
-			swatches = (c1, c2, c3, c4)
-			segment_w = max(1, strip_w // len(swatches))
-			for swatch_index, swatch in enumerate(swatches):
-				segment_x = strip_x + swatch_index * segment_w
-				segment_width = strip_x + strip_w - segment_x if swatch_index == len(swatches) - 1 else segment_w
-				self.ddt.rect((segment_x, strip_y, segment_width, strip_h), swatch)
+		self.settings_theme_list(rows, bg, accent)
 
 		# One mutually exclusive choice between the plain theme, auto-theming
 		# and the album-art backgrounds
@@ -37695,6 +37635,95 @@ class Over:
 		if abs(new_darkness - prefs.transparency_tracklist_darkness) > 0.001:
 			prefs.transparency_tracklist_darkness = new_darkness
 			tauon.refresh_transparency()
+
+	def theme_preset_swatches(self, theme_colours: ColoursClass, theme_name: str) -> tuple[ColourRGBA, ...]:
+		"""Four colours that stand for a theme in its preset chip."""
+		c1 = theme_colours.playlist_panel_background
+		c2 = theme_colours.artist_playing
+		c3 = theme_colours.title_playing
+		c4 = theme_colours.bottom_panel_colour
+		if theme_name == "Carbon":
+			c1 = theme_colours.title_playing
+			c2 = theme_colours.playlist_panel_background
+			c3 = theme_colours.top_panel_background
+		if theme_name == "Lavender Light":
+			c1 = theme_colours.tab_background_active
+		if theme_name == "Neon Love":
+			c2 = theme_colours.artist_text
+			c4 = ColourRGBA(118, 85, 194, 255)
+			c1 = c4
+		if theme_name == "Sky":
+			c2 = theme_colours.artist_text
+		if theme_name == "Sunken":
+			c2 = theme_colours.title_text
+			c3 = theme_colours.artist_text
+			c4 = ColourRGBA(59, 115, 109, 255)
+			c1 = c4
+		return (c1, c2, c3, c4)
+
+	def draw_theme_preset_chip(
+		self, cell: tuple[int, int, int, int], swatches: tuple[ColourRGBA, ...],
+		bg: ColourRGBA, accent: ColourRGBA, active: bool,
+	) -> None:
+		s = self.gui.scale
+		border = self.settings_overlay(bg, 30)
+		if active:
+			border = accent
+			self.ddt.rect(grow_rect(cell, round(2 * s)), accent)
+		self.ddt.rect_s(cell, border, max(1, round(1 * s)))
+		inset = max(1, round(1 * s))
+		strip_x = cell[0] + inset
+		strip_y = cell[1] + inset
+		strip_w = cell[2] - inset * 2
+		strip_h = cell[3] - inset * 2
+		segment_w = max(1, strip_w // len(swatches))
+		for swatch_index, swatch in enumerate(swatches):
+			segment_x = strip_x + swatch_index * segment_w
+			segment_width = strip_x + strip_w - segment_x if swatch_index == len(swatches) - 1 else segment_w
+			self.ddt.rect((segment_x, strip_y, segment_width, strip_h), swatch)
+
+	def settings_theme_list(self, rows: SettingsRows, bg: ColourRGBA, accent: ColourRGBA) -> None:
+		"""Theme presets as named rows in two columns, filled down the first."""
+		gui = self.gui
+		s = gui.scale
+		column_gap = round(8 * s)
+		row_h = round(24 * s)
+		chip_w = round(24 * s)
+		chip_h = round(14 * s)
+		inner_w = rows.w - rows.pad * 2
+		theme_count = max(len(self.themes), 1)
+		columns = 2 if theme_count > 1 else 1
+		column_w = (inner_w - column_gap * (columns - 1)) // columns
+		list_rows = math.ceil(theme_count / columns)
+		rect = rows.custom(list_rows * row_h + round(12 * s), divider=False)
+		list_x = rect[0] + rows.pad
+		list_y = rect[1] + round(2 * s)
+		hover_fill = self.settings_overlay(bg, 12)
+		for index, (theme_colours, theme_name, theme_number) in enumerate(self.themes):
+			item = (
+				list_x + (index // list_rows) * (column_w + column_gap),
+				list_y + (index % list_rows) * row_h,
+				column_w,
+				row_h,
+			)
+			hover = self.coll(item)
+			active = theme_name == gui.theme_name
+			self.fields.add(item)
+			if hover and self.click:
+				self.prefs.theme = theme_number
+				gui.reload_theme = True
+			text_bg = bg
+			if hover:
+				self.ddt.rect(item, hover_fill)
+				text_bg = hover_fill
+			chip = (item[0] + round(5 * s), item[1] + (row_h - chip_h) // 2, chip_w, chip_h)
+			self.draw_theme_preset_chip(
+				chip, self.theme_preset_swatches(theme_colours, theme_name), text_bg, accent, active)
+			text_x = chip[0] + chip_w + round(9 * s)
+			self.ddt.text(
+				(text_x, item[1] + round(5 * s)), theme_name,
+				self.colours.box_text if active or hover else self.colours.box_text_label, 11,
+				max_w=item[0] + column_w - text_x - round(4 * s), bg=text_bg)
 
 	def settings_body_window(self, rows: SettingsRows) -> None:
 		gui = self.gui
