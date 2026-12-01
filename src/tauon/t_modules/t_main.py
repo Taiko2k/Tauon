@@ -53580,24 +53580,28 @@ class ArtistInfoBox:
 				except Exception:
 					logging.exception("Failed to find image from discogs")
 
-			if not got_image_path and data[4]:
-				try:
-					r = requests.get(data[4], timeout=10)
-					html = BeautifulSoup(r.text, "html.parser")
-					tag = html.find("meta", property="og:image")
-					if tag and tag.get("content"):
-						url = tag["content"]
-						r = requests.get(url, timeout=10)
-						assert len(r.content) > 1000
-						with open(standard_path, "wb") as f:
-							f.write(r.content)
-						got_image_path = standard_path
-
-				except Exception:
-					logging.exception("Failed to scrape art")
-				else:
-					if not got_image_path:
-						logging.info(f"No artist image found for '{artist}'")
+			# Disabled: Last.fm now answers scripted page requests with a bot-check
+			# page that has no og:image, and its API only returns a placeholder star.
+			# if not got_image_path and data[4]:
+			# 	try:
+			# 		r = requests.get(data[4], timeout=10)
+			# 		html = BeautifulSoup(r.text, "html.parser")
+			# 		tag = html.find("meta", property="og:image")
+			# 		if tag and tag.get("content"):
+			# 			url = tag["content"]
+			# 			r = requests.get(url, timeout=10)
+			# 			assert len(r.content) > 1000
+			# 			with open(standard_path, "wb") as f:
+			# 				f.write(r.content)
+			# 			got_image_path = standard_path
+			#
+			# 	except Exception:
+			# 		logging.exception("Failed to scrape art")
+			# 	else:
+			# 		if not got_image_path:
+			# 			logging.info(f"No artist image found for '{artist}'")
+			if not got_image_path:
+				logging.info(f"No artist image found for '{artist}'")
 
 			if not silent and got_image_path:
 				self.artist_picture_render.load(got_image_path, box_size)
