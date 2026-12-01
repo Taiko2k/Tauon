@@ -81,6 +81,8 @@ class Waveform:
 		self.expected = math.ceil(duration / BLOCK_S) if duration > 0 else 0
 		self.done = False
 		self.failed = False
+		# A stream scan that missed part of the track; replaced once a full copy is cached
+		self.partial = False
 		self._spans: tuple[tuple, list[float | None]] | None = None
 
 	@property
@@ -163,6 +165,7 @@ class WaveformCache:
 		self.cache: OrderedDict[tuple, Waveform] = OrderedDict()
 		self.missing: dict[tuple, float] = {}
 		self.pending: _Job | None = None
+		self.running: _Job | None = None
 		self.thread: threading.Thread | None = None
 
 	@staticmethod
@@ -175,23 +178,26 @@ class WaveformCache:
 			waveform = self.cache.get(key)
 			if waveform is not None:
 				self.cache.move_to_end(key)
-				return waveform
+				# A partial one is kept, but checked now and then for a full source
+				if not waveform.partial:
+					return waveform
 			if time.monotonic() < self.missing.get(key, 0.0):
-				return None
+				return waveform
 
 		source = self._source(track)
 		ffmpeg = self.tauon.get_ffmpeg() if source else None
 		if not source or not ffmpeg:
 			with self.lock:
 				self.missing[key] = time.monotonic() + RETRY_S
-			return None
+			return waveform
 		return self._queue(key, track, str(ffmpeg), source)
 
 	def begin_stream(self, track: TrackClass) -> WaveformStream | None:
 		"""Start a waveform scan fed by an incoming audio stream, or return
-		None when waveforms are disabled or this track is already cached."""
+		None when no waveform is on screen or this track is already cached."""
 		tauon = self.tauon
-		if not tauon.prefs.feux_panel_waveform:
+		# Same test as the menu's waveform toggle, so hidden waveforms cost nothing
+		if not tauon.prefs.feux_panel_waveform or tauon.aero.active or not tauon.feux_panel_showing():
 			return None
 		key = self.key(track)
 		with self.lock:
@@ -223,6 +229,10 @@ class WaveformCache:
 					del self.cache[replaced.key]
 				if replaced.stream is not None:
 					replaced.stream.close()
+			# A running stream scan may be blocked waiting for bytes; end its input
+			running = self.running
+			if running is not None and running.stream is not None:
+				running.stream.close()
 			self.pending = _Job(key, ffmpeg, source, start, length, waveform, stream)
 			if self.thread is None:
 				self.thread = threading.Thread(target=self._run, name="waveform", daemon=True)
@@ -243,11 +253,15 @@ class WaveformCache:
 					self.cond.wait()
 				job = self.pending
 				self.pending = None
+				self.running = job
 			try:
 				self._scan(job)
 			except Exception:
 				logging.exception("Waveform scan failed")
 				job.waveform.failed = True
+			finally:
+				with self.lock:
+					self.running = None
 
 	def _superseded(self) -> bool:
 		return self.pending is not None
@@ -319,10 +333,12 @@ class WaveformCache:
 		if not completed:
 			return
 		if not stream.complete:
-			# Drop if empty so a later get() can retry; otherwise keep the partial waveform.
+			# Drop if empty so a later get() can retry; otherwise keep the partial
+			# waveform until get() finds a full copy to scan.
 			if not job.waveform.rms:
 				self._drop(job)
 			else:
+				job.waveform.partial = True
 				self._redraw()
 			return
 		if process.returncode != 0 and not job.waveform.rms:
