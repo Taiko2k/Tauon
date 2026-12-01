@@ -29,6 +29,7 @@ Changelog
  - Fixed Plex multi-disc albums
  - Fixed tempo staying engaged after being set back to normal
  - Fixed artist info links overflowing the panel
+ - Fixed artist list and artist sorts ordering differently from imported folders
 
 ### v14.0.0
 

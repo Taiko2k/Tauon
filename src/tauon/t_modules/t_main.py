@@ -13092,7 +13092,7 @@ class Tauon:
 
 		Stable, so tracks keep their order within an album. reverse flips the artist order only.
 		"""
-		key = self.key_album_artist_sort if album_artist else self.key_artist_sort
+		key = self.natural_key(self.key_album_artist_sort if album_artist else self.key_artist_sort)
 
 		def sort_ids(ids: list[int]) -> None:
 			ids.sort(key=self.key_album)
@@ -16016,6 +16016,27 @@ class Tauon:
 			return name[4:].lstrip()
 		return name
 
+	def natural_text_key(self) -> Callable[[str], object]:
+		"""Key ordering text like imports and the file manager (os_sorted):
+		numbers by value, letters by locale. Memoised; build one per sort."""
+		if not self.use_natsort:
+			return lambda text: text
+		os_key = natsort.os_sort_keygen()
+		cache: dict[str, object] = {}
+
+		def key(text: str) -> object:
+			k = cache.get(text)
+			if k is None:
+				k = cache[text] = os_key(text)
+			return k
+
+		return key
+
+	def natural_key(self, key: Callable[[int], str]) -> Callable[[int], object]:
+		"""Wrap a track key so its text sorts naturally (see natural_text_key)."""
+		text_key = self.natural_text_key()
+		return lambda index: text_key(key(index))
+
 	def key_artist_sort(self, index: int) -> str:
 		return self.artist_sort_name(self.pctl.master_library[index].artist)
 
@@ -16097,10 +16118,11 @@ class Tauon:
 			if self.use_natsort:
 				key = self.key_fullpath
 				ns = True
+		# Artists sort like the artist list and imports (numbers by value)
 		if name == "Artist":
-			key = self.key_artist
+			key = self.natural_key(self.key_artist)
 		if name == "Album Artist":
-			key = self.key_album_artist
+			key = self.natural_key(self.key_album_artist)
 		if name == "Title":
 			key = self.key_title
 		if name == "Album":
@@ -50027,7 +50049,7 @@ class ArtistList:
 			elif self.prefs.artist_list_sort_mode == "play":
 				all.sort(key=play_time.get, reverse=True)
 			else:
-				all.sort(key=self.tauon.artist_sort_name)
+				all.sort(key=self.tauon.natural_key(self.tauon.artist_sort_name))
 		except Exception:
 			logging.exception("Album scan failure")
 			time.sleep(4)
