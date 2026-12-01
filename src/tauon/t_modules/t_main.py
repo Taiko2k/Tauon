@@ -279,6 +279,7 @@ from tauon.t_modules.t_lyrics import (  # noqa: E402
 	get_lrclib_challenge,
 	lyric_sources,
 	provides_synced,
+	uses_duration,
 	uses_scraping,
 )
 from tauon.t_modules.t_romaji import (  # noqa: E402
@@ -11743,7 +11744,10 @@ class Tauon:
 			synced = ""
 
 			try:
-				lyrics, synced = func(s_artist, s_title, user_agent=self.t_agent)
+				if name in uses_duration:
+					lyrics, synced = func(s_artist, s_title, user_agent=self.t_agent, duration=track_object.length)
+				else:
+					lyrics, synced = func(s_artist, s_title, user_agent=self.t_agent)
 				if lyrics or synced:
 					if lyrics and not found_lyrics:
 						logging.info(f"Found lyrics from {name}")
@@ -11777,7 +11781,8 @@ class Tauon:
 		if not (found_lyrics or found_synced):
 			self.now_searching = "errored"
 			if not silent:
-				self.show_message(_("No lyrics for this track were found"))
+				self.show_message(_("Lyrics search failed. Try again later.") if source_failed
+					else _("No lyrics for this track were found"))
 			elif source_failed:
 				# Retry after 30 s, doubling each time; give up for this session after 5 failures
 				fails = self.auto_lyrics_retry.get(track_object.index, (0, 0.0))[0] + 1
@@ -27210,6 +27215,43 @@ class LyricRuby:
 		self.gui.request_frame()
 
 
+def lrc_red_credit_url(track: TrackClass | None, showing_synced: bool) -> str:
+	if track is None or not showing_synced:
+		return ""
+	lyrics = track.synced or track.lyrics
+	match = re.search(r"\[re:(https://lrc\.red/s/[A-Z0-9]{12})\]", lyrics or "")
+	if match:
+		return match.group(1)
+	if re.search(r"\[by:[^\]]*\bsource:\s*lrc\.red\b[^\]]*\]", lyrics or "", re.IGNORECASE):
+		return "https://lrc.red"
+	return ""
+
+
+def lrc_red_credit_rect(tauon: Tauon, rect: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
+	x, y, w, h = (round(value) for value in rect)
+	scale = tauon.gui.scale
+	label = _("Lyrics from lrc.red")
+	text_w = tauon.ddt.get_text_w(label, 312)
+	pad = round(8 * scale)
+	return (x + w - text_w - pad * 2, y + h - round(23 * scale), text_w + pad * 2, round(21 * scale))
+
+
+def draw_lrc_red_credit(tauon: Tauon, url: str, rect: tuple[float, float, float, float], bg: ColourRGBA) -> None:
+	if not url:
+		return
+	credit = lrc_red_credit_rect(tauon, rect)
+	scale = tauon.gui.scale
+	pad = round(8 * scale)
+	tauon.fields.add(credit)
+	hover = tauon.coll(credit)
+	tauon.ddt.rect(credit, bg)
+	tauon.ddt.text((credit[0] + pad, credit[1] + round(2 * scale)), _("Lyrics from lrc.red"),
+		tauon.colours.active_lyric if hover else tauon.colours.lyrics, 312, bg=bg)
+	if hover and tauon.inp.mouse_click:
+		tauon.inp.mouse_click = False
+		webbrowser.open(url, new=2, autoraise=True)
+
+
 class LyricSwitcher:
 	"""Lyrics picker in the top right of a lyrics view, shown when the track has
 	more than one variant. The selected chip is solid, the others are outlined;
@@ -27234,6 +27276,8 @@ class LyricSwitcher:
 		self.layout: list[tuple[tuple[int, int, int, int], LyricVariant | str, bool]] = []
 		self.bg: ColourRGBA | None = None
 		self.icons_only = False
+		self.credit_url = ""
+		self.credit_rect: tuple[float, float, float, float] = (0, 0, 0, 0)
 
 	def label(self, item: LyricVariant | str) -> str:
 		if isinstance(item, str):
@@ -27251,8 +27295,14 @@ class LyricSwitcher:
 		self.layout = []
 		self.bg = bg
 		self.icons_only = False
+		self.credit_url = lrc_red_credit_url(track, showing_synced)
+		self.credit_rect = rect
 		if track is None:
 			return 0
+		if self.credit_url:
+			selected = self.tauon.lyric_variants.selected(track, True)
+			if selected is not None and not selected.base:
+				self.credit_url = ""
 		variants = self.tauon.lyric_variants.variants(track)
 		if len(variants) < 2:
 			variants = []
@@ -27336,7 +27386,10 @@ class LyricSwitcher:
 		self.ddt.rect((x, y + step * 2, round(size * 0.55), bar_h), dim)
 
 	def end(self) -> None:
-		if not self.layout or self.bg is None:
+		if self.bg is None:
+			return
+		draw_lrc_red_credit(self.tauon, self.credit_url, self.credit_rect, self.bg)
+		if not self.layout:
 			return
 		s = self.gui.scale
 		bg = self.bg
@@ -60505,6 +60558,9 @@ class TimedLyricsEdit:
 
 			if self.view_is_synced:
 				self.synced_render(track.index, gcx, y, hide_art, w, h)
+				draw_lrc_red_credit(
+					self.tauon, lrc_red_credit_url(track, True),
+					(gcx, self.gui.panelY, self.window_size[0] - gcx, h), self.colours.lyrics_panel_background)
 			else:
 				self.unsynced_render(x, y, box, hide_art)
 

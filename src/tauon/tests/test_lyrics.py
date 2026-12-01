@@ -14,6 +14,113 @@ def test_genius_return_url_normalizes_input() -> None:
 	assert url == "https://genius.com/Beyonce-Deja-Vu-lyrics"
 
 
+def test_lrc_red_fetches_matching_timed_track_with_credit(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": [
+			{"isrc": "GBAYE9300465", "artist": "Radiohead", "title": "Creep (Acoustic)"},
+			{"isrc": "GBAYE9200070", "artist": "Radiohead", "title": "Creep"},
+		]}),
+		Mock(status_code=200, json=lambda: {"artist": "Radiohead", "title": "Creep", "files": {"lrc": "available"}}),
+		Mock(status_code=200, text="[00:01.00]<00:01.00>Hello"),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+
+	assert t_lyrics.lrc_red("Radiohead", "Creep", "Tauon/Test") == (
+		"", "[re:https://lrc.red/s/GBAYE9200070]\n[00:01.00]<00:01.00>Hello")
+	assert requests_get.call_count == 3
+	for request in requests_get.call_args_list:
+		assert request.kwargs["headers"]["User-Agent"] == (
+			"Tauon/Test (https://github.com/Taiko2k/Tauon; captain.gxj@gmail.com)")
+		assert request.kwargs["headers"]["Accept-Encoding"] == "gzip"
+	assert t_main.lrc_red_credit_url(SimpleNamespace(synced="[re:https://lrc.red/s/GBAYE9200070]\n[00:01.00]Hi", lyrics=""), True) == (
+		"https://lrc.red/s/GBAYE9200070")
+	assert t_main.lrc_red_credit_url(SimpleNamespace(
+		synced="[by:Mornye (source: lrc.red)]\n[00:01.00]Hi", lyrics=""), True) == "https://lrc.red"
+
+
+def test_lrc_red_skips_untimed_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": [{"isrc": "GBAYE9200070", "artist": "Radiohead", "title": "Creep"}]}),
+		Mock(status_code=200, json=lambda: {"artist": "Radiohead", "title": "Creep", "files": {"lrc": "available"}}),
+		Mock(status_code=200, text="No timestamps"),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+	assert t_lyrics.lrc_red("Radiohead", "Creep") == ("", "")
+
+
+def test_lrc_red_retries_interrupted_download(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": [{"isrc": "GBAYE9200070", "artist": "Radiohead", "title": "Creep"}]}),
+		Mock(status_code=200, json=lambda: {"artist": "Radiohead", "title": "Creep", "files": {"lrc": "available"}}),
+		requests.ConnectionError("incomplete response"),
+		Mock(status_code=200, text="[00:01.00]Hello"),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+	assert t_lyrics.lrc_red("Radiohead", "Creep") == (
+		"", "[re:https://lrc.red/s/GBAYE9200070]\n[00:01.00]Hello")
+	assert requests_get.call_count == 4
+
+
+def test_lrc_red_accepts_remaster_without_matching_a_mix(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": [
+			{"isrc": "USUM71309360", "artist": "Nirvana", "title": "Very Ape (2013 Mix)", "duration": 130.0},
+			{"isrc": "USGF19960707", "artist": "Nirvana", "title": "Very Ape (Remastered)", "duration": 115.733},
+		]}),
+		Mock(status_code=200, json=lambda: {
+			"artist": "Nirvana", "title": "Very Ape (Remastered)", "duration": 115.733,
+			"files": {"lrc": "available"}}),
+		Mock(status_code=200, text="[00:01.00]Hello"),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+	assert t_lyrics.lrc_red("Nirvana", "Very Ape", duration=115.8133) == (
+		"", "[re:https://lrc.red/s/USGF19960707]\n[00:01.00]Hello")
+	assert requests_get.call_count == 3
+
+
+def test_lrc_red_falls_back_to_artist_for_apostrophe_variant(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": []}),
+		Mock(status_code=200, json=lambda: {"hits": [
+			{"isrc": "USWB11402804", "artist": "Red Hot Chili Peppers", "title": "Can't Stop"}]}),
+		Mock(status_code=200, json=lambda: {
+			"artist": "Red Hot Chili Peppers", "title": "Can't Stop", "files": {"lrc": "available"}}),
+		Mock(status_code=200, text="[00:01.00]Hello"),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+	assert t_lyrics.lrc_red("Red Hot Chili Peppers", "Can’t Stop") == (
+		"", "[re:https://lrc.red/s/USWB11402804]\n[00:01.00]Hello")
+	assert requests_get.call_args_list[1].kwargs["params"] == {"q": "Red Hot Chili Peppers"}
+
+
+def test_lrc_red_accepts_non_lp_version(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": [{
+			"isrc": "USUM70500365", "artist": "Queens of the Stone Age",
+			"title": "The Fun Machine Took a Shit and Died (Non-LP Version)", "duration": 415.72}]}),
+		Mock(status_code=200, json=lambda: {
+			"artist": "Queens of the Stone Age",
+			"title": "The Fun Machine Took a Shit and Died (Non-LP Version)", "duration": 415.72,
+			"files": {"lrc": "available"}}),
+		Mock(status_code=200, text="[00:01.00]Hello"),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+	assert t_lyrics.lrc_red("Queens of the Stone Age", "The Fun Machine Took a Shit and died", duration=415.4133) == (
+		"", "[re:https://lrc.red/s/USUM70500365]\n[00:01.00]Hello")
+	assert requests_get.call_count == 3
+
+
+def test_lrc_red_rejects_different_length_version(monkeypatch: pytest.MonkeyPatch) -> None:
+	requests_get = Mock(side_effect=[
+		Mock(status_code=200, json=lambda: {"hits": [{
+			"isrc": "USUM71309360", "artist": "Nirvana", "title": "Very Ape (2013 Mix)", "duration": 130.0}]}),
+		Mock(status_code=200, json=lambda: {"hits": []}),
+	])
+	monkeypatch.setattr(t_lyrics.requests, "get", requests_get)
+	assert t_lyrics.lrc_red("Nirvana", "Very Ape", duration=115.8133) == ("", "")
+	assert requests_get.call_count == 2
+
+
 class LyricFetchTimer:
 	def get(self) -> int:
 		return 0
@@ -109,6 +216,18 @@ def test_lyric_search_uses_api_before_unneeded_scraper(monkeypatch: pytest.Monke
 	static_scraper.assert_not_called()
 
 
+def test_lyric_search_passes_duration_to_lrc_red(monkeypatch: pytest.MonkeyPatch) -> None:
+	provider = Mock(return_value=("", "[00:01.00]Synced lyrics"))
+	monkeypatch.setattr(t_main, "lyric_sources", {"lrc.red": provider})
+	monkeypatch.setattr(t_main, "provides_synced", {"lrc.red"})
+	monkeypatch.setattr(t_main, "uses_duration", {"lrc.red"})
+	monkeypatch.setattr(t_main, "uses_scraping", set())
+	track = SimpleNamespace(index=1, artist="Artist", title="Title", length=115.8133, lyrics="", synced="")
+	tauon = make_tauon(["lrc.red"])
+	t_main.Tauon.get_lyric_fire(tauon, track)
+	provider.assert_called_once_with("Artist", "Title", user_agent="Tauon/Test", duration=115.8133)
+
+
 def test_silent_lyric_search_network_error_allows_retry(monkeypatch: pytest.MonkeyPatch) -> None:
 	monkeypatch.setattr(t_main, "lyric_sources", {"API": Mock(side_effect=requests.ConnectionError)})
 	monkeypatch.setattr(t_main, "provides_synced", set())
@@ -120,6 +239,16 @@ def test_silent_lyric_search_network_error_allows_retry(monkeypatch: pytest.Monk
 
 	assert tauon.prefs.auto_lyrics_checked == []
 	assert tauon.now_searching == "errored"
+
+
+def test_lyric_search_reports_network_error(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_main, "lyric_sources", {"API": Mock(side_effect=requests.ConnectionError)})
+	monkeypatch.setattr(t_main, "provides_synced", set())
+	monkeypatch.setattr(t_main, "uses_scraping", set())
+	track = SimpleNamespace(index=1, artist="Artist", title="Title", lyrics="", synced="")
+	tauon = make_tauon(["API"])
+	t_main.Tauon.get_lyric_fire(tauon, track)
+	tauon.show_message.assert_called_with("Lyrics search failed. Try again later.")
 
 
 def test_silent_lyric_search_failures_back_off_then_give_up(monkeypatch: pytest.MonkeyPatch) -> None:

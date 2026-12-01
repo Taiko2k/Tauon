@@ -391,6 +391,68 @@ def lrclib(artist: str, title: str, user_agent: str = "TauonMusicBox/Devel") -> 
 	return "", ""
 
 
+def lrc_red(artist: str, title: str, user_agent: str = "Tauon/Devel", duration: float | None = None) -> tuple[str, str]:
+	"""Fetch a matching timed LRC from lrc.red."""
+	apostrophes = str.maketrans({"’": "'", "‘": "'", "′": "'", "`": "'", "´": "'"})
+	headers = {
+		"User-Agent": f"{user_agent} (https://github.com/Taiko2k/Tauon; captain.gxj@gmail.com)",
+		"Accept-Encoding": "gzip",
+	}
+	search = requests.get("https://lrc.red/search.json", params={"q": f"{artist} {title}"}, headers=headers, timeout=10)
+	if search.status_code != HTTPStatus.OK:
+		return "", ""
+
+	def normalized(value: str) -> str:
+		return unicodedata.normalize("NFKC", value).strip().casefold().translate(apostrophes)
+
+	def matches(actual: str, expected: str) -> bool:
+		return normalized(actual) == normalized(expected)
+
+	def title_matches(actual: str, actual_duration: float | None) -> bool:
+		expected = normalized(title)
+		actual = normalized(actual)
+		if duration and isinstance(actual_duration, (int, float)) and abs(actual_duration - duration) > 2:
+			return False
+		if actual == expected:
+			return True
+		if not duration or not isinstance(actual_duration, (int, float)):
+			return False
+		actual_base = re.sub(r"\s*\([^()]+\)$", "", actual)
+		expected_base = re.sub(r"\s*\([^()]+\)$", "", expected)
+		return bool(actual_base) and actual_base == expected_base
+
+	hits = search.json().get("hits", [])
+	if not any(matches(hit.get("artist") or "", artist) and title_matches(hit.get("title") or "", hit.get("duration")) for hit in hits):
+		fallback = requests.get("https://lrc.red/search.json", params={"q": artist}, headers=headers, timeout=10)
+		if fallback.status_code == HTTPStatus.OK:
+			hits.extend(fallback.json().get("hits", []))
+	for hit in sorted(hits, key=lambda item: not matches(item.get("title") or "", title)):
+		if not matches(hit.get("artist") or "", artist) or not title_matches(hit.get("title") or "", hit.get("duration")):
+			continue
+		isrc = hit.get("isrc") or ""
+		if not re.fullmatch(r"[A-Z0-9]{12}", isrc):
+			continue
+		track = requests.get(f"https://lrc.red/s/{isrc}.json", headers=headers, timeout=10)
+		if track.status_code != HTTPStatus.OK:
+			continue
+		record = track.json()
+		if not matches(record.get("artist") or "", artist) or not title_matches(record.get("title") or "", record.get("duration")):
+			continue
+		if not record.get("files", {}).get("lrc"):
+			continue
+		for attempt in range(2):
+			try:
+				lyrics = requests.get(f"https://lrc.red/s/{isrc}.lrc", headers=headers, timeout=10)
+				break
+			except (requests.ConnectionError, requests.Timeout):
+				if attempt:
+					raise
+				logging.warning("lrc.red lyrics download interrupted; retrying")
+		if lyrics.status_code == HTTPStatus.OK and re.search(r"(?m)^\[\d+:\d+(?:\.\d+)?\]", lyrics.text):
+			return "", f"[re:https://lrc.red/s/{isrc}]\n{lyrics.text}"
+	return "", ""
+
+
 _LONG_VOWELS = str.maketrans("āīūēōâîûêô", "aiueoaiueo")
 
 
@@ -469,6 +531,7 @@ lyric_sources = {
 	"Genius": genius,
 	"lyrics.ovh": ovh,
 	"LRCLIB": lrclib,
+	"lrc.red": lrc_red,
 }
 
 uses_scraping = {
@@ -477,4 +540,9 @@ uses_scraping = {
 
 provides_synced = {
 	"LRCLIB",
+	"lrc.red",
+}
+
+uses_duration = {
+	"lrc.red",
 }
