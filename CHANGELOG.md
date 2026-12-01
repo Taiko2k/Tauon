@@ -28,6 +28,7 @@ Changelog
  - Fixed window reopening at screen size after quitting in fullscreen
  - Fixed Plex multi-disc albums
  - Fixed tempo staying engaged after being set back to normal
+ - Fixed artist info links overflowing the panel
 
 ### v14.0.0
 

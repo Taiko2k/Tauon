@@ -53358,7 +53358,15 @@ class ArtistInfoBox:
 				self.th = th
 				self.w = width
 
-			scroll_max = max(self.th - text_area_h, 0)
+			# The link column scrolls with the text (an artist can have more links
+			# than fit), so the content is as tall as whichever of the two is longer.
+			# It starts at the top of the text region (below the image when stacked).
+			link_step = 19 * scale
+			links_top = (text_top - round(2 * scale)) if stacked else (y + 12)
+			links_h = (links_top - text_top) + len(self.urls) * link_step
+			content_h = max(self.th, links_h)
+
+			scroll_max = max(content_h - text_area_h, 0)
 			coll = (x, y, w, h)
 			self.scroll_y += self.smooth_scroll.get_scroll("artistinfo",coll,round(20*self.gui.scale))
 			self.scroll_y = max(self.scroll_y, 0)
@@ -53366,7 +53374,7 @@ class ArtistInfoBox:
 
 			right = x + w - 25 * self.gui.scale
 
-			if self.th > text_area_h:
+			if content_h > text_area_h:
 				self.scroll_y = self.tauon.artist_info_scroll.draw(
 					x + w - 20, y + 5, 15, h - 5,
 					self.scroll_y, scroll_max, True, jump_distance=250 * self.gui.scale)
@@ -53380,34 +53388,54 @@ class ArtistInfoBox:
 					(text_x, text_top, 4, width, 14000), self.processed_text,
 					text_colour, 14.5, bg=background, range_height=text_area_h, range_top=self.scroll_y)
 
-			# Pin the link column to the top of the text region (below the image
-			# when stacked) so it never sits on top of the artwork.
-			yy = (text_top - round(2 * scale)) if stacked else (y + 12)
+			# Clip the pins to the scrolled region, within any clip already set
+			clip_top = round(min(links_top, text_top) - 2)
+			clip_bottom = round(text_top + text_area_h)
+			renderer = self.ddt.renderer
+			outer_clip = sdl3.get_render_clip_rect(renderer)
+			left, top = round(right - 4), clip_top
+			clip_right = round(right + 18)
+			if outer_clip is not None:
+				left, top = max(left, outer_clip.x), max(top, outer_clip.y)
+				clip_right = min(clip_right, outer_clip.x + outer_clip.w)
+				clip_bottom = min(clip_bottom, outer_clip.y + outer_clip.h)
+			sdl3.set_render_clip_rect(
+				renderer, sdl3.Rect(left, top, max(1, clip_right - left), max(1, clip_bottom - top)))
+
+			hovered = None
+			yy = links_top - self.scroll_y
 			for item in self.urls:
-				rect = (right - 2, yy - 2, 16, 16)
+				# Only the part of a pin inside the region is clickable
+				pin_top = max(yy - 2, top)
+				pin_bottom = min(yy + 14, clip_bottom)
+				if pin_bottom > pin_top:
+					rect = (right - 2, pin_top, 16, pin_bottom - pin_top)
+					self.fields.add(rect)
+					if self.coll(rect):
+						hovered = (item, yy)
+					self.mini_box.render(right, yy, alpha_mod(item[1], 100))
+				yy += link_step
 
-				self.fields.add(rect)
-				self.mini_box.render(right, yy, alpha_mod(item[1], 100))
-				if self.coll(rect):
-					if not self.inp.mouse_click:
-						self.gui.cursor_want = 3
-					if self.inp.mouse_click:
-						webbrowser.open(item[0], new=2, autoraise=True)
-					self.gui.request_tracklist_redraw()
-					w = self.ddt.get_text_w(item[0], 13)
-					xx = (right - w) - 17 * self.gui.scale
-					self.ddt.rect(
-						(xx - 10 * self.gui.scale, yy - 4 * self.gui.scale, w + 20 * self.gui.scale, 24 * self.gui.scale),
-						ColourRGBA(15, 15, 15, 255))
-					self.ddt.rect(
-						(xx - 10 * self.gui.scale, yy - 4 * self.gui.scale, w + 20 * self.gui.scale, 24 * self.gui.scale),
-						ColourRGBA(50, 50, 50, 255))
+			sdl3.set_render_clip_rect(renderer, outer_clip)
 
-					self.ddt.text((xx, yy), item[0], ColourRGBA(250, 250, 250, 255), 13, bg=ColourRGBA(15, 15, 15, 255))
-					self.mini_box.render(right, yy, ColourRGBA(item[1].r + 20, item[1].g + 20, item[1].b + 20, 255))
-				# self.ddt.rect_r(rect, [210, 80, 80, 255], True)
-
-				yy += 19 * self.gui.scale
+			# The hovered link's URL is drawn unclipped, over the text
+			if hovered is not None:
+				item, yy = hovered
+				if not self.inp.mouse_click:
+					self.gui.cursor_want = 3
+				if self.inp.mouse_click:
+					webbrowser.open(item[0], new=2, autoraise=True)
+				self.gui.request_tracklist_redraw()
+				url_w = self.ddt.get_text_w(item[0], 13)
+				xx = (right - url_w) - 17 * self.gui.scale
+				self.ddt.rect(
+					(xx - 10 * self.gui.scale, yy - 4 * self.gui.scale, url_w + 20 * self.gui.scale, 24 * self.gui.scale),
+					ColourRGBA(50, 50, 50, 255))
+				self.ddt.text((xx, yy), item[0], ColourRGBA(250, 250, 250, 255), 13, bg=ColourRGBA(50, 50, 50, 255))
+				sdl3.set_render_clip_rect(
+					renderer, sdl3.Rect(left, top, max(1, clip_right - left), max(1, clip_bottom - top)))
+				self.mini_box.render(right, yy, ColourRGBA(item[1].r + 20, item[1].g + 20, item[1].b + 20, 255))
+				sdl3.set_render_clip_rect(renderer, outer_clip)
 		else:
 			self.ddt.text((x + w // 2, y + h // 2 - 7 * self.gui.scale, 2), self.status, ColourRGBA(255, 255, 255, 60), 313, bg=background)
 
