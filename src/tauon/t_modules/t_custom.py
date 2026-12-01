@@ -2181,8 +2181,10 @@ class FeuxBar:
 		if self.needles.update(targets, now):
 			self.gui.request_frame()
 
-		# Unrounded when smooth, so coverage_quads fades the edge pixel
-		played = x + w * progress if tauon.smooth_progress_active() else x + round(w * progress)
+		smooth = tauon.smooth_progress_active()
+		# progress in needle units (e.g. 3.4 = needles 0..2 full, needle 3 at 40%)
+		# only counts the actually needle width in [0..1], not the gaps
+		played_n = progress * n
 		cy = y + flat
 		# Lift the colours away from the backdrop (brighter on dark panels,
 		# darker on light ones) as each needle's gap opens, so the flat state
@@ -2228,13 +2230,31 @@ class FeuxBar:
 			left = x + i * step
 			right = left + step - gap * g
 			top, bottom = cy - half, cy + half
-			if played >= right:
+			frac = min(1.0, max(0.0, played_n - i))
+			if frac >= 1.0:
+				# needle fully played
 				coverage_quads(left, top, right, bottom, mix(fill_pair, g), vertices, indices)
-			elif played <= left:
+			elif frac <= 0.0:
+				# needle unplayed
 				coverage_quads(left, top, right, bottom, mix(bg_pair, g), vertices, indices)
+			elif not smooth:
+				# stepped progress: snap to whole pixels
+				played = round(left + (right - left) * frac)
+				coverage_quads(left, top, min(played, right), bottom, mix(fill_pair, g), vertices, indices)
+				coverage_quads(max(played, left), top, right, bottom, mix(bg_pair, g), vertices, indices)
 			else:
-				coverage_quads(left, top, played, bottom, mix(fill_pair, g), vertices, indices)
-				coverage_quads(played, top, right, bottom, mix(bg_pair, g), vertices, indices)
+				# smooth progress: blend fill and bg in the shared edge pixel
+				# otherwise the backdrop bleeds through the partial-alpha quads
+				played = left + (right - left) * frac
+				px = math.floor(played)
+				edge_l = max(px, left)
+				edge_r = min(px + 1, right)
+				k = (played - edge_l) / (edge_r - edge_l) if edge_r > edge_l else 0.0
+				fill_c, bg_c = mix(fill_pair, g), mix(bg_pair, g)
+				edge_c = tuple(b + (f - b) * k for f, b in zip(fill_c, bg_c))
+				coverage_quads(left, top, edge_l, bottom, fill_c, vertices, indices)
+				coverage_quads(edge_l, top, edge_r, bottom, edge_c, vertices, indices)
+				coverage_quads(edge_r, top, right, bottom, bg_c, vertices, indices)
 		if vertices:
 			sdl3.set_render_draw_blend_mode(tauon.renderer, sdl3.SDL_BLENDMODE_BLEND)
 			sdl3.render_geometry(tauon.renderer, None, vertices, indices)
@@ -8195,4 +8215,3 @@ class CustomLayout:
 			ddt.rect_a((xx, yy), (tag_w, tag_h), ColourRGBA(8, 8, 8, 255))
 			ddt.text((xx + round(6 * scale), yy), name, ColourRGBA(200, 200, 200, 255), 12,
 				bg=ColourRGBA(30, 30, 30, 255), max_w=tag_w - round(10 * scale))
-
