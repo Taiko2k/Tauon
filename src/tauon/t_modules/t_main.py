@@ -7005,6 +7005,28 @@ class Menu:
 		"""Candy Factory draws menus on glass instead of the theme's flat fill."""
 		return self.tauon.aero.active
 
+	def edge_colour(self) -> ColourRGBA:
+		"""One step off the menu background, for breaks and the rim."""
+		bg = self.colours.menu_background
+		if self.background_is_light(bg):
+			return rgb_add_hls(bg, 0, -0.1, -0.1)
+		return rgb_add_hls(bg, 0, 0.06, 0)
+
+	def draw_shadow(self, x: float, y: float, w: float, h: float) -> None:
+		"""Faint drop shadow outside an inline column; draw before its rows."""
+		if self.glass() or self.popup_window is not None:
+			return
+		s = max(1, round(self.gui.scale))
+		for i, alpha in enumerate((36, 18, 7)):
+			o = i * s
+			self.render_ddt.rect_s((x - o, y - o + s, w + 2 * o, h + 2 * o), ColourRGBA(0, 0, 0, alpha), s)
+
+	def draw_rim(self, x: float, y: float, w: float, h: float) -> None:
+		"""Hairline edge so the menu reads apart from a similar background."""
+		if self.glass():
+			return
+		self.render_ddt.rect_si((x, y, w, h), self.edge_colour(), max(1, round(self.gui.scale)))
+
 	def glass_hover(self, rect: tuple[float, float, float, float]) -> None:
 		s = self.gui.scale
 		x, y, w, h = rect
@@ -7516,15 +7538,17 @@ class Menu:
 				glass_bg = aero.menu_bg()
 				aero.menu_glass((x_run, y_run, *self.popup_size()), self.render_renderer)
 
+			frame_x, frame_y = x_run, y_run
+			frame_w, frame_h = self.popup_size()
+			frame_h -= round(2 * gui.scale)  # popup_size pads the window
+			self.draw_shadow(frame_x, frame_y, frame_w, frame_h)
+
 			for i in range(len(self.items)):
 				#logging.info(self.items[i])
 
 				# Draw menu break
 				if self.items[i] is None:
-					if self.background_is_light(colours.menu_background):
-						break_colour = rgb_add_hls(colours.menu_background, 0, -0.1, -0.1)
-					else:
-						break_colour = rgb_add_hls(colours.menu_background, 0, 0.06, 0)
+					break_colour = self.edge_colour()
 
 					rect = (x_run, y_run, self.w, self.break_height - 1)
 					if coll_point(self.pointer, rect):
@@ -7699,6 +7723,8 @@ class Menu:
 					sy = min(self.sub_y_position, bounds[1] - sub_h)
 					self.render_submenu(int(sx), int(max(0, sy)))
 
+			self.draw_rim(frame_x, frame_y, frame_w, frame_h)
+
 			if self.sub_active == -1:
 				self._hover_sub = None
 			# Whatever draws a preview of the hovered item drew earlier this
@@ -7868,6 +7894,8 @@ class Menu:
 		glass = self.glass()
 		if glass:
 			self.tauon.aero.menu_glass((ox, oy, *self.submenu_size()), self.render_renderer)
+		frame_h = len(sub_items) * self.h
+		self.draw_shadow(ox, oy, sub_w, frame_h)
 
 		self._hover_sub = None
 		row = 0
@@ -7940,6 +7968,8 @@ class Menu:
 				ddt.rect_a((ox, y), (4 * gui.scale, self.h), colours.menu_tab)
 
 			row += 1
+
+		self.draw_rim(ox, oy, sub_w, frame_h)
 
 class GallClass:
 	def __init__(self, tauon: Tauon, size: int = 250, save_out: bool = True) -> None:
