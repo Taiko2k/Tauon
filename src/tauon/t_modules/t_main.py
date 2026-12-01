@@ -53410,13 +53410,18 @@ class ArtistInfoBox:
 					(text_x, text_top, 4, width, 14000), self.processed_text,
 					text_colour, 14.5, bg=background, range_height=text_area_h, range_top=self.scroll_y)
 
+			# Pins draw at the scaled image's own size; hitboxes add a small margin
+			right = round(right)
+			pin_w, pin_h = round(self.mini_box.w), round(self.mini_box.h)  # SDL gives floats
+			pad = round(2 * scale)
+
 			# Clip the pins to the scrolled region, within any clip already set
-			clip_top = round(min(links_top, text_top) - 2)
+			clip_top = round(min(links_top, text_top) - pad)
 			clip_bottom = round(text_top + text_area_h)
 			renderer = self.ddt.renderer
 			outer_clip = sdl3.get_render_clip_rect(renderer)
-			left, top = round(right - 4), clip_top
-			clip_right = round(right + 18)
+			left, top = right - pad, clip_top
+			clip_right = right + pin_w + pad
 			if outer_clip is not None:
 				left, top = max(left, outer_clip.x), max(top, outer_clip.y)
 				clip_right = min(clip_right, outer_clip.x + outer_clip.w)
@@ -53425,18 +53430,17 @@ class ArtistInfoBox:
 				renderer, sdl3.Rect(left, top, max(1, clip_right - left), max(1, clip_bottom - top)))
 
 			hovered = None
-			yy = links_top - self.scroll_y
-			for item in self.urls:
+			for i, item in enumerate(self.urls):
+				yy = round(links_top + i * link_step - self.scroll_y)
 				# Only the part of a pin inside the region is clickable
-				pin_top = max(yy - 2, top)
-				pin_bottom = min(yy + 14, clip_bottom)
+				pin_top = max(yy - pad, top)
+				pin_bottom = min(yy + pin_h + pad, clip_bottom)
 				if pin_bottom > pin_top:
-					rect = (right - 2, pin_top, 16, pin_bottom - pin_top)
+					rect = (right - pad, pin_top, pin_w + 2 * pad, pin_bottom - pin_top)
 					self.fields.add(rect)
 					if self.coll(rect):
 						hovered = (item, yy)
 					self.mini_box.render(right, yy, alpha_mod(item[1], 100))
-				yy += link_step
 
 			sdl3.set_render_clip_rect(renderer, outer_clip)
 

@@ -16,13 +16,17 @@ C = t_main.ColourRGBA
 X, Y, W, H = 0, 0, 600, 200
 
 
-def make_box(monkeypatch, links: int, scroll: float = 0):
+def make_box(monkeypatch, links: int, scroll: float = 0, scale: float = 1):
+	state = SimpleNamespace(pins=[], pin_xs=[], scroll_max=None, clips=[], fields=[])
 	monkeypatch.setattr(t_main.sdl3, "get_render_clip_rect", lambda _r: None)
-	monkeypatch.setattr(t_main.sdl3, "set_render_clip_rect", lambda _r, _c: None)
-	monkeypatch.setattr(t_main.sdl3, "Rect", lambda *a: a)
+	monkeypatch.setattr(t_main.sdl3, "set_render_clip_rect", lambda _r, c: state.clips.append(c))
+	def rect(*a):
+		assert all(isinstance(v, int) for v in a), a  # sdl3.Rect takes ints only
+		return a
+
+	monkeypatch.setattr(t_main.sdl3, "Rect", rect)
 
 	box = object.__new__(t_main.ArtistInfoBox)
-	state = SimpleNamespace(pins=[], scroll_max=None)
 	track = SimpleNamespace(artist="Au/Ra")
 
 	def bar_draw(_x, _y, _w, _h, value, maximum, *_a, **_k):
@@ -30,18 +34,24 @@ def make_box(monkeypatch, links: int, scroll: float = 0):
 		return value
 
 	box.pctl = SimpleNamespace(playing_object=lambda: track, playing_time=10)
-	box.gui = SimpleNamespace(scale=1, artist_panel_height=200, cursor_want=0, request_tracklist_redraw=lambda: None)
+	box.gui = SimpleNamespace(scale=scale, artist_panel_height=200, cursor_want=0, request_tracklist_redraw=lambda: None)
 	box.ddt = SimpleNamespace(
 		renderer=None, rect=lambda *a, **k: None, text=lambda *a, **k: None,
 		get_text_wh=lambda *a, **k: (100, 40), get_text_w=lambda *a, **k: 100)
 	box.inp = SimpleNamespace(right_click=False, mouse_click=False)
 	box.coll = lambda _r: False
-	box.fields = SimpleNamespace(add=lambda _r: None)
+	box.fields = SimpleNamespace(add=state.fields.append)
 	box.colours = SimpleNamespace(artist_bio_background=C(0, 0, 0, 255), artist_bio_text=C(255, 255, 255, 255))
 	box.smooth_scroll = SimpleNamespace(get_scroll=lambda *a: 0)
 	box.tauon = SimpleNamespace(artist_info_scroll=SimpleNamespace(draw=bar_draw))
 	box.artist_picture_render = SimpleNamespace(show=False, size=None)
-	box.mini_box = SimpleNamespace(render=lambda _x, y, _c: state.pins.append(y))
+	pin = float(round(12 * scale))  # the scaled square image; SDL sizes are floats
+
+	def render(x, y, _c):
+		state.pin_xs.append(x)
+		state.pins.append(y)
+
+	box.mini_box = SimpleNamespace(w=pin, h=pin, render=render)
 	box.artist_on = box.process_text_artist = t_main.get_first_artist(track.artist)
 	box.status = "Ready"
 	box.processed_text = "Short bio\n"
@@ -74,3 +84,16 @@ def test_many_links_scroll_and_stay_inside(monkeypatch) -> None:
 	assert box2.scroll_y == state.scroll_max
 	assert max(state2.pins) == 12 + 29 * 19 - box2.scroll_y
 	assert max(state2.pins) + 16 <= Y + H
+
+
+def test_pins_square_with_matching_hitboxes(monkeypatch) -> None:
+	box, state = make_box(monkeypatch, links=3, scale=2)
+	box.draw(X, Y, W, H)
+	pin = 24
+	clip = state.clips[0]
+	# The clip is wide enough for the whole pin, so it isn't cropped narrower
+	assert clip[0] < state.pin_xs[0] and clip[0] + clip[2] > state.pin_xs[0] + pin
+	for (fx, fy, fw, fh), px, py in zip(state.fields, state.pin_xs, state.pins):
+		assert fw == fh  # square hitbox
+		assert fx < px and fx + fw > px + pin
+		assert fy < py and fy + fh > py + pin
