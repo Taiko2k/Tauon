@@ -1204,12 +1204,16 @@ class Cachement:
 
 	def trim_cache(self) -> None:
 		# Remove untracked items
-		for item in self.files:
+		for item in list(self.files):
 			t = os.path.join(self.direc, item)
 			if os.path.isfile(t) and item not in self.list:
 				# May be open, or already gone
 				with suppress(OSError):
 					os.remove(t)
+			# A key left here would pass for cached, see get_file
+			if not os.path.isfile(t):
+				with suppress(ValueError):
+					self.files.remove(item)
 
 		# Check total size
 		limit = self.prefs.cache_limit
@@ -1228,6 +1232,9 @@ class Cachement:
 				t = os.path.join(self.direc, self.list[0])
 				with suppress(OSError):
 					os.remove(t)
+				if not os.path.isfile(t):
+					with suppress(ValueError):
+						self.files.remove(self.list[0])
 				del self.list[0]
 			else:
 				break
@@ -1251,6 +1258,9 @@ class Cachement:
 			if not path.is_file():
 				return 1
 			if key in self.list:
+				# get_file only takes keys listed here
+				if key not in self.files:
+					self.files.append(key)
 				return 0
 			path.unlink()
 		if not track.is_network:
@@ -1261,24 +1271,28 @@ class Cachement:
 
 			logging.info("Start transfer")
 			timer = Timer()
-			target = path.open("wb")
-			source = Path(track.fullpath).open("rb")
-			while True:
-				try:
-					data = source.read(128000)
-				except Exception:
-					logging.exception("Transfer failed.")
-					break
-				if len(data) > 0:
-					logging.info(f"Caching file @ {int(len(data) / timer.hit() / 1000)} kbps")
-				else:
-					break
-				target.write(data)
-			target.close()
-			source.close()
+			# Copy beside it and move into place when whole, so get_file never
+			# hands the player a file still being written (#2454)
+			fd, temp = tempfile.mkstemp(dir=self.direc, suffix=".part")
+			try:
+				with os.fdopen(fd, "wb") as target, Path(track.fullpath).open("rb") as source:
+					while True:
+						data = source.read(128000)
+						if not data:
+							break
+						logging.info(f"Caching file @ {int(len(data) / timer.hit() / 1000)} kbps")
+						target.write(data)
+				os.replace(temp, path)
+			except Exception:
+				logging.exception("Transfer failed.")
+				with suppress(OSError):
+					os.remove(temp)
+				return 1
 			logging.info("got file")
-			self.files.append(key)
-			self.list.append(key)
+			if key not in self.files:
+				self.files.append(key)
+			if key not in self.list:
+				self.list.append(key)
 			return 0
 
 		bitrate = self.pctl.transcode_bitrate(track)
