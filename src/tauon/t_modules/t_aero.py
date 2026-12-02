@@ -757,13 +757,14 @@ class Aero:
 			if hasattr(colours, name):
 				setattr(colours, name, ColourRGBA(c.r, c.g, c.b, c.a))
 
+		# time_text is the playing row's duration (the theme's "time playing")
 		for name in ("title_text", "title_playing", "album_text", "album_playing",
-				"artist_playing", "index_playing", "time_playing", "bar_title_text",
+				"artist_playing", "index_playing", "time_text", "time_playing", "bar_title_text", "column_bar_text",
 				"side_bar_line1", "tab_text_active", "folder_title", "status_text_over",
 				"menu_text", "box_text", "box_title_text", "box_input_text", "message_box_text",
 				"box_button_text", "box_button_text_highlight"):
 			put(name, text)
-		for name in ("artist_text", "index_text", "time_text", "side_bar_line2", "tab_text",
+		for name in ("artist_text", "index_text", "side_bar_line2", "tab_text",
 				"status_text_normal", "playlist_text_missing", "box_text_label", "box_sub_text"):
 			put(name, muted)
 		# Outlines a dialog still draws itself (most fields are sunken glass)

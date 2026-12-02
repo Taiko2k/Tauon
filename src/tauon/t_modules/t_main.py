@@ -23064,9 +23064,6 @@ class Tauon:
 
 		if this_line_playing is True:
 			timec   = self.colours.time_text
-			if self.aero.active:
-				# On the gel the time matches the index, not the dimmer time role
-				timec = self.colours.index_playing
 			titlec  = self.colours.title_playing
 			indexc  = self.colours.index_playing
 			artistc = self.colours.artist_playing
