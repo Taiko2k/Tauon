@@ -51297,6 +51297,8 @@ class TreeView:
 
 		light_mode = test_lumi(self.colours.side_panel_background) < 0.5
 		semilight_mode = test_lumi(self.colours.side_panel_background) < 0.8
+		# Candy Factory's panel colour is clear, so text worked out from it is too
+		glass_text = self.tauon.aero.colour("MUTED") if self.tauon.aero.active else None
 
 		for i, item in enumerate(self.rows):
 
@@ -51313,7 +51315,7 @@ class TreeView:
 			self.fields.add(rect)
 
 			# text_colour = ColourRGBA(255, 255, 255, 100)
-			text_colour = rgb_add_hls(self.colours.side_panel_background, 0, 0.35, -0.15)
+			text_colour = glass_text or rgb_add_hls(self.colours.side_panel_background, 0, 0.35, -0.15)
 
 			box_colour = ColourRGBA(200, 100, 50, 255)
 
@@ -51495,6 +51497,8 @@ class TreeView:
 				if not mouse_in or self.tree_view_scroll.held:
 					# text_colour = ColourRGBA(255, 255, 255, 50)
 					text_colour = rgb_add_hls(self.colours.side_panel_background, 0, 0.2, -0.10)
+					if glass_text:
+						text_colour = alpha_mod(glass_text, 150)
 					if semilight_mode:
 						text_colour = ColourRGBA(255, 255, 255, 70)
 					if light_mode:
