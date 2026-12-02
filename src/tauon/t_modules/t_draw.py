@@ -632,7 +632,7 @@ class TDraw:
 				# context.set_source_rgba(0, 0, 0, 0)
 				context.fill()
 
-			context.set_source_rgb(colour.r / 255, colour.g / 255, colour.b / 255)
+			context.set_source_rgba(colour.r / 255, colour.g / 255, colour.b / 255, colour.a / 255)
 
 			# desc = Pango.FontDescription(self.f_dict[font][0])
 			# desc.set_family("Arial")
@@ -753,8 +753,11 @@ class TDraw:
 				self.text_shadow = shadow
 				self.text_glow = glow
 
-		if colour.a != 255:
+		# Translucent text is blended into an opaque background; a clear one has no colour
+		# to blend toward, so the text keeps its alpha and is drawn see-through
+		if colour.a != 255 and bg.a:
 			colour = alpha_blend(colour, bg)
+			colour = ColourRGBA(colour.r, colour.g, colour.b, 255)
 		align = 0
 		if len(location) > 2:
 			if location[2] == 1:
