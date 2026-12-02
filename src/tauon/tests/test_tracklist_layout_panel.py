@@ -130,3 +130,22 @@ def test_choice_reports_a_click_on_an_unselected_option() -> None:
 	assert panel._choice((0, 0, 300, 30), "View", [("Standard", True), ("Columns", False)]) == 1
 	panel.click = False
 	assert panel._choice((0, 0, 300, 30), "View", [("Standard", True), ("Columns", False)]) is None
+
+
+def test_glass_controls_draw_with_the_skin_and_still_respond() -> None:
+	panel = make_panel(coll=True)
+	panel._glass = True
+	aero = panel.tauon.aero
+	aero.s.side_effect = lambda v: v
+	aero.pill.return_value = 24
+	panel.click = True
+	assert panel._choice((0, 0, 300, 30), "View", [("Standard", True), ("Columns", False)]) == 1
+	aero.sunken.assert_called()
+	aero.selection.assert_called()
+	assert panel._chip((0, 0, 120, 24), "Loves", True, False)
+	aero.pill.assert_called_once()
+	# A chip for the other view is drawn but doesn't respond
+	assert not panel._chip((0, 0, 120, 24), "Header bar", False, True)
+	panel.click = False
+	panel._stepper((0, 0, 100, 44), "Font size", "playlist_font_size", 12, 17)
+	aero.tile.assert_called()

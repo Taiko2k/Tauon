@@ -47793,6 +47793,8 @@ class TracklistLayoutPanel:
 	"""Popover with the tracklist's look settings, opened from Layout… in the
 	track and folder menus. A click outside or Esc closes it."""
 
+	_glass = False  # Drawn in Candy Factory's glass; set each render
+
 	def __init__(self, tauon: Tauon) -> None:
 		self.tauon       = tauon
 		self.gui         = tauon.gui
@@ -47957,8 +47959,9 @@ class TracklistLayoutPanel:
 		s = self.gui.scale
 		positions = []
 		line = line_x = 0
+		chrome = round((36 if self._glass else 28) * s)
 		for label in labels:
-			w = min(max_w, self.ddt.get_text_w(label, 412) + round(28 * s))
+			w = min(max_w, self.ddt.get_text_w(label, 412) + chrome)
 			if line_x and line_x + w > max_w:
 				line += 1
 				line_x = 0
@@ -47997,11 +48000,23 @@ class TracklistLayoutPanel:
 		sx = x + w - (seg_w * len(options) + gap * (len(options) - 1))
 		self.ddt.text(
 			(x, sy + round(5 * s)), title, self._ink(150, bg), 211, bg=bg, max_w=sx - x - round(8 * s))
+		aero = self.tauon.aero
+		if self._glass:
+			# A sunken track with the chosen option as a glass pill in it
+			aero.sunken((sx, sy, x + w - sx, seg_h), seg_h / 2)
 		clicked = None
 		for i, (label, selected) in enumerate(options):
 			seg = (sx + i * (seg_w + gap), sy, seg_w, seg_h)
 			hover = not selected and self.coll(seg)
-			if selected:
+			if self._glass:
+				inset = aero.s(2)
+				face = (seg[0] + inset, seg[1] + inset, seg[2] - inset * 2, seg[3] - inset * 2)
+				if selected:
+					aero.selection(face, face[3] / 2)
+				elif hover:
+					aero.shape(face, face[3] / 2, aero.HOVER)
+				fill = bg
+			elif selected:
 				fill = alpha_blend(alpha_mod(self._accent, 45), bg)
 				border = alpha_blend(alpha_mod(self._accent, 150), bg)
 			elif hover:
@@ -48010,8 +48025,10 @@ class TracklistLayoutPanel:
 			else:
 				fill = bg
 				border = self._ink(35, bg)
-			self.ddt.bordered_rect(seg, fill, border, self._line_px)
-			text_colour = self._text if selected or hover else self._ink(190, fill)
+			if not self._glass:
+				self.ddt.bordered_rect(seg, fill, border, self._line_px)
+			# Glass marks the choice with its pill, so the text needn't dim
+			text_colour = self._text if selected or hover or self._glass else self._ink(190, fill)
 			self.ddt.text(
 				(seg[0] + seg_w // 2, sy + round(4 * s), 2), label, text_colour, 412, bg=fill,
 				max_w=seg_w - round(8 * s))
@@ -48023,8 +48040,13 @@ class TracklistLayoutPanel:
 	def _stepper(self, rect: tuple[int, int, int, int], title: str, attr: str, low: int, high: int) -> None:
 		x, y, w, h = rect
 		s = self.gui.scale
-		fill = self._ink(8, self._bg)
-		self.ddt.bordered_rect(rect, fill, self._ink(30, self._bg), self._line_px)
+		aero = self.tauon.aero
+		if self._glass:
+			fill = self._bg
+			aero.sunken(rect, aero.s(8))
+		else:
+			fill = self._ink(8, self._bg)
+			self.ddt.bordered_rect(rect, fill, self._ink(30, self._bg), self._line_px)
 		self.ddt.text((x + w // 2, y + round(4 * s), 2), title, self._ink(150, fill), 10, bg=fill, max_w=w - round(6 * s))
 		bh = round(20 * s)
 		by = y + h - bh - round(3 * s)
@@ -48036,7 +48058,10 @@ class TracklistLayoutPanel:
 			button = (bx, by, bh, bh)
 			hover = enabled and self.coll(button)
 			button_fill = fill
-			if hover:
+			if self._glass:
+				if enabled:
+					aero.tile(button, bh / 2, hover)
+			elif hover:
 				button_fill = self.colours.menu_highlight_background
 				self.ddt.rect(button, button_fill)
 			colour = self._text if enabled else self.colours.menu_text_disabled
@@ -48051,6 +48076,22 @@ class TracklistLayoutPanel:
 		s = self.gui.scale
 		bg = self._bg
 		hover = not disabled and self.coll(rect)
+		if self._glass:
+			# A glass pill with an LED, like the shuffle and repeat pills
+			aero = self.tauon.aero
+			if disabled:
+				aero.tile(rect, h / 2, False)
+				led_x = x + aero.s(13.5)
+				aero.led(led_x, y + h / 2, False)
+				text_x = round(led_x + aero.s(10.5))
+				text_colour = self.colours.menu_text_disabled
+			else:
+				text_x = round(aero.pill(rect, on, hover))
+				# The LED shows the state, so the text needn't dim
+				text_colour = self._text
+				self.fields.add(rect)
+			self.ddt.text((text_x, y + round(4 * s)), label, text_colour, 412, bg=bg, max_w=x + w - text_x - round(8 * s))
+			return hover and self.click
 		if disabled:
 			fill = self._ink(8, bg) if on else bg
 			border = self._ink(18, bg)
@@ -48094,9 +48135,16 @@ class TracklistLayoutPanel:
 		gui = self.gui
 		s = gui.scale
 		colours = self.colours
-		self._bg = colours.menu_background
-		self._text = colours.menu_text
-		self._accent = colours.toggle_box_on
+		aero = self.tauon.aero
+		self._glass = aero.active
+		if self._glass:
+			self._bg = aero.menu_bg()
+			self._text = aero.colour("TEXT")
+			self._accent = aero.accent_colour()
+		else:
+			self._bg = colours.menu_background
+			self._text = colours.menu_text
+			self._accent = colours.toggle_box_on
 		self._line_px = max(1, round(1 * s))
 		bg = self._bg
 
@@ -48139,8 +48187,11 @@ class TracklistLayoutPanel:
 		y = max(margin, y)
 		self.rect = (x, y, w, h)
 
-		border = rgb_add_hls(bg, 0, -0.12, -0.1) if Menu.background_is_light(bg) else rgb_add_hls(bg, 0, 0.1, 0)
-		self.ddt.bordered_rect(self.rect, bg, border, self._line_px)
+		if self._glass:
+			aero.menu_glass(self.rect)
+		else:
+			border = rgb_add_hls(bg, 0, -0.12, -0.1) if Menu.background_is_light(bg) else rgb_add_hls(bg, 0, 0.1, 0)
+			self.ddt.bordered_rect(self.rect, bg, border, self._line_px)
 		self.ddt.text_background_colour = bg
 
 		left = x + pad
