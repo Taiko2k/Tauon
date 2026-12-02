@@ -198,6 +198,17 @@ def _stop_at(stops: list[tuple[float, RGBA]], t: float) -> RGBA:
 	return stops[-1][1]
 
 
+def _sky_stops(h1: float, h2: float, m: float) -> list[tuple[float, RGBA]]:
+	"""The sky's base gradient: graphite, cool at the top and a hint warm at the
+	floor. m blends toward Obsidian, the same sky with its colour eased out and a
+	touch darker."""
+	cool = _hue_lerp(h1, 215, m)
+	return [
+		(0.0, hsl(cool, _lerp(0.70, 0.10, m), _lerp(0.08, 0.05, m))),
+		(0.55, hsl(cool, _lerp(0.65, 0.10, m), _lerp(0.15, 0.10, m))),
+		(1.0, hsl(_hue_lerp(h2, 30, m), _lerp(0.55, 0.10, m), _lerp(0.20, 0.14, m)))]
+
+
 def _bezier(x1: float, y1: float, x2: float, y2: float, t: float) -> float:
 	"""CSS cubic-bezier timing function, solved for x = t."""
 	if t <= 0:
@@ -794,8 +805,12 @@ class Aero:
 		since the panel colours themselves are transparent."""
 		h1, h2, _acc = self.target
 		m = 1.0 if self._mono_applied == 1 else 0.0
-		hue = _hue_lerp(_hue_lerp(h1, h2, 0.5), 215, m)
-		sky = hsl(hue, _lerp(0.70, 0.10, m), _lerp(0.24, 0.14, m))
+		# Hue and saturation from the middle of the painted gradient. Halfway between the sky
+		# and horizon hues on the wheel can be a colour the sky never shows (blue and orange
+		# meet at green). Lightness stays above the gradient's, for the blooms over it
+		mid = _stop_at(_sky_stops(h1, h2, m), 0.5)
+		hue, _l, saturation = colorsys.rgb_to_hls(mid[0], mid[1], mid[2])
+		sky = hsl(hue * 360, saturation, _lerp(0.24, 0.14, m))
 		tint = self.OBSIDIAN["TINT"] if m else self._dusk["TINT"]
 		c = mix(sky, (tint[0], tint[1], tint[2], 1.0), tint[3])
 		return to_colour((c[0], c[1], c[2], 1.0))
@@ -1173,15 +1188,7 @@ class Aero:
 		def sat(v: float) -> float:
 			return _lerp(v, 0.10, m)
 
-		def lit(v: float, o: float) -> float:
-			return _lerp(v, o, m)
-
-		# Base gradient: graphite, cool at the top and a hint warm at the floor
-		cool = _hue_lerp(h1, 215, m)
-		stops = [
-			(0.0, hsl(cool, sat(0.70), lit(0.08, 0.05))),
-			(0.55, hsl(cool, sat(0.65), lit(0.15, 0.10))),
-			(1.0, hsl(_hue_lerp(h2, 30, m), sat(0.55), lit(0.20, 0.14)))]
+		stops = _sky_stops(h1, h2, m)
 		col = Image.new("RGB", (1, lh))
 		px = col.load()
 		for yy in range(lh):
