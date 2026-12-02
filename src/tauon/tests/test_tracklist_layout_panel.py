@@ -121,3 +121,12 @@ def test_flow_width_is_single_line_width() -> None:
 	panel = make_panel()
 	assert panel.flow_width(["aaaa", "cc"]) == 68 + 6 + 48
 	assert panel.flow_width([]) == 0
+
+
+def test_choice_reports_a_click_on_an_unselected_option() -> None:
+	panel = make_panel(coll=True)
+	panel.click = True
+	# The pointer is over both; the selected option doesn't respond
+	assert panel._choice((0, 0, 300, 30), "View", [("Standard", True), ("Columns", False)]) == 1
+	panel.click = False
+	assert panel._choice((0, 0, 300, 30), "View", [("Standard", True), ("Columns", False)]) is None

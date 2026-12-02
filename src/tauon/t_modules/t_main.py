@@ -47983,97 +47983,42 @@ class TracklistLayoutPanel:
 		if note:
 			self.ddt.text((x + w, y + round(9 * s), 1), note, self.colours.menu_text_disabled, 10, bg=self._bg)
 
-	def _tile(
-		self, rect: tuple[int, int, int, int], label: str, selected: bool,
-		painter: Callable[[tuple[int, int, int, int], ColourRGBA, ColourRGBA, ColourRGBA], None],
-	) -> bool:
+	def _choice(self, rect: tuple[int, int, int, int], title: str, options: list[tuple[str, bool]]) -> int | None:
+		"""A one-line setting: its title on the left and a switch of options on the
+		right. Returns the index of the option clicked, if any."""
 		x, y, w, h = rect
 		s = self.gui.scale
 		bg = self._bg
-		hover = not selected and self.coll(rect)
-		if selected:
-			fill = alpha_blend(alpha_mod(self._accent, 40), bg)
-			border = alpha_blend(alpha_mod(self._accent, 170), bg)
-		elif hover:
-			fill = self.colours.menu_highlight_background
-			border = self._ink(60, bg)
-		else:
-			fill = bg
-			border = self._ink(35, bg)
-		self.ddt.bordered_rect(rect, fill, border, self._line_px)
-		pad = round(10 * s)
-		strong = self._accent if selected else self._ink(200, fill)
-		painter((x + pad, y + round(9 * s), w - pad * 2, round(24 * s)), self._ink(110, fill), strong, self._ink(40, fill))
-		text_colour = self._text if selected or hover else self._ink(190, fill)
-		self.ddt.text((x + w // 2, y + h - round(22 * s), 2), label, text_colour, 412, bg=fill, max_w=w - pad)
-		if selected:
-			self.ddt.rect((x, y + h - round(2 * s), w, round(2 * s)), self._accent)
-		self.fields.add(rect)
-		return hover and self.click
-
-	def _paint_standard(self, rect, ink, strong, faint) -> None:
-		x, y, w, _h = rect
-		s = self.gui.scale
-		bar = max(1, round(2 * s))
-		self.ddt.rect((x, y, round(w * 0.6), bar + self._line_px), strong)
-		for i in range(3):
-			ry = y + round((8 + i * 7) * s)
-			self.ddt.rect((x + round(4 * s), ry, round(w * 0.5), bar), ink)
-			self.ddt.rect((x + w - round(w * 0.12), ry, round(w * 0.12), bar), ink)
-
-	def _paint_columns(self, rect, ink, strong, faint) -> None:
-		x, y, w, h = rect
-		s = self.gui.scale
-		bar = max(1, round(2 * s))
-		self.ddt.rect((x, y, w, round(4 * s)), strong)
-		for f in (0.36, 0.78):
-			self.ddt.rect((x + round(w * f), y + round(4 * s), self._line_px, h - round(4 * s)), faint)
-		for i in range(3):
-			ry = y + round((10 + i * 6) * s)
-			for start, span in ((0.02, 0.28), (0.39, 0.34), (0.81, 0.15)):
-				self.ddt.rect((x + round(w * start), ry, round(w * span), bar), ink)
-
-	def _paint_rows(self, rect, ink, strong, rows: int, spacing: int, thickness: int) -> None:
-		x, y, w, _h = rect
-		s = self.gui.scale
-		bar = max(1, round(thickness * s))
-		for i in range(rows):
-			ry = y + round((2 + i * spacing) * s)
-			self.ddt.rect((x, ry, round(w * 0.62), bar), strong if i == 0 else ink)
-			self.ddt.rect((x + w - round(w * 0.12), ry, round(w * 0.12), bar), ink)
-
-	def _paint_compact_title(self, rect, ink, strong, faint) -> None:
-		x, y, w, _h = rect
-		s = self.gui.scale
-		bar = max(1, round(2 * s))
-		# Right-aligned title over a rule, then tracks
-		self.ddt.rect((x + w - round(w * 0.5), y + round(2 * s), round(w * 0.5), bar + self._line_px), strong)
-		self.ddt.rect((x, y + round(7 * s), w, self._line_px), faint)
-		for i in range(2):
-			ry = y + round((12 + i * 7) * s)
-			self.ddt.rect((x + round(4 * s), ry, round(w * 0.5), bar), ink)
-			self.ddt.rect((x + w - round(w * 0.12), ry, round(w * 0.12), bar), ink)
-
-	def _paint_full_title(self, rect, ink, strong, faint) -> None:
-		x, y, w, _h = rect
-		s = self.gui.scale
-		bar = max(1, round(2 * s))
-		# Art, album and artist lines, year on the right, then a track
-		art = round(14 * s)
-		self.ddt.rect((x, y, art, art), ink)
-		text_x = x + art + round(5 * s)
-		self.ddt.rect((text_x, y + round(3 * s), round(w * 0.42), bar + self._line_px), strong)
-		self.ddt.rect((text_x, y + round(9 * s), round(w * 0.28), bar), ink)
-		self.ddt.rect((x + w - round(w * 0.1), y + round(5 * s), round(w * 0.1), bar), ink)
-		ry = y + round(20 * s)
-		self.ddt.rect((x + round(4 * s), ry, round(w * 0.5), bar), ink)
-		self.ddt.rect((x + w - round(w * 0.12), ry, round(w * 0.12), bar), ink)
-
-	def _paint_thin(self, rect, ink, strong, faint) -> None:
-		self._paint_rows(rect, ink, strong, 5, 5, 2)
-
-	def _paint_thick(self, rect, ink, strong, faint) -> None:
-		self._paint_rows(rect, ink, strong, 3, 9, 3)
+		gap = round(4 * s)
+		seg_h = round(24 * s)
+		sy = y + (h - seg_h) // 2
+		switch_w = round(w * 0.62)
+		seg_w = (switch_w - gap * (len(options) - 1)) // len(options)
+		sx = x + w - (seg_w * len(options) + gap * (len(options) - 1))
+		self.ddt.text(
+			(x, sy + round(5 * s)), title, self._ink(150, bg), 211, bg=bg, max_w=sx - x - round(8 * s))
+		clicked = None
+		for i, (label, selected) in enumerate(options):
+			seg = (sx + i * (seg_w + gap), sy, seg_w, seg_h)
+			hover = not selected and self.coll(seg)
+			if selected:
+				fill = alpha_blend(alpha_mod(self._accent, 45), bg)
+				border = alpha_blend(alpha_mod(self._accent, 150), bg)
+			elif hover:
+				fill = self.colours.menu_highlight_background
+				border = self._ink(60, bg)
+			else:
+				fill = bg
+				border = self._ink(35, bg)
+			self.ddt.bordered_rect(seg, fill, border, self._line_px)
+			text_colour = self._text if selected or hover else self._ink(190, fill)
+			self.ddt.text(
+				(seg[0] + seg_w // 2, sy + round(4 * s), 2), label, text_colour, 412, bg=fill,
+				max_w=seg_w - round(8 * s))
+			self.fields.add(seg)
+			if hover and self.click:
+				clicked = i
+		return clicked
 
 	def _stepper(self, rect: tuple[int, int, int, int], title: str, attr: str, low: int, high: int) -> None:
 		x, y, w, h = rect
@@ -48160,7 +48105,7 @@ class TracklistLayoutPanel:
 		inner = w - pad * 2
 		gap = round(6 * s)
 		label_h = round(26 * s)
-		tile_h = round(64 * s)
+		choice_h = round(30 * s)
 		chip_h = round(24 * s)
 		stepper_h = round(44 * s)
 
@@ -48183,7 +48128,7 @@ class TracklistLayoutPanel:
 				lines = max(lines, section_lines)
 				section_x += section_w + pad
 			rows.append((laid, label_h + lines * chip_h + (lines - 1) * gap))
-		h = round(4 * s) + (label_h + tile_h) * 3 + label_h + stepper_h + pad
+		h = round(8 * s) + choice_h * 3 + label_h + stepper_h + pad
 		h += sum(row_h for _laid, row_h in rows)
 
 		margin = round(8 * s)
@@ -48199,36 +48144,34 @@ class TracklistLayoutPanel:
 		self.ddt.text_background_colour = bg
 
 		left = x + pad
-		yy = y + round(4 * s)
-		tile_w = (inner - gap) // 2
+		yy = y + round(8 * s)
 
-		self._label((left, yy, inner, label_h), _("View"))
-		yy += label_h
-		if self._tile((left, yy, tile_w, tile_h), _("Standard"), not gui.set_mode, self._paint_standard):
-			self._set_columns(False)
-		if self._tile((left + tile_w + gap, yy, tile_w, tile_h), _("Columns"), bool(gui.set_mode), self._paint_columns):
-			self._set_columns(True)
-		yy += tile_h
+		picked = self._choice(
+			(left, yy, inner, choice_h), _("View"),
+			[(_("Standard"), not gui.set_mode), (_("Columns"), bool(gui.set_mode))])
+		if picked is not None:
+			self._set_columns(picked == 1)
+		yy += choice_h
 
-		self._label((left, yy, inner, label_h), _("Density"))
-		yy += label_h
 		density = self.density()
-		if self._tile((left, yy, tile_w, tile_h), _("Thin"), density == "thin", self._paint_thin):
-			self.tauon.pref_box.small_preset()
+		picked = self._choice(
+			(left, yy, inner, choice_h), _("Density"),
+			[(_("Thin"), density == "thin"), (_("Thick"), density == "thick")])
+		if picked is not None:
+			if picked == 0:
+				self.tauon.pref_box.small_preset()
+			else:
+				self.tauon.pref_box.large_preset()
 			self._redraw()
-		if self._tile((left + tile_w + gap, yy, tile_w, tile_h), _("Thick"), density == "thick", self._paint_thick):
-			self.tauon.pref_box.large_preset()
-			self._redraw()
-		yy += tile_h
+		yy += choice_h
 
-		self._label((left, yy, inner, label_h), _("Album title style"))
-		yy += label_h
 		full = self.prefs.tracklist_title_style == "full"
-		if self._tile((left, yy, tile_w, tile_h), _("Compact"), not full, self._paint_compact_title):
-			self._set_title_style("compact")
-		if self._tile((left + tile_w + gap, yy, tile_w, tile_h), _("Full"), full, self._paint_full_title):
-			self._set_title_style("full")
-		yy += tile_h
+		picked = self._choice(
+			(left, yy, inner, choice_h), _("Album title style"),
+			[(_("Compact"), not full), (_("Full"), full)])
+		if picked is not None:
+			self._set_title_style("full" if picked == 1 else "compact")
+		yy += choice_h
 
 		self._label((left, yy, inner, label_h), _("Text"))
 		yy += label_h
