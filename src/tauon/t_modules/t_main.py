@@ -18296,10 +18296,6 @@ class Tauon:
 					gui.playlist_text_offset = round(((gui.playlist_row_height - real_font_px) / 2) - 1.8 * gui.scale)
 
 			gui.playlist_text_offset += prefs.tracklist_y_text_offset
-			if prefs.aero and gui.scale >= 1.5:
-				# Centre on the row (and so the capsules): the HiDPI offset
-				# above leaves the text a pixel low
-				gui.playlist_text_offset -= 1
 
 			gui.pl_title_real_height = round(gui.playlist_row_height * 0.55) + 4 - 12
 
@@ -45345,9 +45341,9 @@ class StandardPlaylist:
 				# the selection (no hover highlight)
 				row = aero.row_rect(track_box)
 				if playing:
-					# The gel itself goes under the texture at blit time. It sits 1px lower than
-					# the selection pill: the text's drop shadow makes the text read low otherwise
-					aero.playing_rows.append((row[0], row[1] + aero.s(1), row[2], row[3]))
+					# The gel itself goes under the texture at blit time. The text sits a pixel low
+					# in the row, which shows against the gel's hard midline, so the gel follows it down
+					aero.playing_rows.append((row[0], row[1] + 1, row[2], row[3]))
 					# text-shadow: 0 1px 1px rgba(0,40,70,.55), over a soft halo
 					# that keeps it readable on bright gels
 					ddt.text_shadow = ColourRGBA(0, 40, 70, 140)
