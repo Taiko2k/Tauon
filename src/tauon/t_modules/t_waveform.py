@@ -166,6 +166,8 @@ class WaveformCache:
 		self.missing: dict[tuple, float] = {}
 		self.pending: _Job | None = None
 		self.running: _Job | None = None
+		# (url, key, track) of the last stream scan, in case FFmpeg takes the URL over
+		self.stream_url: tuple[str, tuple, TrackClass] | None = None
 		self.thread: threading.Thread | None = None
 
 	@staticmethod
@@ -192,7 +194,7 @@ class WaveformCache:
 			return waveform
 		return self._queue(key, track, str(ffmpeg), source)
 
-	def begin_stream(self, track: TrackClass) -> WaveformStream | None:
+	def begin_stream(self, track: TrackClass, url: str) -> WaveformStream | None:
 		"""Start a waveform scan fed by an incoming audio stream, or return
 		None when no waveform is on screen or this track is already cached."""
 		tauon = self.tauon
@@ -209,7 +211,25 @@ class WaveformCache:
 			return None
 		stream = WaveformStream()
 		self._queue(key, track, str(ffmpeg), "pipe:0", stream)
+		with self.lock:
+			self.stream_url = (url, key, track)
 		return stream
+
+	def stream_handed_off(self, url: str) -> None:
+		"""PHAzOR gave a stream's URL to FFmpeg (M4A, WMA, WAV and the like), so
+		the feeder stops after the first few KB. Scan the URL itself instead."""
+		with self.lock:
+			if self.stream_url is None or self.stream_url[0] != url:
+				return
+			# Once per stream: an FFmpeg seek starts FFmpeg again with the same URL
+			_url, key, track = self.stream_url
+			self.stream_url = None
+			known = self.cache.get(key)
+			if known is not None and known.done and not known.failed and not known.partial:
+				return
+		ffmpeg = self.tauon.get_ffmpeg()
+		if ffmpeg:
+			self._queue(key, track, str(ffmpeg), url)
 
 	def _queue(self, key: tuple, track: TrackClass, ffmpeg: str, source: str,
 			stream: WaveformStream | None = None) -> Waveform:
@@ -295,7 +315,8 @@ class WaveformCache:
 			process.wait()
 		if not completed:
 			return
-		if process.returncode != 0 and not job.waveform.rms:
+		# FFmpeg can exit 0 after a demux error, so no audio at all is a failure too
+		if not job.waveform.rms:
 			job.waveform.failed = True
 		job.waveform.done = True
 		self._redraw()
@@ -341,7 +362,8 @@ class WaveformCache:
 				job.waveform.partial = True
 				self._redraw()
 			return
-		if process.returncode != 0 and not job.waveform.rms:
+		# FFmpeg can exit 0 after a demux error, so no audio at all is a failure too
+		if not job.waveform.rms:
 			job.waveform.failed = True
 		job.waveform.done = True
 		self._redraw()

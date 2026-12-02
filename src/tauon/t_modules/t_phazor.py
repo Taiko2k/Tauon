@@ -233,6 +233,11 @@ class FFRun:
 			logging.exception("Failed to start FFmpeg")
 			return 1
 		threading.Thread(target=self.watch_log, args=(self.decoder,), daemon=True).start()
+		# A stream handed to FFmpeg stops feeding the waveform tee
+		try:
+			self.tauon.waveforms.stream_handed_off(uri.decode())
+		except Exception:
+			logging.exception("Waveform: stream handoff failed")
 		return 0
 
 	@staticmethod
@@ -907,8 +912,10 @@ class StreamFeeder:
 					self._speed_idle()
 					if cache_file is not None and cache_ok and size > 0 and cache_offset >= size:
 						cache_commit()
-					if size > 0:
-						close_sink(complete=sink_offset >= size)
+					# Only when the tee reached the end: reaching it by a seek (Ogg reads
+					# the last page for the length) leaves the decoder to come back
+					if 0 < size <= sink_offset:
+						close_sink(complete=True)
 					# Current track is fully buffered; prefetch the next one
 					self._maybe_start_prefetch()
 					time.sleep(0.05)
@@ -1011,7 +1018,9 @@ class StreamFeeder:
 								cache_commit()
 							else:
 								cache_discard()
-							close_sink(complete=sink_offset == offset)
+							# As above, a gap may still be filled when the decoder comes back
+							if sink_offset == offset:
+								close_sink(complete=True)
 						else:
 							# Connection ended early, resume from current offset
 							connection_failed()
@@ -2442,7 +2451,7 @@ def player4(tauon: Tauon) -> None:
 						# means the persistent cache is selected)
 						if not prefs.tmp_cache:
 							feeder.request_cache(target_object, stream_url)
-						sink = tauon.waveforms.begin_stream(target_object)
+						sink = tauon.waveforms.begin_stream(target_object, stream_url)
 						if sink is not None:
 							feeder.tee_stream(stream_url, sink)
 					else:
