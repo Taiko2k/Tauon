@@ -43289,6 +43289,8 @@ class StandardPlaylist:
 		self._clip_rect    = None  # set per full_render(rect) to clip the texture blit
 		# Centre x and top of the Add files… button while the empty notice shows
 		self.empty_notice_anchor: tuple[int, int] | None = None
+		# Set by the custom layout's Tracklist widget each frame it's drawn
+		self.drawn_in_layout = False
 		self.gui           = tauon.gui
 		self.inp           = tauon.inp
 		self.ddt           = tauon.ddt
@@ -71869,7 +71871,11 @@ def main(holder: Holder) -> None:
 					tauon.tracklist_layout_panel.render()
 
 				anchor = playlist_render.empty_notice_anchor
-				# The anchor is stale while the radio or art view hides the tracklist
+				# The anchor is stale while the radio or art view hides the tracklist, or a
+				# custom layout has no Tracklist widget drawn this frame
+				if gui.custom_mode and not playlist_render.drawn_in_layout:
+					anchor = None
+				playlist_render.drawn_in_layout = False
 				if anchor is not None and not pctl.default_playlist and not tauon.add_music_box.active \
 						and not gui.combo_mode:
 					label = _("Add files…")

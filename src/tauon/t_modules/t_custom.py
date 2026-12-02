@@ -2708,6 +2708,8 @@ class TracklistWidget(Widget):
 		gui = tauon.gui
 		inp = tauon.inp
 		rect = (round(x), round(y), round(w), round(h))
+		# The empty playlist's Add files… button shows only while this is drawn
+		pr.drawn_in_layout = True
 		# Refit the columns when the segment width changes. The layout pass sizes
 		# them from the rect cached last frame, so it lags any change behind.
 		if self._last_rect is None or rect[2] != self._last_rect[2]:
