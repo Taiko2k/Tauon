@@ -54269,10 +54269,11 @@ class RadioView:
 		ColourRGBA,
 	]:
 		if self.glass():
-			# The panel colours are see-through under Candy Factory: text is set
-			# against what shows through the glass, surfaces are drawn as glass
+			# Surfaces are drawn as glass under Candy Factory, so the surface colours only
+			# back text: keep them clear for transparent text, as the faces behind it vary
 			aero = self.tauon.aero
 			tone = aero.backdrop_tone()
+			tone = ColourRGBA(tone.r, tone.g, tone.b, 0)
 			return (
 				tone, tone, tone, aero.colour("RIM_SOFT"),
 				aero.colour("TEXT"), aero.colour("MUTED"), aero.accent_colour(),
