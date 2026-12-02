@@ -45343,8 +45343,9 @@ class StandardPlaylist:
 				# the selection (no hover highlight)
 				row = aero.row_rect(track_box)
 				if playing:
-					# The gel itself goes under the texture at blit time
-					aero.playing_rows.append(row)
+					# The gel itself goes under the texture at blit time. It sits 1px lower than
+					# the selection pill: the text's drop shadow makes the text read low otherwise
+					aero.playing_rows.append((row[0], row[1] + aero.s(1), row[2], row[3]))
 					# text-shadow: 0 1px 1px rgba(0,40,70,.55), over a soft halo
 					# that keeps it readable on bright gels
 					ddt.text_shadow = ColourRGBA(0, 40, 70, 140)
