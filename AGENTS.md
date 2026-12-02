@@ -25,6 +25,7 @@ This repository is Tauon, a desktop music player with a large Python/SDL UI laye
 
 - Do not shadow `_`. It is treated as the translation builtin in this project.
 - Keep code comments concise.
+- Issues stay open until the fix ships in a release. Reference the issue in commits and PRs (e.g. `(#123)`), but don't use closing keywords such as "Closes", "Fixes" or "Resolves".
 
 ## Running
 

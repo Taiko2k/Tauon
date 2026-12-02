@@ -359,6 +359,7 @@ KINDS: list[Kind] = [
 	_text_kind("not_in", FILTER, ("px",), lambda _v: _("Not in"), "playlist", lambda: _("minus anything in")),
 	_text_kind("keep", FILTER, ("ff",), lambda _v: _("Keep matching"), "text", lambda: _("keep only matches for")),
 	_text_kind("exclude", FILTER, ("fx",), lambda _v: _("Exclude matching"), "text", lambda: _("drop matches for")),
+	_text_kind("exclude_artist", FILTER, ("ax",), lambda _v: _("Exclude artist"), "artist", lambda: _("drop tracks by")),
 	_text_kind("comment", FILTER, ("com",), lambda _v: _("Comment has"), "text", lambda: _("keep comments containing")),
 	_number_kind("year", "y", lambda: _("Year"), (">", "<", "=", ">=", "<="), str, number=r"\d+", year=True),
 	Kind(
@@ -620,6 +621,7 @@ THEN_MENU: tuple[AddItem | AddGroup | None, ...] = (
 		None,
 		AddItem(lambda: _("Keep matching…"), 'ff""', edit=True),
 		AddItem(lambda: _("Exclude matching…"), 'fx""', edit=True),
+		AddItem(lambda: _("Exclude artist…"), 'ax""', edit=True),
 		AddItem(lambda: _("Comment contains…"), 'com""', edit=True),
 		AddItem(lambda: _("Not in playlist…"), 'px""', edit=True),
 	)),

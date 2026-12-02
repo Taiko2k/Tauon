@@ -74,7 +74,7 @@ jobs:
             patchelf \
             pkg-config \
             xvfb \
-            p7zip
+            zstd
           # JPEG-XL hack since 24.04 is too old
           sudo apt-get install -y \
             libgif7 \
@@ -140,20 +140,19 @@ jobs:
         run: |
           xvfb-run -a dist/package/TauonMusicBox/tauon --tray --native-smoke-test
 
-      - name: Create 7Z
+      # Extracts with plain tar into a TauonMusicBox/ folder; tar keeps symlinks
+      - name: Create tar.zst
         run: |
-          APP_NAME="TauonMusicBox"
-          cd "dist/package/${APP_NAME}"
+          tar -C dist/package \
+            --owner=0 --group=0 --numeric-owner \
+            -I 'zstd -19 -T0' \
+            -cf "dist/${{ matrix.artifact }}.tar.zst" TauonMusicBox
 
-          ARCHIVE_PATH="../../${{ matrix.artifact }}.7z"
-
-          7z a -r -snl "${ARCHIVE_PATH}" "."
-
-      - name: Upload 7Z artifact
+      - name: Upload tar.zst artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}.7z
+          path: dist/${{ matrix.artifact }}.tar.zst
           archive: false
 
   build-macos-arm64:
@@ -458,12 +457,9 @@ jobs:
       - name: Create 7Z
         shell: msys2 {0}
         run: |
-          APP_NAME="TauonMusicBox"
-          cd "dist/package/${APP_NAME}"
-
-          ARCHIVE_PATH="../../${APP_NAME}-windows.7z"
-
-          7z a -r "${ARCHIVE_PATH}" "."
+          # Archive the folder itself so it extracts into TauonMusicBox/
+          cd dist/package
+          7z a ../TauonMusicBox-windows.7z TauonMusicBox
 
       - name: Upload 7Z artifact
         uses: actions/upload-artifact@v7
@@ -570,6 +566,7 @@ jobs:
           bodyFile: ${{ github.workspace }}/.github/release_body.md
           artifacts: |
             ~/artifacts/**/**/*.7z
+            ~/artifacts/**/**/*.tar.zst
             ~/artifacts/**/**/*.dmg
             ~/artifacts/**/**/*.exe
 
@@ -580,7 +577,7 @@ jobs:
           ARTIFACTS_DIR=~/artifacts
           REPO="Taiko2k/Tauon"
 
-          for file in "$ARTIFACTS_DIR"/**/*.{7z,dmg,exe}; do
+          for file in "$ARTIFACTS_DIR"/**/*.{7z,tar.zst,dmg,exe}; do
             filename=$(basename "$file")
             # Check if release already exists and get ID
             release_id=$(curl -s -H "Authorization: token $GITHUB_TOKEN" \

@@ -48,6 +48,7 @@
 		"pychromecast",
 		"setproctitle",
 		"tidalapi",
+		"watchdog",
 		"zeroconf",
 	]
 	dev = [

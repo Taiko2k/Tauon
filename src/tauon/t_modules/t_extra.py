@@ -1020,8 +1020,10 @@ _TITLE_CLOSE = ")]}）】］〕"
 def split_title_brackets(title: str) -> list[tuple[str, bool]]:
 	"""Split a title into (text, is_bracketed) runs.
 
-	Top-level bracket groups are bracketed runs, except one that opens the
-	title ("(I Can't Get No) Satisfaction"). An unclosed group runs to the end."""
+	Only the top-level bracket groups that end the title are bracketed runs
+	("Song (Live) [Remastered]"); one in the middle ("Song (feat. X) Remix")
+	or opening it ("(I Can't Get No) Satisfaction") stays part of the title.
+	An unclosed group runs to the end."""
 	runs: list[tuple[str, bool]] = []
 	depth = 0
 	start = 0
@@ -1042,6 +1044,16 @@ def split_title_brackets(title: str) -> list[tuple[str, bool]]:
 				dim = False
 	if start < len(title):
 		runs.append((title[start:], dim))
+	# Keep the trailing groups (and the spaces between them) dimmed
+	k = len(runs)
+	while k > 0 and (runs[k - 1][1] or not runs[k - 1][0].strip()):
+		k -= 1
+	while k < len(runs) and not runs[k][1]:
+		k += 1
+	if k == len(runs):
+		return [(title, False)] if title else []
+	if k > 0:
+		runs = [("".join(text for text, _dim in runs[:k]), False), *runs[k:]]
 	return runs
 
 
@@ -1054,9 +1066,9 @@ def neutral_ink(text: ColourRGBA, background: ColourRGBA, weight: float = 0.4) -
 	Its contrast against the background is `weight` of the way (on a log
 	scale) from the background to `text`, at least 2:1 where the text has
 	more, so it reads dimmer than the main text on dark and light themes
-	alike. The hue comes from the
-	background at low saturation, so it sits in the theme instead of being a
-	flat grey. Alpha is taken from `text`."""
+	alike. The hue comes from the background, with some of its saturation
+	kept, so it sits in the theme instead of being a flat grey. Alpha is
+	taken from `text`."""
 	key = (text.r, text.g, text.b, background.r, background.g, background.b, round(weight * 100))
 	cached = _neutral_ink_cache.get(key)
 	if cached is None:
@@ -1067,7 +1079,7 @@ def neutral_ink(text: ColourRGBA, background: ColourRGBA, weight: float = 0.4) -
 		contrast = max(contrast ** weight, min(2.0, contrast ** 0.7))
 		target = (bg_l * contrast if fg_l > bg_l else bg_l / contrast) - 0.05
 		h, _l, s = colorsys.rgb_to_hls(background.r / 255, background.g / 255, background.b / 255)
-		s = min(s, 0.3) * 0.5
+		s = min(s * 0.6, 0.28)
 		low, high = 0.0, 1.0
 		for _i in range(14):
 			mid = (low + high) / 2

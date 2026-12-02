@@ -59,6 +59,8 @@ THEME_SERIALISABLE_COLOURS: tuple[tuple[str, str], ...] = (
 	("side panel", "side_panel_background"),
 	("lyrics panel", "lyrics_panel_background"),
 	("gallery background", "gallery_background"),
+	("gallery title text", "gallery_title_text"),
+	("gallery artist text", "gallery_artist_text"),
 	("tracklist panel", "playlist_panel_background"),
 	("track line", "title_text"),
 	("track missing", "playlist_text_missing"),
@@ -298,6 +300,10 @@ def load_theme(colours: ColoursClass, path: Path) -> None:
 				lyrics_panel_color_defined = 1
 			elif "gallery background" in p:
 				colours.gallery_background = get_colour_from_line(p)
+			elif "gallery title text" in p:
+				colours.gallery_title_text = get_colour_from_line(p)
+			elif "gallery artist text" in p:
+				colours.gallery_artist_text = get_colour_from_line(p)
 			elif "playlist panel" in p or "tracklist panel" in p:  # bad name
 				colours.playlist_panel_background = get_colour_from_line(p)
 			elif "track line" in p:

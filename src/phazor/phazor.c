@@ -350,7 +350,8 @@ int config_resample_quality = 2;
 int config_resample = 1;
 int config_always_ffmpeg = 0;
 int config_volume_power = 2;
-// Target bit-perfect: software volume stays at 100%
+// Target bit-perfect. The app ramps the volume to 100% for it, so the switch
+// fades rather than jumps; at 100% the volume multiply is exact.
 int config_bit_perfect = 0;
 int config_feed_samplerate = 48000;
 int config_min_buffer = 30000;
@@ -4269,7 +4270,7 @@ int get_audio(int max_frames, float* buff) {
 				}
 				float out[PCM_MAX_CHANNELS];
 				pcm_mixer_process(&output_mixer, frame, mask, out);
-				float final_vol = config_bit_perfect ? gate : powf(gate * volume_on, config_volume_power);
+				float final_vol = powf(gate * volume_on, config_volume_power);
 				for (int c = 0; c < channels; c++) out[c] *= final_vol;
 				bs2b_process_frame(&bs2b, out, channels, current_sample_rate);
 				rg_compressor_process(out, channels);
@@ -7578,7 +7579,8 @@ EXPORT int get_bit_perfect() {
 	if (mode == STOPPED) return BP_IDLE;
 	int reasons = 0;
 	buffer_lock();
-	if (!config_bit_perfect && (volume_want != 1.0f || volume_on != 1.0f)) reasons |= BP_VOLUME;
+	// Includes the ramp up to 100% after Target bit-perfect is switched on
+	if (volume_want != 1.0f || volume_on != 1.0f) reasons |= BP_VOLUME;
 	if (rg_output_base != 1.0f || rg_output_correction != 1.0f || rg_output_correction_target != 1.0f
 			|| (rg_compressor_enabled && rg_compressor_gain != 1.0f)) {
 		reasons |= BP_GAIN;

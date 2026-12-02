@@ -27,6 +27,7 @@ Finally add provider name and function reference to lyric_sources dict below
 import json
 import logging
 import re
+import unicodedata
 import urllib.parse
 from http import HTTPStatus
 
@@ -385,24 +386,64 @@ def lrclib(artist: str, title: str, user_agent: str = "TauonMusicBox/Devel") -> 
 	if plain or synced:
 		return plain, synced
 
-	# Try romaji title/artist if the exact lookup missed
 	if has_japanese_kana(title) or has_japanese_kana(artist):
-		rom_title = romanize_japanese(title) if has_japanese_kana(title) else title
-		rom_artist = romanize_japanese(artist) if has_japanese_kana(artist) else artist
-		if rom_title and rom_title.lower() != title.lower():
-			plain, synced = _query(rom_title, artist)
-			if plain or synced:
-				return plain, synced
-			if rom_artist and rom_artist.lower() != artist.lower():
-				plain, synced = _query(rom_title, rom_artist)
-				if plain or synced:
-					return plain, synced
-		elif rom_artist and rom_artist.lower() != artist.lower():
-			plain, synced = _query(title, rom_artist)
-			if plain or synced:
-				return plain, synced
-
+		return _lrclib_romaji(artist, title, h)
 	return "", ""
+
+
+_LONG_VOWELS = str.maketrans("āīūēōâîûêô", "aiueoaiueo")
+
+
+def _loose_romaji(text: str) -> str:
+	"""Fold spacing, case, punctuation and long-vowel spellings so romaji variants compare equal."""
+	text = unicodedata.normalize("NFKC", text or "").casefold().translate(_LONG_VOWELS)
+	text = re.sub(r"\W", "", text)
+	for pair, single in (("ou", "o"), ("oo", "o"), ("uu", "u"), ("aa", "a"), ("ii", "i"), ("ee", "e")):
+		text = text.replace(pair, single)
+	return text
+
+
+def _loose_parts(name: str) -> set[str]:
+	"""The whole name and each bracketed or dash-separated part, e.g. "夜に駆ける (Yoru ni Kakeru)"."""
+	parts = re.split(r"[()\[\]【】（）]| - | / ", name or "")
+	return {p for p in map(_loose_romaji, [name or "", *parts]) if p}
+
+
+def _lrclib_romaji(artist: str, title: str, headers: dict) -> tuple[str, str]:
+	"""Find a song listed under romanized names when the exact lookup missed."""
+	rom_title = (romanize_japanese(title) if has_japanese_kana(title) else None) or title
+	rom_artist = (romanize_japanese(artist) if has_japanese_kana(artist) else None) or artist
+	want_title = {_loose_romaji(title), _loose_romaji(rom_title)} - {""}
+	want_artist = {_loose_romaji(artist), _loose_romaji(rom_artist)} - {""}
+	if not want_title or not want_artist:
+		return "", ""
+	try:
+		r = requests.get(
+			"https://lrclib.net/api/search", headers=headers, params={"track_name": rom_title}, timeout=10)
+		if r.status_code != HTTPStatus.OK:
+			return "", ""
+		best = None
+		for hit in r.json():
+			if hit.get("instrumental") or not (hit.get("plainLyrics") or hit.get("syncedLyrics")):
+				continue
+			if not (want_title & _loose_parts(hit.get("trackName"))) \
+					or not (want_artist & _loose_parts(hit.get("artistName"))):
+				continue
+			if hit.get("syncedLyrics"):
+				best = hit
+				break
+			best = best or hit
+		if best is None:
+			return "", ""
+		plain = best.get("plainLyrics") or ""
+		synced = best.get("syncedLyrics") or ""
+		if synced:
+			synced = _lrclib_word_synced(
+				best, best.get("artistName") or "", best.get("trackName") or "", headers) or synced
+		return plain, synced
+	except Exception:
+		logging.exception("LRCLIB romaji lookup failed")
+		return "", ""
 
 
 def get_lrclib_challenge(user_agent: str = "TauonMusicBox/Devel") -> tuple[str, str]:

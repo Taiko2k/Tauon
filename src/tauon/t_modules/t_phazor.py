@@ -55,6 +55,7 @@ if TYPE_CHECKING:
 
 	from tauon.t_modules.t_main import GuiVar, PlayerCtl, Tauon, TrackClass
 	from tauon.t_modules.t_prefs import Prefs
+	from tauon.t_modules.t_waveform import WaveformStream
 
 # Containers that can be handed to the device as raw DSD instead of being
 # decoded to PCM. Only checked when the direct DSD preference is on.
@@ -335,9 +336,13 @@ class StreamFeeder:
 		self._set_rate = getattr(aud, "net_set_rate", None)
 		self._speed_bytes = 0
 		self._speed_t0 = time.monotonic()
-		# Pending request to also save a fully-streamed track to the disk cache
-		self._cache_lock = threading.Lock()
+		# Pending request to also save a fully-streamed track to either
+		# - the disk cache
+		# - tee requests (e.g. piping to the waveform generation)
+		# matched to the next opened stream by URL
+		self._request_lock = threading.Lock()
 		self._cache_request: tuple[TrackClass, str] | None = None
+		self._sink_request: tuple[str, WaveformStream] | None = None
 		# Prefetch of the upcoming track's start, so skipping to it plays at once
 		self.prefetch_seconds = 10  # audio to fetch
 		self.prefetch_trigger_ahead = 10.0  # current track buffered this far ahead first
@@ -472,8 +477,16 @@ class StreamFeeder:
 	def request_cache(self, track: TrackClass, url: str) -> None:
 		"""Ask the feeder to also save this stream to the disk cache if it
 		downloads fully and contiguously. Matched to the stream by URL."""
-		with self._cache_lock:
+		with self._request_lock:
 			self._cache_request = (track, url)
+
+	def tee_stream(self, url: str, sink: WaveformStream) -> None:
+		"""Tee contiguous bytes from the start of the matching stream to sink."""
+		with self._request_lock:
+			old = self._sink_request
+			self._sink_request = (url, sink)
+		if old is not None:
+			old[1].close()
 
 	def set_prefetch(self, track: TrackClass | None) -> None:
 		"""Set the upcoming track whose start should be prefetched once the
@@ -704,6 +717,10 @@ class StreamFeeder:
 		cache_offset = 0  # contiguous bytes written from offset 0
 		cache_ok = False
 
+		# Tee state (e.g. waveform scan) for the current stream
+		sink: WaveformStream | None = None
+		sink_offset = 0
+
 		def close_response(reuse: bool = False) -> None:
 			"""Close the response. reuse: the player moved on, so if only a little of a
 			probe is left, read it so the connection can serve the next request."""
@@ -784,12 +801,37 @@ class StreamFeeder:
 			self._cache_commit(cache_track, cache_temp, cache_final, cache_offset)
 			cache_reset()
 
+		def tee_bytes(at: int, data: bytes) -> None:
+			nonlocal cache_offset, sink_offset
+			# forward contiguous bytes from offset 0; seeking abandons the disk cache
+			# the sink skips out-of-order probes and resumes if playback returns to sink_offset
+			if sink is not None and at <= sink_offset < at + len(data):
+				sink.write(data[sink_offset - at:])
+				sink_offset = at + len(data)
+			if cache_file is not None and cache_ok:
+				if at == cache_offset:
+					try:
+						cache_file.write(data)
+						cache_offset += len(data)
+					except Exception:
+						logging.exception("Stream cache: write error")
+						cache_discard()
+				else:
+					cache_discard()
+
+		def close_sink(complete: bool = False) -> None:
+			nonlocal sink
+			if sink is not None:
+				sink.close(complete)
+				sink = None
+
 		while True:
 			try:
 				g = aud.net_generation()
 				if g == -1:
 					close_response()
 					cache_discard()
+					close_sink()
 					gen = -1
 					self._speed_idle()
 					time.sleep(0.04)
@@ -798,6 +840,7 @@ class StreamFeeder:
 					# A new stream was opened
 					close_response()
 					cache_discard()
+					close_sink()
 					gen = g
 					size = -1
 					no_range = False
@@ -805,12 +848,12 @@ class StreamFeeder:
 					attempts = 0
 					fed_any = False
 					self.last_failure_transient = False
-					# Adopt a pending cache request if it matches this stream
-					req = None
-					with self._cache_lock:
-						if self._cache_request is not None:
-							req = self._cache_request
-							self._cache_request = None
+					# Adopt pending cache/sink requests if they match this stream
+					with self._request_lock:
+						req = self._cache_request
+						self._cache_request = None
+						sink_req = self._sink_request
+						self._sink_request = None
 					try:
 						url0 = aud.net_get_url().decode()
 					except Exception:
@@ -822,6 +865,12 @@ class StreamFeeder:
 							cache_track = req[0]
 							cache_offset = 0
 							cache_ok = True
+					if sink_req is not None:
+						if sink_req[0] == url0:
+							sink = sink_req[1]
+							sink_offset = 0
+						else:
+							sink_req[1].close()
 
 					# Inject the claimed prefetch if it's for this stream; any
 					# other claim is stale now
@@ -840,13 +889,7 @@ class StreamFeeder:
 							fed0 = aud.net_feed(gen, fpos, pdata[fpos:], len(pdata) - fpos)
 							if fed0 <= 0:
 								break
-							if cache_file is not None and cache_ok and fpos == cache_offset:
-								try:
-									cache_file.write(pdata[fpos:fpos + fed0])
-									cache_offset += fed0
-								except Exception:
-									logging.exception("Stream cache: prefetch write error")
-									cache_discard()
+							tee_bytes(fpos, pdata[fpos:fpos + fed0])
 							fpos += fed0
 						offset = fpos
 						fed_any = offset > 0
@@ -864,6 +907,8 @@ class StreamFeeder:
 					self._speed_idle()
 					if cache_file is not None and cache_ok and size > 0 and cache_offset >= size:
 						cache_commit()
+					if size > 0:
+						close_sink(complete=sink_offset >= size)
 					# Current track is fully buffered; prefetch the next one
 					self._maybe_start_prefetch()
 					time.sleep(0.05)
@@ -966,6 +1011,7 @@ class StreamFeeder:
 								cache_commit()
 							else:
 								cache_discard()
+							close_sink(complete=sink_offset == offset)
 						else:
 							# Connection ended early, resume from current offset
 							connection_failed()
@@ -987,19 +1033,7 @@ class StreamFeeder:
 					self._maybe_start_prefetch()
 					time.sleep(0.05)
 					continue
-				# Tee contiguous bytes to the disk cache, if enabled. A seek
-				# (offset no longer matching the write head) makes a complete
-				# file impossible, so the tee is abandoned.
-				if cache_file is not None and cache_ok:
-					if offset == cache_offset:
-						try:
-							cache_file.write(pending[:fed])
-							cache_offset += fed
-						except Exception:
-							logging.exception("Stream cache: write error")
-							cache_discard()
-					else:
-						cache_discard()
+				tee_bytes(offset, pending[:fed])
 				offset += fed
 				fed_any = True
 				self._speed_tick(fed, gen)
@@ -1170,12 +1204,16 @@ class Cachement:
 
 	def trim_cache(self) -> None:
 		# Remove untracked items
-		for item in self.files:
+		for item in list(self.files):
 			t = os.path.join(self.direc, item)
 			if os.path.isfile(t) and item not in self.list:
 				# May be open, or already gone
 				with suppress(OSError):
 					os.remove(t)
+			# A key left here would pass for cached, see get_file
+			if not os.path.isfile(t):
+				with suppress(ValueError):
+					self.files.remove(item)
 
 		# Check total size
 		limit = self.prefs.cache_limit
@@ -1194,6 +1232,9 @@ class Cachement:
 				t = os.path.join(self.direc, self.list[0])
 				with suppress(OSError):
 					os.remove(t)
+				if not os.path.isfile(t):
+					with suppress(ValueError):
+						self.files.remove(self.list[0])
 				del self.list[0]
 			else:
 				break
@@ -1217,6 +1258,9 @@ class Cachement:
 			if not path.is_file():
 				return 1
 			if key in self.list:
+				# get_file only takes keys listed here
+				if key not in self.files:
+					self.files.append(key)
 				return 0
 			path.unlink()
 		if not track.is_network:
@@ -1227,24 +1271,28 @@ class Cachement:
 
 			logging.info("Start transfer")
 			timer = Timer()
-			target = path.open("wb")
-			source = Path(track.fullpath).open("rb")
-			while True:
-				try:
-					data = source.read(128000)
-				except Exception:
-					logging.exception("Transfer failed.")
-					break
-				if len(data) > 0:
-					logging.info(f"Caching file @ {int(len(data) / timer.hit() / 1000)} kbps")
-				else:
-					break
-				target.write(data)
-			target.close()
-			source.close()
+			# Copy beside it and move into place when whole, so get_file never
+			# hands the player a file still being written (#2454)
+			fd, temp = tempfile.mkstemp(dir=self.direc, suffix=".part")
+			try:
+				with os.fdopen(fd, "wb") as target, Path(track.fullpath).open("rb") as source:
+					while True:
+						data = source.read(128000)
+						if not data:
+							break
+						logging.info(f"Caching file @ {int(len(data) / timer.hit() / 1000)} kbps")
+						target.write(data)
+				os.replace(temp, path)
+			except Exception:
+				logging.exception("Transfer failed.")
+				with suppress(OSError):
+					os.remove(temp)
+				return 1
 			logging.info("got file")
-			self.files.append(key)
-			self.list.append(key)
+			if key not in self.files:
+				self.files.append(key)
+			if key not in self.list:
+				self.list.append(key)
 			return 0
 
 		bitrate = self.pctl.transcode_bitrate(track)
@@ -2292,6 +2340,8 @@ def player4(tauon: Tauon) -> None:
 				# Target bit-perfect may have changed the gain, speed or compressor
 				apply_live_replaygain(loaded_track)
 				apply_playback_speed()
+				# and the volume, which fades to its new level rather than jumping
+				aud.ramp_volume(int(pctl.output_volume), 750)
 			if command == "set-device":
 				set_config(set_device=True)
 			if command == "replaygain":
@@ -2392,6 +2442,9 @@ def player4(tauon: Tauon) -> None:
 						# means the persistent cache is selected)
 						if not prefs.tmp_cache:
 							feeder.request_cache(target_object, stream_url)
+						sink = tauon.waveforms.begin_stream(target_object)
+						if sink is not None:
+							feeder.tee_stream(stream_url, sink)
 					else:
 						while True:
 							status, path = cachement.get_file(target_object)

@@ -8,8 +8,11 @@ from tauon.t_modules.t_extra import ColourRGBA, contrast_ratio, neutral_ink, rgb
 @pytest.mark.parametrize(("title", "runs"), [
 	("Stardust (Feat. Twin Shadow)", [("Stardust ", False), ("(Feat. Twin Shadow)", True)]),
 	("Song (Live) [Remastered]", [("Song ", False), ("(Live)", True), (" ", False), ("[Remastered]", True)]),
-	("Song (feat. X) Remix", [("Song ", False), ("(feat. X)", True), (" Remix", False)]),
-	("A (b (c) d) e", [("A ", False), ("(b (c) d)", True), (" e", False)]),
+	("Song (feat. X) Remix", [("Song (feat. X) Remix", False)]),
+	("A (b (c) d) e", [("A (b (c) d) e", False)]),
+	("A (b (c) d)", [("A ", False), ("(b (c) d)", True)]),
+	("Song (Live) ", [("Song ", False), ("(Live)", True), (" ", False)]),
+	("A (x) B (Live)", [("A (x) B ", False), ("(Live)", True)]),
 	("Broken (feat", [("Broken ", False), ("(feat", True)]),
 	("曲（Live）", [("曲", False), ("（Live）", True)]),
 	("No brackets", [("No brackets", False)]),
@@ -35,7 +38,7 @@ def test_neutral_ink_sits_between_background_and_text(text: ColourRGBA, backgrou
 	ink = neutral_ink(text, background)
 	assert 1.9 < contrast_ratio(ink, background) < contrast_ratio(text, background)
 	_h, _l, s = rgb_to_hls(ink.r, ink.g, ink.b)
-	assert s <= 0.16
+	assert s <= 0.29
 
 
 def test_neutral_ink_takes_background_hue_and_text_alpha() -> None:

@@ -26,7 +26,7 @@
   - Simple **drag and drop** functionality.
   - Supports common codecs such as **.FLAC** and tracker file types such as **.MOD**.
   - Seamless support for CUE sheets.
-  - Stream music from your **PLEX**, **Jellyfin** or **Airsonic** server.
+  - Stream music from your **PLEX**, **Jellyfin** or **Subsonic** compatible server.
   - Customisable UI with multiple widgets to choose from.
   - Shortcuts for searching artists on *Rate Your Music* and tracks on *Genius*.
   - **Extract archives** and import your music downloads in **one click**! :zap:

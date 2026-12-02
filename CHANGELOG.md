@@ -19,6 +19,8 @@ Changelog
  - Added per playlist layout default option
  - Added LRCLIB word-synced lyrics
  - Added manage folders and auto scan for changes to playlists
+ - Added exclude artist generator code
+ - Added gallery title and artist text colours to themes
  - Improved folder import speed
  - Previous and next now stay within the album on repeat album
  - XDG Config and State are now used
@@ -27,6 +29,8 @@ Changelog
  - Fixed window reopening at screen size after quitting in fullscreen
  - Fixed Plex multi-disc albums
  - Fixed tempo staying engaged after being set back to normal
+ - Fixed artist info links overflowing the panel
+ - Fixed artist list and artist sorts ordering differently from imported folders
 
 ### v14.0.0
 

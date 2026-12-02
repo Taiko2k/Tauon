@@ -2006,6 +2006,9 @@ class ColoursClass:
 		self.menu_tab = self.grey(30)
 
 		self.gallery_highlight = self.artist_playing
+		# Optional; None keeps the colours derived from gallery_background
+		self.gallery_title_text: ColourRGBA | None = None
+		self.gallery_artist_text: ColourRGBA | None = None
 
 		self.status_info_text = ColourRGBA(245, 205, 0, 255)
 		self.lyrics = self.grey(245)
@@ -4373,6 +4376,9 @@ class PlayerCtl:
 		return track_id is not None and wrap is not None and wrap[1] and self.playing_playlist()[wrap[0]] == track_id
 
 	def back(self) -> None:
+		if self.radiobox.is_source():
+			self.radiobox.step_station(-1)
+			return
 
 		play = True
 		if self.playing_state == PlayingState.PAUSED and not self.prefs.resume_on_jump:
@@ -4519,7 +4525,10 @@ class PlayerCtl:
 		self.refresh_now_playing()
 
 	def pause_only(self) -> None:
-		if self.playing_state == PlayingState.PLAYING:
+		# Radio can't pause; stopping keeps the station so Play resumes it
+		if self.playing_state == PlayingState.URL_STREAM or self.radiobox.load_connecting:
+			self.stop()
+		elif self.playing_state == PlayingState.PLAYING:
 			self.playerCommand = "pauseon"
 			self.playing_state = PlayingState.PAUSED
 
@@ -4528,7 +4537,7 @@ class PlayerCtl:
 			self.refresh_now_playing()
 
 	def play_pause(self) -> None:
-		if self.playing_state == PlayingState.URL_STREAM:
+		if self.playing_state == PlayingState.URL_STREAM or self.radiobox.load_connecting:
 			self.stop()
 		elif self.playing_state != PlayingState.STOPPED:
 			self.pause()
@@ -4910,6 +4919,10 @@ class PlayerCtl:
 		self, rr: bool = False, quiet: bool = False, inplace: bool = False, end: bool = False,
 		force: bool = False, play: bool = True, dry: bool = False,
 	) -> int | None:
+		# Next while on the radio moves to the next station
+		if not (dry or end or inplace or force) and self.radiobox.is_source():
+			self.radiobox.step_station(1)
+			return None
 		queue = self.queue_box
 		with DATABASE_LOCK, queue.auto_queue_lock:
 			advancing = queue.auto_queue_advancing
@@ -6999,6 +7012,28 @@ class Menu:
 		"""Candy Factory draws menus on glass instead of the theme's flat fill."""
 		return self.tauon.aero.active
 
+	def edge_colour(self) -> ColourRGBA:
+		"""One step off the menu background, for breaks and the rim."""
+		bg = self.colours.menu_background
+		if self.background_is_light(bg):
+			return rgb_add_hls(bg, 0, -0.1, -0.1)
+		return rgb_add_hls(bg, 0, 0.06, 0)
+
+	def draw_shadow(self, x: float, y: float, w: float, h: float) -> None:
+		"""Faint drop shadow outside an inline column; draw before its rows."""
+		if self.glass() or self.popup_window is not None:
+			return
+		s = max(1, round(self.gui.scale))
+		for i, alpha in enumerate((36, 18, 7)):
+			o = i * s
+			self.render_ddt.rect_s((x - o, y - o + s, w + 2 * o, h + 2 * o), ColourRGBA(0, 0, 0, alpha), s)
+
+	def draw_rim(self, x: float, y: float, w: float, h: float) -> None:
+		"""Hairline edge so the menu reads apart from a similar background."""
+		if self.glass():
+			return
+		self.render_ddt.rect_si((x, y, w, h), self.edge_colour(), max(1, round(self.gui.scale)))
+
 	def glass_hover(self, rect: tuple[float, float, float, float]) -> None:
 		s = self.gui.scale
 		x, y, w, h = rect
@@ -7510,15 +7545,17 @@ class Menu:
 				glass_bg = aero.menu_bg()
 				aero.menu_glass((x_run, y_run, *self.popup_size()), self.render_renderer)
 
+			frame_x, frame_y = x_run, y_run
+			frame_w, frame_h = self.popup_size()
+			frame_h -= round(2 * gui.scale)  # popup_size pads the window
+			self.draw_shadow(frame_x, frame_y, frame_w, frame_h)
+
 			for i in range(len(self.items)):
 				#logging.info(self.items[i])
 
 				# Draw menu break
 				if self.items[i] is None:
-					if self.background_is_light(colours.menu_background):
-						break_colour = rgb_add_hls(colours.menu_background, 0, -0.1, -0.1)
-					else:
-						break_colour = rgb_add_hls(colours.menu_background, 0, 0.06, 0)
+					break_colour = self.edge_colour()
 
 					rect = (x_run, y_run, self.w, self.break_height - 1)
 					if coll_point(self.pointer, rect):
@@ -7693,6 +7730,8 @@ class Menu:
 					sy = min(self.sub_y_position, bounds[1] - sub_h)
 					self.render_submenu(int(sx), int(max(0, sy)))
 
+			self.draw_rim(frame_x, frame_y, frame_w, frame_h)
+
 			if self.sub_active == -1:
 				self._hover_sub = None
 			# Whatever draws a preview of the hovered item drew earlier this
@@ -7862,6 +7901,8 @@ class Menu:
 		glass = self.glass()
 		if glass:
 			self.tauon.aero.menu_glass((ox, oy, *self.submenu_size()), self.render_renderer)
+		frame_h = len(sub_items) * self.h
+		self.draw_shadow(ox, oy, sub_w, frame_h)
 
 		self._hover_sub = None
 		row = 0
@@ -7934,6 +7975,8 @@ class Menu:
 				ddt.rect_a((ox, y), (4 * gui.scale, self.h), colours.menu_tab)
 
 			row += 1
+
+		self.draw_rim(ox, oy, sub_w, frame_h)
 
 class GallClass:
 	def __init__(self, tauon: Tauon, size: int = 250, save_out: bool = True) -> None:
@@ -13056,7 +13099,7 @@ class Tauon:
 
 		Stable, so tracks keep their order within an album. reverse flips the artist order only.
 		"""
-		key = self.key_album_artist_sort if album_artist else self.key_artist_sort
+		key = self.natural_key(self.key_album_artist_sort if album_artist else self.key_artist_sort)
 
 		def sort_ids(ids: list[int]) -> None:
 			ids.sort(key=self.key_album)
@@ -16125,6 +16168,27 @@ class Tauon:
 			return name[4:].lstrip()
 		return name
 
+	def natural_text_key(self) -> Callable[[str], object]:
+		"""Key ordering text like imports and the file manager (os_sorted):
+		numbers by value, letters by locale. Memoised; build one per sort."""
+		if not self.use_natsort:
+			return lambda text: text
+		os_key = natsort.os_sort_keygen()
+		cache: dict[str, object] = {}
+
+		def key(text: str) -> object:
+			k = cache.get(text)
+			if k is None:
+				k = cache[text] = os_key(text)
+			return k
+
+		return key
+
+	def natural_key(self, key: Callable[[int], str]) -> Callable[[int], object]:
+		"""Wrap a track key so its text sorts naturally (see natural_text_key)."""
+		text_key = self.natural_text_key()
+		return lambda index: text_key(key(index))
+
 	def key_artist_sort(self, index: int) -> str:
 		return self.artist_sort_name(self.pctl.master_library[index].artist)
 
@@ -16206,10 +16270,11 @@ class Tauon:
 			if self.use_natsort:
 				key = self.key_fullpath
 				ns = True
+		# Artists sort like the artist list and imports (numbers by value)
 		if name == "Artist":
-			key = self.key_artist
+			key = self.natural_key(self.key_artist)
 		if name == "Album Artist":
-			key = self.key_album_artist
+			key = self.natural_key(self.key_album_artist)
 		if name == "Title":
 			key = self.key_title
 		if name == "Album":
@@ -20339,6 +20404,23 @@ class Tauon:
 					if search_magic(quote.lower(), line):
 						del playlist[i]
 
+			# Drop tracks whose artist or album artist is exactly the name
+			elif cm.startswith('ax"'):
+				name = quote.strip().lower()
+				if not name:
+					continue
+				fold = name.isascii()
+
+				def is_excluded(track_id: int, name: str = name, fold: bool = fold) -> bool:
+					tr = self.pctl.get_track(track_id)
+					for artist in (tr.artist, tr.album_artist, *get_split_artists(tr), *(tr.album_artists or ())):
+						artist = artist.strip().lower()
+						if artist == name or (fold and unidecode(artist) == name):
+							return True
+					return False
+
+				playlist[:] = [x for x in playlist if not is_excluded(x)]
+
 			elif cm.startswith(('find"', 'f"', 'fs"')):
 				if not selections:
 					for plist in self.pctl.multi_playlist:
@@ -22872,6 +22954,43 @@ class Tauon:
 			self.pctl.mpris.update(force=True)
 		return None
 
+	def muted_ink(self, colour: ColourRGBA, bg: ColourRGBA) -> ColourRGBA:
+		"""neutral_ink for `colour` on what actually shows behind it: Candy
+		Factory's sky under its transparent panels (a lighter ink, as the sky's
+		blooms are brighter than its estimate), or a translucent panel over
+		the art background sample."""
+		if self.aero.active and bg.a < 255:
+			return neutral_ink(colour, self.aero.backdrop_tone(), 0.5)
+		sample = self.style_overlay.tracklist_sample
+		if bg.a < 255 and sample is not None:
+			bg = alpha_blend(bg, sample)
+		return neutral_ink(colour, bg)
+
+	def gallery_text_colours(self, colours: ColoursClass | None = None) -> tuple[ColourRGBA, ColourRGBA]:
+		"""Gallery (title, artist/year) colours: derived from the gallery
+		background unless the theme sets gallery title/artist text."""
+		colours = colours or self.colours
+		bg = colours.gallery_background
+		artist = colours.gallery_artist_line
+		title = colours.grey(240)
+		if colours.side_panel_background != bg:
+			title = ColourRGBA(240, 240, 240, 255)
+			# A light, mostly-neutral tint on the gallery background's own
+			# hue, instead of a fixed cyan that clashes with some themes.
+			artist = hue_matched(bg, ColourRGBA(20, 220, 220, 255), 175, lighten=0.5, desaturate=0.55)
+		card_style = self.prefs.use_card_style and colours.lm
+		if test_lumi(bg) < 0.5 or card_style:
+			artist = colours.grey(80)
+			title = colours.grey(40)
+		if not (card_style and self.gui.gallery_show_text):
+			# Artist and year in a muted ink on the background's own hue
+			artist = self.muted_ink(title, bg)
+		if colours.gallery_title_text is not None:
+			title = colours.gallery_title_text
+		if colours.gallery_artist_text is not None:
+			artist = colours.gallery_artist_text
+		return title, artist
+
 	def draw_track_title(
 		self, location: tuple[float, float], title: str, colour: ColourRGBA, font: int,
 		max_w: int, prefix: str = "", playing: bool = False,
@@ -22885,11 +23004,7 @@ class Tauon:
 		if len(runs) < 2 or (playing and self.aero.active):
 			return ddt.text(location, prefix + title, colour, font, max_w=max_w)
 
-		bg = ddt.text_background_colour
-		sample = self.style_overlay.tracklist_sample
-		if bg.a < 255 and sample is not None:
-			bg = alpha_blend(bg, sample)
-		dim = neutral_ink(colour, bg)
+		dim = self.muted_ink(colour, ddt.text_background_colour)
 
 		x, y = location
 		left = max_w
@@ -34848,8 +34963,18 @@ class Over:
 		source = self.theme_editor_draft_colours or self.tauon.colours
 		colour = getattr(source, self.theme_editor_selected_attr, None)
 		if colour is None:
+			colour = self.theme_editor_derived_colour(source, self.theme_editor_selected_attr)
+		if colour is None:
 			return ColourRGBA(255, 255, 255, 255)
 		return ColourRGBA(colour.r, colour.g, colour.b, colour.a)
+
+	def theme_editor_derived_colour(self, source: ColoursClass, name: str) -> ColourRGBA | None:
+		"""What an optional colour the theme leaves unset currently draws as."""
+		if name == "gallery_title_text":
+			return self.tauon.gallery_text_colours(source)[0]
+		if name == "gallery_artist_text":
+			return self.tauon.gallery_text_colours(source)[1]
+		return None
 
 	def apply_theme_preview_colours(self, source: ColoursClass) -> None:
 		preview = clone_theme_colours(source)
@@ -36520,6 +36645,8 @@ class Over:
 			return fallback
 
 		colour = getattr(self.theme_editor_draft_colours, name, None)
+		if colour is None:
+			colour = self.theme_editor_derived_colour(self.theme_editor_draft_colours, name)
 		return colour if isinstance(colour, ColourRGBA) else fallback
 
 	def render_theme_editor_window(self) -> None:
@@ -37885,7 +38012,7 @@ class Over:
 			self.settings_track_key(_("Theme")), _("Theme"), gui.theme_name,
 			"theme colour color scheme palette dark light mode skin preset", rect[1])
 		bg = self.ddt.text_background_colour
-		self.ddt.text((rect[0] + rows.pad, rect[1] + round(9 * s)), gui.theme_name, self.colours.box_text, 12, bg=bg)
+		self.ddt.text((rect[0] + rows.pad, rect[1] + round(9 * s)), _("Select theme"), self.colours.box_text, 12, bg=bg)
 		icon_w = round(26 * s)
 		icon_gap = round(4 * s)
 		action_x = rect[0] + rect[2] - rows.pad - icon_w * 3 - icon_gap * 2
@@ -37893,67 +38020,7 @@ class Over:
 		self.settings_icon_button((action_x + icon_w + icon_gap, rect[1], icon_w, rect[3]), self.open_theme_editor, accent=accent, icon=gui.rename_tracks_icon, tooltip=_("Edit"))
 		self.settings_icon_button((action_x + (icon_w + icon_gap) * 2, rect[1], icon_w, rect[3]), self.delete_active_user_theme, accent=accent, icon=gui.delete_icon, tooltip=_("Delete"))
 
-		preset_gap = round(6 * s)
-		preset_w = round(28 * s)
-		preset_h = round(16 * s)
-		inner_w = rows.w - rows.pad * 2
-		theme_count = max(len(self.themes), 1)
-		preset_columns = max(1, min(theme_count, (inner_w + preset_gap) // max(preset_w + preset_gap, 1)))
-		preset_rows = max(1, math.ceil(theme_count / preset_columns))
-		grid_h = preset_rows * preset_h + max(0, preset_rows - 1) * preset_gap
-		rect = rows.custom(grid_h + round(20 * s), divider=False)
-		grid_x = rect[0] + rows.pad
-		grid_y = rect[1] + round(4 * s)
-		for index, (theme_colours, theme_name, theme_number) in enumerate(self.themes):
-			cell_x = grid_x + (index % preset_columns) * (preset_w + preset_gap)
-			cell_y = grid_y + (index // preset_columns) * (preset_h + preset_gap)
-			cell = (cell_x, cell_y, preset_w, preset_h)
-			hit_rect = grow_rect(cell, round(3 * s))
-			hover = self.coll(hit_rect)
-			active = theme_name == gui.theme_name
-			border = self.settings_overlay(bg, 60 if hover else 30)
-			if active:
-				border = accent
-				self.ddt.rect(grow_rect(cell, round(2 * s)), accent)
-			self.ddt.rect_s(cell, border, max(1, round(1 * s)))
-			self.fields.add(hit_rect)
-			if hover:
-				self.tauon.tool_tip.test(cell_x + round(15 * s), cell_y - round(28 * s), theme_name)
-				if self.click:
-					prefs.theme = theme_number
-					gui.reload_theme = True
-
-			c1 = theme_colours.playlist_panel_background
-			c2 = theme_colours.artist_playing
-			c3 = theme_colours.title_playing
-			c4 = theme_colours.bottom_panel_colour
-			if theme_name == "Carbon":
-				c1 = theme_colours.title_playing
-				c2 = theme_colours.playlist_panel_background
-				c3 = theme_colours.top_panel_background
-			if theme_name == "Lavender Light":
-				c1 = theme_colours.tab_background_active
-			if theme_name == "Neon Love":
-				c2 = theme_colours.artist_text
-				c4 = ColourRGBA(118, 85, 194, 255)
-				c1 = c4
-			if theme_name == "Sky":
-				c2 = theme_colours.artist_text
-			if theme_name == "Sunken":
-				c2 = theme_colours.title_text
-				c3 = theme_colours.artist_text
-				c4 = ColourRGBA(59, 115, 109, 255)
-				c1 = c4
-			strip_x = cell_x + max(1, round(1 * s))
-			strip_y = cell_y + max(1, round(1 * s))
-			strip_w = preset_w - max(1, round(1 * s)) * 2
-			strip_h = preset_h - max(1, round(1 * s)) * 2
-			swatches = (c1, c2, c3, c4)
-			segment_w = max(1, strip_w // len(swatches))
-			for swatch_index, swatch in enumerate(swatches):
-				segment_x = strip_x + swatch_index * segment_w
-				segment_width = strip_x + strip_w - segment_x if swatch_index == len(swatches) - 1 else segment_w
-				self.ddt.rect((segment_x, strip_y, segment_width, strip_h), swatch)
+		self.settings_theme_list(rows, bg, accent)
 
 		# One mutually exclusive choice between the plain theme, auto-theming
 		# and the album-art backgrounds
@@ -37987,6 +38054,95 @@ class Over:
 		if abs(new_darkness - prefs.transparency_tracklist_darkness) > 0.001:
 			prefs.transparency_tracklist_darkness = new_darkness
 			tauon.refresh_transparency()
+
+	def theme_preset_swatches(self, theme_colours: ColoursClass, theme_name: str) -> tuple[ColourRGBA, ...]:
+		"""Four colours that stand for a theme in its preset chip."""
+		c1 = theme_colours.playlist_panel_background
+		c2 = theme_colours.artist_playing
+		c3 = theme_colours.title_playing
+		c4 = theme_colours.bottom_panel_colour
+		if theme_name == "Carbon":
+			c1 = theme_colours.title_playing
+			c2 = theme_colours.playlist_panel_background
+			c3 = theme_colours.top_panel_background
+		if theme_name == "Lavender Light":
+			c1 = theme_colours.tab_background_active
+		if theme_name == "Neon Love":
+			c2 = theme_colours.artist_text
+			c4 = ColourRGBA(118, 85, 194, 255)
+			c1 = c4
+		if theme_name == "Sky":
+			c2 = theme_colours.artist_text
+		if theme_name == "Sunken":
+			c2 = theme_colours.title_text
+			c3 = theme_colours.artist_text
+			c4 = ColourRGBA(59, 115, 109, 255)
+			c1 = c4
+		return (c1, c2, c3, c4)
+
+	def draw_theme_preset_chip(
+		self, cell: tuple[int, int, int, int], swatches: tuple[ColourRGBA, ...],
+		bg: ColourRGBA, accent: ColourRGBA, active: bool,
+	) -> None:
+		s = self.gui.scale
+		border = self.settings_overlay(bg, 30)
+		if active:
+			border = accent
+			self.ddt.rect(grow_rect(cell, round(2 * s)), accent)
+		self.ddt.rect_s(cell, border, max(1, round(1 * s)))
+		inset = max(1, round(1 * s))
+		strip_x = cell[0] + inset
+		strip_y = cell[1] + inset
+		strip_w = cell[2] - inset * 2
+		strip_h = cell[3] - inset * 2
+		segment_w = max(1, strip_w // len(swatches))
+		for swatch_index, swatch in enumerate(swatches):
+			segment_x = strip_x + swatch_index * segment_w
+			segment_width = strip_x + strip_w - segment_x if swatch_index == len(swatches) - 1 else segment_w
+			self.ddt.rect((segment_x, strip_y, segment_width, strip_h), swatch)
+
+	def settings_theme_list(self, rows: SettingsRows, bg: ColourRGBA, accent: ColourRGBA) -> None:
+		"""Theme presets as named rows in two columns, filled down the first."""
+		gui = self.gui
+		s = gui.scale
+		column_gap = round(8 * s)
+		row_h = round(24 * s)
+		chip_w = round(24 * s)
+		chip_h = round(14 * s)
+		inner_w = rows.w - rows.pad * 2
+		theme_count = max(len(self.themes), 1)
+		columns = 2 if theme_count > 1 else 1
+		column_w = (inner_w - column_gap * (columns - 1)) // columns
+		list_rows = math.ceil(theme_count / columns)
+		rect = rows.custom(list_rows * row_h + round(12 * s), divider=False)
+		list_x = rect[0] + rows.pad
+		list_y = rect[1] + round(2 * s)
+		hover_fill = self.settings_overlay(bg, 12)
+		for index, (theme_colours, theme_name, theme_number) in enumerate(self.themes):
+			item = (
+				list_x + (index // list_rows) * (column_w + column_gap),
+				list_y + (index % list_rows) * row_h,
+				column_w,
+				row_h,
+			)
+			hover = self.coll(item)
+			active = theme_name == gui.theme_name
+			self.fields.add(item)
+			if hover and self.click:
+				self.prefs.theme = theme_number
+				gui.reload_theme = True
+			text_bg = bg
+			if hover:
+				self.ddt.rect(item, hover_fill)
+				text_bg = hover_fill
+			chip = (item[0] + round(5 * s), item[1] + (row_h - chip_h) // 2, chip_w, chip_h)
+			self.draw_theme_preset_chip(
+				chip, self.theme_preset_swatches(theme_colours, theme_name), text_bg, accent, active)
+			text_x = chip[0] + chip_w + round(9 * s)
+			self.ddt.text(
+				(text_x, item[1] + round(5 * s)), theme_name,
+				self.colours.box_text if active or hover else self.colours.box_text_label, 11,
+				max_w=item[0] + column_w - text_x - round(4 * s), bg=text_bg)
 
 	def settings_body_window(self, rows: SettingsRows) -> None:
 		gui = self.gui
@@ -38671,11 +38827,11 @@ class Over:
 				(_("Artist"), prefs.discord_member_list_display == "artist", lambda: set_member_list_display("artist")),
 			),
 		)
-		prefs.discord_clean_title = rows.switch(prefs.discord_clean_title, _("Clean title (Removes .feat etc)"))
-		prefs.discord_lastfm_button = rows.switch(prefs.discord_lastfm_button, _("Last.fm link button"))
-		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"))
-		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"))
-		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"))
+		prefs.discord_clean_title = rows.switch(prefs.discord_clean_title, _("Clean title"), _("Hide \"feat.\" credits from the title"))
+		prefs.discord_lastfm_button = rows.switch(prefs.discord_lastfm_button, _("Last.fm link button"), _("Show a button linking to Last.fm"))
+		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"), _("Show a button linking to Tauon's website"))
+		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"), _("Show the paused track or \"Idle\" instead of clearing after 30s"))
+		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"), _("Upload track album art to catbox.moe"))
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
@@ -45768,22 +45924,35 @@ class ArtBox:
 				tauon.video.draw_reflection(video_rect, reflect, reflect_clip)
 		elif target_track:  # Only show if song playing or paused
 
+			milk = tauon.prefs.milk and not gui.milkdrop_in_widget and self.tauon.pctl.playing_state in (PlayingState.PLAYING, PlayingState.URL_STREAM, PlayingState.PAUSED)
+			# The visualiser covers the art and brings its own reflection
+			milk_frame = milk and self.pctl.a_time >= 1.3 and tauon.milky.available \
+				and not tauon.milk_fullscreen.active
+
 			# Candy Factory: rounded, glossed art with a drop shadow (and, in the
 			# side panel, its reflection)
-			tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="large", reflect=reflect, reflect_clip=reflect_clip)
+			tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="large",
+				reflect=0 if milk_frame else reflect, reflect_clip=reflect_clip)
 			result = tauon.album_art_gen.display(target_track, (rect[0], rect[1]), (box_w, box_h), gui.side_drag or quick_draw, async_hold=True, caller_id="art_box")
 			tauon.aero.end_art_style()
 			showc = tauon.album_art_gen.get_info(target_track)
 
 			# Milkdrop visualiser
 			# code mirrored in l_panel
-			if tauon.prefs.milk and not gui.milkdrop_in_widget and self.tauon.pctl.playing_state in (PlayingState.PLAYING, PlayingState.URL_STREAM, PlayingState.PAUSED):
+			if milk:
 				if self.pctl.a_time < 1.3:
 					if 1 < self.pctl.a_time < 1.3:
 						tauon.milky.render(discard=True)
 						tauon.milky.burn(target_track)
 				else:
-					tauon.milky.render()
+					# Candy Factory: the frame takes the art's corners and reflection,
+					# unless the custom layout has cut it to its panel instead
+					if tauon.aero.active and tauon.milky.round_panel is None:
+						tauon.milky.art_style = {"r": tauon.aero.s(6), "reflect": reflect, "reflect_clip": reflect_clip}
+					try:
+						tauon.milky.render()
+					finally:
+						tauon.milky.art_style = None
 					show_vis = True
 				if self.tauon.pctl.playing_state != PlayingState.PAUSED:
 					# Re-arm the next frame while the visualiser animates (the flag
@@ -46614,6 +46783,31 @@ class RadioBox:
 		shoot = threading.Thread(target=self.start2, args=[station, request_id])
 		shoot.daemon = True
 		shoot.start()
+
+	def is_source(self) -> bool:
+		"""Whether the radio, rather than the tracklist, is what Next/Previous act on."""
+		return self.loaded_station is not None and (
+			self.load_connecting or self.pctl.playing_state in (PlayingState.URL_STREAM, PlayingState.STOPPED))
+
+	def find_station(self, station: RadioStation) -> tuple[list[RadioStation], int] | None:
+		"""The list a station plays from and its index: the viewed list first, then any saved list, then Discover."""
+		lists = [self.pctl.radio_playlists[self.pctl.radio_playlist_viewing].stations] \
+			if 0 <= self.pctl.radio_playlist_viewing < len(self.pctl.radio_playlists) else []
+		lists += [playlist.stations for playlist in self.pctl.radio_playlists]
+		lists.append(self.temp_list)
+		for match in (lambda r: r is station, lambda r: r.stream_url == station.stream_url):
+			for stations in lists:
+				for index, radio in enumerate(stations):
+					if match(radio):
+						return stations, index
+		return None
+
+	def step_station(self, step: int) -> None:
+		"""Play the next (1) or previous (-1) station in the loaded station's list, wrapping."""
+		found = self.find_station(self.loaded_station) if self.loaded_station else None
+		if found:
+			stations, index = found
+			self.start(stations[(index + step) % len(stations)])
 
 	def fail_load(self, request_id: int) -> None:
 		"""Mark a radio load as failed, unless it has already been superseded"""
@@ -50182,7 +50376,7 @@ class ArtistList:
 			elif self.prefs.artist_list_sort_mode == "play":
 				all.sort(key=play_time.get, reverse=True)
 			else:
-				all.sort(key=self.tauon.artist_sort_name)
+				all.sort(key=self.tauon.natural_key(self.tauon.artist_sort_name))
 		except Exception:
 			logging.exception("Album scan failure")
 			time.sleep(4)
@@ -53513,7 +53707,15 @@ class ArtistInfoBox:
 				self.th = th
 				self.w = width
 
-			scroll_max = max(self.th - text_area_h, 0)
+			# The link column scrolls with the text (an artist can have more links
+			# than fit), so the content is as tall as whichever of the two is longer.
+			# It starts at the top of the text region (below the image when stacked).
+			link_step = 19 * scale
+			links_top = (text_top - round(2 * scale)) if stacked else (y + 12)
+			links_h = (links_top - text_top) + len(self.urls) * link_step
+			content_h = max(self.th, links_h)
+
+			scroll_max = max(content_h - text_area_h, 0)
 			coll = (x, y, w, h)
 			self.scroll_y += self.smooth_scroll.get_scroll("artistinfo",coll,round(20*self.gui.scale))
 			self.scroll_y = max(self.scroll_y, 0)
@@ -53521,7 +53723,7 @@ class ArtistInfoBox:
 
 			right = x + w - 25 * self.gui.scale
 
-			if self.th > text_area_h:
+			if content_h > text_area_h:
 				self.scroll_y = self.tauon.artist_info_scroll.draw(
 					x + w - 20, y + 5, 15, h - 5,
 					self.scroll_y, scroll_max, True, jump_distance=250 * self.gui.scale)
@@ -53535,34 +53737,58 @@ class ArtistInfoBox:
 					(text_x, text_top, 4, width, 14000), self.processed_text,
 					text_colour, 14.5, bg=background, range_height=text_area_h, range_top=self.scroll_y)
 
-			# Pin the link column to the top of the text region (below the image
-			# when stacked) so it never sits on top of the artwork.
-			yy = (text_top - round(2 * scale)) if stacked else (y + 12)
-			for item in self.urls:
-				rect = (right - 2, yy - 2, 16, 16)
+			# Pins draw at the scaled image's own size; hitboxes add a small margin
+			right = round(right)
+			pin_w, pin_h = round(self.mini_box.w), round(self.mini_box.h)  # SDL gives floats
+			pad = round(2 * scale)
 
-				self.fields.add(rect)
-				self.mini_box.render(right, yy, alpha_mod(item[1], 100))
-				if self.coll(rect):
-					if not self.inp.mouse_click:
-						self.gui.cursor_want = 3
-					if self.inp.mouse_click:
-						webbrowser.open(item[0], new=2, autoraise=True)
-					self.gui.request_tracklist_redraw()
-					w = self.ddt.get_text_w(item[0], 13)
-					xx = (right - w) - 17 * self.gui.scale
-					self.ddt.rect(
-						(xx - 10 * self.gui.scale, yy - 4 * self.gui.scale, w + 20 * self.gui.scale, 24 * self.gui.scale),
-						ColourRGBA(15, 15, 15, 255))
-					self.ddt.rect(
-						(xx - 10 * self.gui.scale, yy - 4 * self.gui.scale, w + 20 * self.gui.scale, 24 * self.gui.scale),
-						ColourRGBA(50, 50, 50, 255))
+			# Clip the pins to the scrolled region, within any clip already set
+			clip_top = round(min(links_top, text_top) - pad)
+			clip_bottom = round(text_top + text_area_h)
+			renderer = self.ddt.renderer
+			outer_clip = sdl3.get_render_clip_rect(renderer)
+			left, top = right - pad, clip_top
+			clip_right = right + pin_w + pad
+			if outer_clip is not None:
+				left, top = max(left, outer_clip.x), max(top, outer_clip.y)
+				clip_right = min(clip_right, outer_clip.x + outer_clip.w)
+				clip_bottom = min(clip_bottom, outer_clip.y + outer_clip.h)
+			sdl3.set_render_clip_rect(
+				renderer, sdl3.Rect(left, top, max(1, clip_right - left), max(1, clip_bottom - top)))
 
-					self.ddt.text((xx, yy), item[0], ColourRGBA(250, 250, 250, 255), 13, bg=ColourRGBA(15, 15, 15, 255))
-					self.mini_box.render(right, yy, ColourRGBA(item[1].r + 20, item[1].g + 20, item[1].b + 20, 255))
-				# self.ddt.rect_r(rect, [210, 80, 80, 255], True)
+			hovered = None
+			for i, item in enumerate(self.urls):
+				yy = round(links_top + i * link_step - self.scroll_y)
+				# Only the part of a pin inside the region is clickable
+				pin_top = max(yy - pad, top)
+				pin_bottom = min(yy + pin_h + pad, clip_bottom)
+				if pin_bottom > pin_top:
+					rect = (right - pad, pin_top, pin_w + 2 * pad, pin_bottom - pin_top)
+					self.fields.add(rect)
+					if self.coll(rect):
+						hovered = (item, yy)
+					self.mini_box.render(right, yy, alpha_mod(item[1], 100))
 
-				yy += 19 * self.gui.scale
+			sdl3.set_render_clip_rect(renderer, outer_clip)
+
+			# The hovered link's URL is drawn unclipped, over the text
+			if hovered is not None:
+				item, yy = hovered
+				if not self.inp.mouse_click:
+					self.gui.cursor_want = 3
+				if self.inp.mouse_click:
+					webbrowser.open(item[0], new=2, autoraise=True)
+				self.gui.request_tracklist_redraw()
+				url_w = self.ddt.get_text_w(item[0], 13)
+				xx = (right - url_w) - 17 * self.gui.scale
+				self.ddt.rect(
+					(xx - 10 * self.gui.scale, yy - 4 * self.gui.scale, url_w + 20 * self.gui.scale, 24 * self.gui.scale),
+					ColourRGBA(50, 50, 50, 255))
+				self.ddt.text((xx, yy), item[0], ColourRGBA(250, 250, 250, 255), 13, bg=ColourRGBA(50, 50, 50, 255))
+				sdl3.set_render_clip_rect(
+					renderer, sdl3.Rect(left, top, max(1, clip_right - left), max(1, clip_bottom - top)))
+				self.mini_box.render(right, yy, ColourRGBA(item[1].r + 20, item[1].g + 20, item[1].b + 20, 255))
+				sdl3.set_render_clip_rect(renderer, outer_clip)
 		else:
 			self.ddt.text((x + w // 2, y + h // 2 - 7 * self.gui.scale, 2), self.status, ColourRGBA(255, 255, 255, 60), 313, bg=background)
 
@@ -53681,24 +53907,28 @@ class ArtistInfoBox:
 				except Exception:
 					logging.exception("Failed to find image from discogs")
 
-			if not got_image_path and data[4]:
-				try:
-					r = requests.get(data[4], timeout=10)
-					html = BeautifulSoup(r.text, "html.parser")
-					tag = html.find("meta", property="og:image")
-					if tag and tag.get("content"):
-						url = tag["content"]
-						r = requests.get(url, timeout=10)
-						assert len(r.content) > 1000
-						with open(standard_path, "wb") as f:
-							f.write(r.content)
-						got_image_path = standard_path
-
-				except Exception:
-					logging.exception("Failed to scrape art")
-				else:
-					if not got_image_path:
-						logging.info(f"No artist image found for '{artist}'")
+			# Disabled: Last.fm now answers scripted page requests with a bot-check
+			# page that has no og:image, and its API only returns a placeholder star.
+			# if not got_image_path and data[4]:
+			# 	try:
+			# 		r = requests.get(data[4], timeout=10)
+			# 		html = BeautifulSoup(r.text, "html.parser")
+			# 		tag = html.find("meta", property="og:image")
+			# 		if tag and tag.get("content"):
+			# 			url = tag["content"]
+			# 			r = requests.get(url, timeout=10)
+			# 			assert len(r.content) > 1000
+			# 			with open(standard_path, "wb") as f:
+			# 				f.write(r.content)
+			# 			got_image_path = standard_path
+			#
+			# 	except Exception:
+			# 		logging.exception("Failed to scrape art")
+			# 	else:
+			# 		if not got_image_path:
+			# 			logging.info(f"No artist image found for '{artist}'")
+			if not got_image_path:
+				logging.info(f"No artist image found for '{artist}'")
 
 			if not silent and got_image_path:
 				self.artist_picture_render.load(got_image_path, box_size)
@@ -53928,13 +54158,67 @@ class RadioView:
 		self.drag = None
 		self.click_point = (0, 0)
 		self.discovery_loaded = False
+		# Keyboard selection in the saved station list
+		self.selected: RadioStation | None = None
+		self.visible_rows = 1
 
 	def interaction_allowed(self) -> bool:
 		"""Return whether the radio view is the topmost interactive UI layer."""
 		return self.tauon.is_level_zero(include_menus=True)
 
+	def handle_keys(self) -> None:
+		"""Up/Down move the selection through the saved stations, Enter plays it."""
+		if (
+			self.radiobox.tab != 0
+			or self.filter_open
+			or not self.interaction_allowed()
+			or not 0 <= self.pctl.radio_playlist_viewing < len(self.pctl.radio_playlists)
+		):
+			return
+		playlist = self.pctl.radio_playlists[self.pctl.radio_playlist_viewing]
+		stations = playlist.stations
+		if not stations:
+			return
+		keymaps = self.gui.keymaps
+		step = -1 if keymaps.test("select-up") else 1 if keymaps.test("select-down") else 0
+		index = next((i for i, r in enumerate(stations) if r is self.selected), None)
+		if step:
+			if index is None:
+				# Start from the playing station, else whichever end the key points to
+				found = self.radiobox.find_station(self.radiobox.loaded_station) if self.radiobox.loaded_station else None
+				index = found[1] if found and found[0] is stations else (0 if step > 0 else len(stations) - 1)
+			else:
+				index = min(max(index + step, 0), len(stations) - 1)
+			self.selected = stations[index]
+			# Keep the selection on screen
+			if index < playlist.scroll:
+				playlist.scroll = index
+			elif index > playlist.scroll + self.visible_rows - 1:
+				playlist.scroll = index - self.visible_rows + 1
+			self.gui.request_frame()
+		if self.inp.key_return_press and index is not None:
+			self.inp.key_return_press = False
+			self.radiobox.start(stations[index])
+
 	def hovered(self, rect: tuple[int, int, int, int], *, enabled: bool = True) -> bool:
 		return enabled and self.interaction_allowed() and self.coll(rect)
+
+	def glass(self) -> bool:
+		"""Whether surfaces are drawn as Candy Factory glass instead of flat fills."""
+		return self.tauon.aero.active
+
+	def glass_face(self, rect: tuple[int, int, int, int], *, hover: bool, active: bool = False, primary: bool = False) -> None:
+		"""A capsule button face in glass: accent gel, selected pill or plain tile."""
+		aero = self.tauon.aero
+		r = rect[3] / 2
+		if primary:
+			aero.gel(rect, r, glow=hover)
+		elif active:
+			aero.selection(rect, r)
+			if hover:
+				aero.hover_row(rect, r)
+		else:
+			aero.tile(rect, r, hover)
 
 	def palette(self) -> tuple[
 		ColourRGBA,
@@ -53945,6 +54229,15 @@ class RadioView:
 		ColourRGBA,
 		ColourRGBA,
 	]:
+		if self.glass():
+			# The panel colours are see-through under Candy Factory: text is set
+			# against what shows through the glass, surfaces are drawn as glass
+			aero = self.tauon.aero
+			tone = aero.backdrop_tone()
+			return (
+				tone, tone, tone, aero.colour("RIM_SOFT"),
+				aero.colour("TEXT"), aero.colour("MUTED"), aero.accent_colour(),
+			)
 		bg = self.colours.playlist_panel_background
 		# test_lumi() returns darkness (1 for black, 0 for white).
 		dark = test_lumi(bg) > 0.5
@@ -53983,9 +54276,12 @@ class RadioView:
 		button_bg = surface_over if hover or active else surface
 		button_border = accent if active or primary_action else border
 		text_colour = primary if hover or active or primary_action else secondary
-		if primary_action:
-			button_bg = alpha_blend(alpha_mod(accent, 42 if hover else 28), surface)
-		self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
+		if self.glass():
+			self.glass_face(rect, hover=hover, active=active, primary=primary_action)
+		else:
+			if primary_action:
+				button_bg = alpha_blend(alpha_mod(accent, 42 if hover else 28), surface)
+			self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
 		if hit_rect is not None:
 			self.fields.add(hit_rect)
 		self.ddt.text(
@@ -54043,14 +54339,19 @@ class RadioView:
 		interactive = enabled and self.interaction_allowed()
 		hit_rect = self.intersect_rect(rect, clip_to) if interactive else None
 		hover = hit_rect is not None and self.coll(hit_rect)
-		control, control_over = self.row_control_colours(background)
-		control_colour = control_over if hover else control
 		button_bg = background
-		if hover:
-			button_bg = alpha_blend(alpha_mod(control_over, 26), background)
-		button_border = alpha_blend(alpha_mod(control_colour, 150 if hover else 105), background)
-		text_colour = readable_text_colour(control_colour, button_bg, minimum_contrast=3.0)
-		self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
+		if self.glass():
+			palette = self.palette()
+			text_colour = palette[4] if hover else palette[5]
+			self.glass_face(rect, hover=hover)
+		else:
+			control, control_over = self.row_control_colours(background)
+			control_colour = control_over if hover else control
+			if hover:
+				button_bg = alpha_blend(alpha_mod(control_over, 26), background)
+			button_border = alpha_blend(alpha_mod(control_colour, 150 if hover else 105), background)
+			text_colour = readable_text_colour(control_colour, button_bg, minimum_contrast=3.0)
+			self.ddt.bordered_rect(rect, button_bg, button_border, max(1, round(self.gui.scale)))
 		if hit_rect is not None:
 			self.fields.add(hit_rect)
 		self.ddt.text(
@@ -54194,7 +54495,8 @@ class RadioView:
 		field_rect = (x, search_y, field_w, round(30 * s))
 		search_text_y = search_y + round(6 * s)
 		search_active = layer_interactive and not self.radiobox.active and not self.filter_open
-		self.ddt.bordered_rect(field_rect, surface, border, max(1, round(s)))
+		if not self.tauon.glass_field(field_rect):
+			self.ddt.bordered_rect(field_rect, surface, border, max(1, round(s)))
 		if search_active:
 			self.fields.add(field_rect)
 		if not self.radiobox.radio_field_search.text and not self.gui.editline:
@@ -54254,7 +54556,10 @@ class RadioView:
 				self.filter_chip_rect = (country_x, chip_y, country_w, chip_h)
 				chip_hover = self.hovered(self.filter_chip_rect)
 				chip_bg = surface_over if chip_hover else surface
-				self.ddt.bordered_rect(self.filter_chip_rect, chip_bg, accent, max(1, round(s)))
+				if self.glass():
+					self.glass_face(self.filter_chip_rect, hover=chip_hover, active=True)
+				else:
+					self.ddt.bordered_rect(self.filter_chip_rect, chip_bg, accent, max(1, round(s)))
 				if layer_interactive:
 					self.fields.add(self.filter_chip_rect)
 				remove_w = round(24 * s)
@@ -54342,7 +54647,13 @@ class RadioView:
 		rect = self.filter_panel_rect
 		pad = round(12 * s)
 		line = max(1, round(s))
-		self.ddt.bordered_rect(rect, surface_over, border, line)
+		glass = self.glass()
+		if glass:
+			# Dialog glass; its text is set against the menu colour
+			self.tauon.aero.menu_glass(rect, dialog=True)
+			surface = surface_over = self.tauon.aero.menu_bg()
+		else:
+			self.ddt.bordered_rect(rect, surface_over, border, line)
 
 		title_y = rect[1] + round(10 * s)
 		self.ddt.text((rect[0] + pad, title_y), _("Filters"), primary, 213, bg=surface_over)
@@ -54368,7 +54679,8 @@ class RadioView:
 		self.ddt.text((rect[0] + pad, label_y), _("Country"), secondary, 11, bg=surface_over)
 		search_y = rect[1] + round(60 * s)
 		search_rect = (rect[0] + pad, search_y, rect[2] - pad * 2, round(30 * s))
-		self.ddt.bordered_rect(search_rect, surface, border, line)
+		if not self.tauon.glass_field(search_rect):
+			self.ddt.bordered_rect(search_rect, surface, border, line)
 		if layer_interactive:
 			self.fields.add(search_rect)
 		search_text_y = search_y + round(6 * s)
@@ -54459,9 +54771,15 @@ class RadioView:
 			hover = row_hit is not None and self.hovered(row_hit)
 			selected = code == self.radiobox.country_filter_code
 			row_bg = surface if selected else surface_over if hover else surface
-			self.ddt.rect(row, row_bg)
-			if selected:
-				self.ddt.rect((row[0], row[1], max(2, round(3 * s)), row[3]), accent)
+			if glass:
+				if selected:
+					self.tauon.aero.selection(row, self.tauon.aero.s(5))
+				elif hover:
+					self.tauon.aero.hover_row(row, self.tauon.aero.s(5))
+			else:
+				self.ddt.rect(row, row_bg)
+				if selected:
+					self.ddt.rect((row[0], row[1], max(2, round(3 * s)), row[3]), accent)
 			self.ddt.text(
 				(row[0] + round(10 * s), row[1] + round(6 * s)),
 				name,
@@ -54553,6 +54871,8 @@ class RadioView:
 		gap = round(7 * s)
 		stride = row_h + gap
 		visible = max(1, rect[3] // stride)
+		if not discover:
+			self.visible_rows = visible
 		if discover:
 			scroll = float(self.radiobox.scroll_position)
 			scroll_key = "radio-discover"
@@ -54609,24 +54929,52 @@ class RadioView:
 				and self.radiobox.loaded_station is not None
 				and self.radiobox.loaded_station.stream_url == radio.stream_url
 			)
-			row_bg = surface_over if row_hover else surface
-			if playing:
-				row_bg = alpha_blend(alpha_mod(accent, 28), row_bg)
-			row_border = accent if playing else border
-			row_border_size = max(1, round(s))
-			self.ddt.bordered_rect(row, row_bg, row_border, row_border_size)
-			# bordered_rect draws outward, so SDL clips the top edge when a row
-			# begins exactly at the list boundary. Redraw that edge just inside.
-			if row[1] == rect[1]:
-				self.ddt.rect((row[0], row[1], row[2], row_border_size), row_border)
-			if playing:
-				playing_edge = max(2, round(3 * s))
-				self.ddt.rect((row[0], row[1], playing_edge, row[3]), accent)
-				self.ddt.rect((row[0] + row[2] - playing_edge, row[1], playing_edge, row[3]), accent)
+			selected = not discover and radio is self.selected
+			glass = self.glass()
+			if glass:
+				aero = self.tauon.aero
+				row_r = aero.s(8)
+				row_bg = bg
+				if playing:
+					aero.selection(row, row_r)
+				elif selected:
+					# The skin's selection pill, fainter
+					aero.tile(row, row_r, False)
+				if row_hover:
+					aero.hover_row(row, row_r)
+				if playing:
+					mark = aero.s(3)
+					aero.shape(
+						(row[0] + mark, row[1] + aero.s(14), mark, row_h - aero.s(28)), mark / 2, aero.colour_rgba(accent))
+			else:
+				row_bg = surface_over if row_hover else surface
+				if selected and not row_hover:
+					# Halfway to the hover shade
+					row_bg = alpha_blend(alpha_mod(surface_over, 128), surface)
+				if playing:
+					row_bg = alpha_blend(alpha_mod(accent, 28), row_bg)
+				row_border = border
+				if playing:
+					row_border = accent
+				elif selected:
+					row_border = alpha_blend(alpha_mod(secondary, 90), border)
+				row_border_size = max(1, round(s))
+				self.ddt.bordered_rect(row, row_bg, row_border, row_border_size)
+				# bordered_rect draws outward, so SDL clips the top edge when a row
+				# begins exactly at the list boundary. Redraw that edge just inside.
+				if row[1] == rect[1]:
+					self.ddt.rect((row[0], row[1], row[2], row_border_size), row_border)
+				if playing:
+					playing_edge = max(2, round(3 * s))
+					self.ddt.rect((row[0], row[1], playing_edge, row[3]), accent)
+					self.ddt.rect((row[0] + row[2] - playing_edge, row[1], playing_edge, row[3]), accent)
 
 			thumb_size = row_h - round(14 * s)
 			thumb = (row[0] + round(8 * s), row[1] + round(7 * s), thumb_size, thumb_size)
-			self.ddt.rect(thumb, bg)
+			if glass:
+				self.tauon.aero.art_placeholder(thumb, self.tauon.aero.s(5))
+			else:
+				self.ddt.rect(thumb, bg)
 			if not self.tauon.radio_thumb_gen.draw(radio, thumb[0], thumb[1], thumb[2]):
 				icon = self.broadcast_icon
 				icon.render(
@@ -54669,7 +55017,10 @@ class RadioView:
 			)
 
 			hit_control = False
-			control_colour, control_hover_colour = self.row_control_colours(row_bg)
+			if glass:
+				control_colour, control_hover_colour = secondary, primary
+			else:
+				control_colour, control_hover_colour = self.row_control_colours(row_bg)
 			play_hit_rect = self.intersect_rect(play_rect, rect) if list_interactive else None
 			play_hover = play_hit_rect is not None and self.coll(play_hit_rect)
 			if play_hit_rect is not None:
@@ -54715,6 +55066,8 @@ class RadioView:
 				else:
 					self.tauon.radio_context_menu.activate((index, radio))
 			elif row_hover and self.inp.mouse_click and not hit_control:
+				if not discover:
+					self.selected = radio
 				self.drag = radio
 				self.click_point = copy.copy(self.inp.mouse_position)
 			elif row_hover and self.inp.mouse_up and self.drag:
@@ -54761,7 +55114,10 @@ class RadioView:
 		accent = palette[6]
 		s = self.gui.scale
 		hero_bg = surface
-		self.ddt.bordered_rect(rect, hero_bg, border, max(1, round(s)))
+		if self.glass():
+			self.tauon.aero.tile(rect, self.tauon.aero.s(10), False)
+		else:
+			self.ddt.bordered_rect(rect, hero_bg, border, max(1, round(s)))
 		pad = round(28 * s)
 		self.ddt.text((rect[0] + pad, rect[1] + round(22 * s)), _("NOW PLAYING"), secondary, 11, bg=hero_bg)
 		station = self.radiobox.loaded_station
@@ -54789,7 +55145,10 @@ class RadioView:
 		art_x = rect[0] + (rect[2] - art_size) // 2
 		art_y = rect[1] + round(54 * s)
 		art_rect = (art_x, art_y, art_size, art_size)
-		self.ddt.rect(art_rect, bg)
+		if self.glass():
+			self.tauon.aero.art_placeholder(art_rect)
+		else:
+			self.ddt.rect(art_rect, bg)
 		result = 1
 		if self.pctl.radio_image_bin or self.radiobox.custom_image_path(station) is not None:
 			result = self.tauon.album_art_gen.display(
@@ -54876,7 +55235,9 @@ class RadioView:
 		window_size = self.window_size
 		bg = self.palette()[0]
 		s = gui.scale
-		self.ddt.rect((0, gui.panelY, window_size[0], window_size[1] - gui.panelY), bg)
+		# Under Candy Factory the view sits on the panel's glass
+		if not self.glass():
+			self.ddt.rect((0, gui.panelY, window_size[0], window_size[1] - gui.panelY), bg)
 		if not pctl.radio_playlists:
 			return
 		if pctl.radio_playlist_viewing >= len(pctl.radio_playlists):
@@ -55551,6 +55912,12 @@ class Milky:
 		self.fps = FPSCounter(window_size=10, min_update_interval=0.1, max_frame_time=0.5)
 		self.cut_out_blend_mode = None  # composed lazily on first use (shader fallback)
 		self._last_keyed = False  # whether the last real frame was blitted keyed (Cut Out shader)
+		# Candy Factory: the glass panel rect the frame is cut into, set by the
+		# custom layout's MilkDrop widget around its render() call
+		self.round_panel: tuple[int, int, int, int] | None = None
+		# Candy Factory: aero.vis_frame() options (r, reflect, reflect_clip) for
+		# a frame drawn where album art would be, set by ArtBox around render()
+		self.art_style: dict | None = None
 
 		# Cut Out key pass: a GL shader copies the visualiser frame into a
 		# second texture with alpha keyed from brightness, leaving the projectM
@@ -55806,6 +56173,23 @@ class Milky:
 			blend = sdl3.SDL_BLENDMODE_BLEND if opacity < 255 else sdl3.SDL_BLENDMODE_NONE
 
 		sdl3.set_texture_blend_mode(texture, blend)
+		aero = self.tauon.aero
+		if aero.active and (self.round_panel is not None or self.art_style is not None):
+			# Vertex colours carry the fade here; the texture mods stay neutral
+			sdl3.set_texture_color_mod(texture, 255, 255, 255)
+			sdl3.set_texture_alpha_mod(texture, 255)
+			c = colour_mod / 255
+			rect = (srect.x, srect.y, srect.w, srect.h)
+			flip = bool(self.projectm.own_gl_context)
+			if self.round_panel is not None:
+				aero.panel_fill(
+					rect, self.round_panel, (c, c, c, opacity / 255), texture=texture, flip=flip,
+					rims=blend == sdl3.SDL_BLENDMODE_NONE)
+			else:
+				aero.vis_frame(
+					texture, rect, colour=(c, c, c, opacity / 255), flip=flip,
+					premultiplied=keyed, **self.art_style)
+			return
 		sdl3.set_texture_color_mod(texture, colour_mod, colour_mod, colour_mod)
 		sdl3.set_texture_alpha_mod(texture, opacity)
 		if self.projectm.own_gl_context:
@@ -60787,6 +61171,8 @@ THEME_EDITOR_COMPONENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 	(_("Playlist box BG"), ("playlist_box_background",)),
 	(_("Queue panel: BG"), ("queue_background",)),
 	(_("Gallery panel BG"), ("gallery_background",)),
+	(_("Gallery: title text"), ("gallery_title_text",)),
+	(_("Gallery: artist text"), ("gallery_artist_text",)),
 	(_("Info panel: BG"), ("lyrics_panel_background", "side_panel_background",)),
 	(_("Info panel: main text"), ("side_bar_line1", "active_lyric", )),
 	(_("Info panel: 2nd text"), ("side_bar_line2", "lyrics", )),
@@ -66818,20 +67204,7 @@ def main(holder: Holder) -> None:
 
 			ddt.text_background_colour = colours.gallery_background
 
-			line1_colour = colours.gallery_artist_line
-			line2_colour = colours.grey(240)  # colours.side_bar_line1
-
-			if colours.side_panel_background != colours.gallery_background:
-				line2_colour = ColourRGBA(240, 240, 240, 255)
-				# A light, mostly-neutral tint on the gallery background's own
-				# hue, instead of a fixed cyan that clashes with some themes.
-				line1_colour = hue_matched(
-					colours.gallery_background, ColourRGBA(20, 220, 220, 255), 175,
-					lighten=0.5, desaturate=0.55)
-
-			if test_lumi(colours.gallery_background) < 0.5 or (prefs.use_card_style and colours.lm):
-				line1_colour = colours.grey(80)
-				line2_colour = colours.grey(40)
+			line2_colour, line1_colour = tauon.gallery_text_colours()
 
 			if row_len == 0:
 				row_len = 1
@@ -66951,9 +67324,7 @@ def main(holder: Holder) -> None:
 				h,
 			)
 
-			card_mode = False
-			if prefs.use_card_style and colours.lm and gui.gallery_show_text:
-				card_mode = True
+			card_mode = bool(prefs.use_card_style and colours.lm and gui.gallery_show_text)
 
 			rect = (window_size[0] - 40 * gui.scale, gui.panelY, 38 * gui.scale, h)
 			tauon.fields.add(rect)
@@ -71457,7 +71828,9 @@ def main(holder: Holder) -> None:
 					tauon.tracklist_layout_panel.render()
 
 				anchor = playlist_render.empty_notice_anchor
-				if anchor is not None and not pctl.default_playlist and not tauon.add_music_box.active:
+				# The anchor is stale while the radio or art view hides the tracklist
+				if anchor is not None and not pctl.default_playlist and not tauon.add_music_box.active \
+						and not gui.combo_mode:
 					label = _("Add files…")
 					button_w = ddt.get_text_w(label, 212) + round(28 * gui.scale)
 					button_h = round(26 * gui.scale)
@@ -72585,6 +72958,9 @@ def main(holder: Holder) -> None:
 							tauon.goto_album(pctl.playlist_playing_position)
 						gui.quick_search_mode = False
 						tauon.search_clear_timer.set()
+				# The radio view hides the tracklist, so its arrows and Enter go to the stations
+				elif gui.radio_view:
+					tauon.radio_view.handle_keys()
 				# Arrows still move the selection under the track info box, which follows it
 				elif not tauon.search_over.active and tauon.is_level_zero(include_menus=False, ignore_track_box=True):
 					# shift-up/down extend the selection in the main loop; the view follows here

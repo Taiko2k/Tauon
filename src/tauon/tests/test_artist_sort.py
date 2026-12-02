@@ -15,6 +15,7 @@ def make_tauon(code: str = "", *, ignore_the: bool = True) -> Tauon:
 	tauon = Tauon.__new__(Tauon)
 	tauon.server_sync = SimpleNamespace(background=set())
 	tauon.prefs = SimpleNamespace(sort_ignore_the=ignore_the)
+	tauon.use_natsort = True
 	tauon.pctl = PlayerCtl.__new__(PlayerCtl)
 	tauon.pctl.multi_playlist = [
 		SimpleNamespace(uuid_int=100, title="My Library", playlist_ids=LIBRARY[:], pre_sort_ids=[], locked=False),
@@ -116,3 +117,24 @@ def test_editor_knows_artist_sorts(token: str, kind_id: str, value: str) -> None
 	assert step.category == gen.SORT
 	assert step.value == value
 	assert step.rebuilt(dir="<" if token.endswith(">") else ">") == token[:2] + ("<" if token.endswith(">") else ">")
+
+
+def test_numbers_sort_by_value() -> None:
+	# Matches import order and the artist list (#1046): 2 before 10
+	tauon = make_tauon()
+	tauon.pctl.master_library = {
+		1: SimpleNamespace(index=1, artist="10cm", album_artist="", album="A"),
+		2: SimpleNamespace(index=2, artist="2BIC", album_artist="", album="A"),
+		3: SimpleNamespace(index=3, artist="Abba", album_artist="", album="A"),
+		4: SimpleNamespace(index=4, artist="The 1975", album_artist="", album="A"),
+	}
+	ids = [3, 1, 4, 2]
+	tauon.sort_by_artist(0, custom_list=ids)
+	assert ids == [2, 1, 4, 3]  # 2, 10, (The) 1975, Abba
+
+	ids = [3, 1, 4, 2]
+	tauon.use_natsort = False  # plain text order without natsort
+	tauon.sort_by_artist(0, custom_list=ids)
+	assert ids == [1, 4, 2, 3]
+
+	assert sorted(["10cm", "2BIC", "abba"], key=make_tauon().natural_key(str.lower)) == ["2BIC", "10cm", "abba"]

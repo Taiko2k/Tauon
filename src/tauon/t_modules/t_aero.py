@@ -340,6 +340,14 @@ def _radial_l(size: tuple[int, int], cx: float, cy: float, rx: float, ry: float)
 	return out
 
 
+def _subpixel_shift(img: Image.Image, size: tuple[int, int], fx: float, fy: float) -> Image.Image:
+	"""`size` of img from (1, 1), moved right and down by fx, fy (0-1) with
+	bilinear filtering, so a small image's contents glide rather than hop a
+	whole pixel at a time. img needs a pixel of margin past `size`."""
+	w, h = size
+	return img.resize(size, Image.Resampling.BILINEAR, box=(1 - fx, 1 - fy, 1 - fx + w, 1 - fy + h))
+
+
 def _map_stops(t_img: Image.Image, stops: list[tuple[float, RGBA]]) -> Image.Image:
 	"""Colourise an 'L' parameter image through gradient stops."""
 	luts = ([], [], [], [])
@@ -473,6 +481,11 @@ class Aero:
 	SKY_KEY_RATE_FAST = 30  # and while the colours change
 	FPS_FAST = 60       # colour transitions and the glint
 	SHIMMER_SPEED = 170  # logical px per second along the seek tube
+	# Ambient motion eases to a stop after this long unfocused or with nothing
+	# playing, so an idle window stops redrawing
+	IDLE_AFTER = 30.0
+	WIND_DOWN = 4.0     # seconds to ease to a stop
+	WIND_UP = 1.0       # and back to full speed
 
 	# Dusk tokens from the concept
 	TEXT = rgba8(232, 246, 255)
@@ -566,6 +579,13 @@ class Aero:
 		# Sky
 		self.sky_t = 0.0
 		self._last = time.monotonic()
+		# Ambient motion's speed (0-1) and the clock it drives
+		self.motion_speed = 1.0
+		self.motion_clock = 0.0
+		self._sky_clock = 0.0  # motion_clock when the sky last moved
+		self._motion_t = self._last
+		self._unfocused_since: float | None = None
+		self._idle_since: float | None = None
 		# Two keyframes, each [sky texture, frost texture]: the sky shown is A
 		# cross-faded into B, while the next keyframe paints on a thread
 		self._key_a: list | None = None
@@ -590,6 +610,8 @@ class Aero:
 		self.glint_start = -10.0
 		self._glints: list = []
 		self._due = 0.0
+		self._refresh_hz = 60.0
+		self._refresh_checked = -10.0
 		self._raster_spent = 0.0
 		self.palette_moving = False
 		# The playing row's gel is drawn under the cached tracklist each frame
@@ -766,6 +788,18 @@ class Aero:
 		put("volume_bar_fill", acc)
 		put("bar_time", muted)
 
+	def backdrop_tone(self) -> ColourRGBA:
+		"""Roughly what shows through a glass panel: the middle of the frosted
+		sky under the panel tint. Text derived from the background uses it,
+		since the panel colours themselves are transparent."""
+		h1, h2, _acc = self.target
+		m = 1.0 if self._mono_applied == 1 else 0.0
+		hue = _hue_lerp(_hue_lerp(h1, h2, 0.5), 215, m)
+		sky = hsl(hue, _lerp(0.70, 0.10, m), _lerp(0.24, 0.14, m))
+		tint = self.OBSIDIAN["TINT"] if m else self._dusk["TINT"]
+		c = mix(sky, (tint[0], tint[1], tint[2], 1.0), tint[3])
+		return to_colour((c[0], c[1], c[2], 1.0))
+
 	def _sync_text_colours(self) -> None:
 		"""Swap the theme's text colours as the blend crosses the middle (the
 		tracklist is a cached texture, so it is redrawn once, not per step)."""
@@ -811,6 +845,7 @@ class Aero:
 		if self._glint_armed and tuple(entry) != previous:
 			self.glint_start = time.monotonic()
 		self._glint_armed = True
+		old_tone = self.backdrop_tone()
 		self.target = entry[:3]
 		self.art_dark = entry[3]
 		self.target_oacc = entry[4]
@@ -820,6 +855,9 @@ class Aero:
 			obs = 1.0 if self._mono_applied == 1 else 0.0
 			if to_colour(self.muted_for(self.target[2], self.target_oacc, obs)) != self._muted_applied:
 				self._apply_text_colours(self._colours)
+				self.gui.request_tracklist_redraw()
+			elif self.backdrop_tone() != old_tone:
+				# Dimmed title brackets are derived from it
 				self.gui.request_tracklist_redraw()
 
 	def target_mono(self) -> float:
@@ -997,7 +1035,55 @@ class Aero:
 	# -- frame ----------------------------------------------------------------------
 
 	def motion(self) -> bool:
-		return bool(self.prefs.aero_motion) and not self.gui.lowered
+		"""Whether ambient motion is running, at any speed."""
+		self._step_motion(time.monotonic())
+		return self.motion_speed > 0
+
+	def _window_focused(self) -> bool:
+		window = getattr(self.tauon, "t_window", None)
+		return window is None or bool(sdl3.get_window_flags(window) & sdl3.SDL_WINDOW_INPUT_FOCUS)
+
+	def motion_idle(self, now: float) -> bool:
+		"""Unfocused, or with nothing playing, for IDLE_AFTER seconds."""
+		focused = self._window_focused()
+		playing = self.tauon.pctl.playing_state in (PlayingState.PLAYING, PlayingState.URL_STREAM)
+		if focused:
+			if self._unfocused_since is not None and not playing:
+				# Refocusing wakes it; with nothing playing it winds down again later
+				self._idle_since = now
+			self._unfocused_since = None
+		elif self._unfocused_since is None:
+			self._unfocused_since = now
+		if playing:
+			self._idle_since = None
+		elif self._idle_since is None:
+			self._idle_since = now
+		return any(
+			since is not None and now - since > self.IDLE_AFTER
+			for since in (self._unfocused_since, self._idle_since))
+
+	def _step_motion(self, now: float) -> None:
+		"""Ease motion_speed toward running or stopped, and advance motion_clock by it."""
+		dt = min(0.1, max(0.0, now - self._motion_t))
+		self._motion_t = now
+		if not self.prefs.aero_motion or self.gui.lowered:
+			self.motion_speed = 0.0
+			return
+		before = self.motion_speed
+		if self.motion_idle(now):
+			speed = max(0.0, before - dt / self.WIND_DOWN)
+		else:
+			speed = min(1.0, before + dt / self.WIND_UP)
+		self.motion_speed = speed
+		self.motion_clock += dt * (before + speed) / 2
+
+	def _sky_advance(self) -> float:
+		"""Motion clock time since the sky last moved. The seek tube and play orb
+		also step the clock mid-frame, so a delta around this frame's own step
+		alone would lose their share and slow the sky."""
+		advance = self.motion_clock - self._sky_clock
+		self._sky_clock = self.motion_clock
+		return advance
 
 	def begin_frame(self) -> None:
 		"""Advance time, ease the palette and draw the sky. Call at the start
@@ -1009,11 +1095,13 @@ class Aero:
 		self._poll_palette()
 		moving = self._step_palette(dt)
 		filling = self._step_fill(dt)
+		# Ambient motion, slowed by its speed as it winds down
 		animate = self.motion()
+		advance = self._sky_advance()
 		if animate:
-			self.sky_t += dt
+			self.sky_t += advance
 			for p in self.parts:
-				p["y"] -= p["vy"] * dt / max(1, self.tauon.window_size[1] / self.gui.scale)
+				p["y"] -= p["vy"] * advance / max(1, self.tauon.window_size[1] / self.gui.scale)
 				if p["y"] < -0.1:
 					p["y"] = 1.1
 					p["x"] = random.random()
@@ -1028,18 +1116,33 @@ class Aero:
 		# The sky keeps moving between keyframes (a cross-fade), so drift and
 		# colour changes both run at the fast rate
 		if moving or glinting or animate or filling or self.sky_settling():
-			self.schedule(1 / self.FPS_AMBIENT)
+			self.schedule(self.FPS_AMBIENT)
 		elif self.bubbles:
-			self.schedule(1 / self.FPS)
+			self.schedule(self.FPS)
 
-	def schedule(self, interval: float) -> None:
-		"""Ask for a frame `interval` from now, unless one is already due by then."""
+	def schedule(self, fps: float) -> None:
+		"""Ask for the next frame of an animation running at about `fps`, unless
+		one is already due by then."""
+		interval = self.frame_interval(fps)
 		now = time.monotonic()
 		due = now + interval
 		if now < self._due <= due + 0.002:
 			return
 		self._due = due
 		self.gui.delay_frame(interval)
+
+	def frame_interval(self, fps: float) -> float:
+		"""Delay for about `fps` frames a second, kept to a whole number of display
+		refreshes so frames land evenly. Due half a refresh early: the main loop
+		only checks between refreshes, and a delay of exactly 1/fps lands just
+		after a check, so every other frame waited a refresh longer."""
+		now = time.monotonic()
+		if now - self._refresh_checked > 1.0:
+			self._refresh_checked = now
+			hz = sdl3.get_display_refresh_rate(self.tauon.t_window)
+			self._refresh_hz = hz if 0 < hz < 1000 else 60.0
+		hz = self._refresh_hz
+		return (max(1, round(hz / fps)) - 0.5) / hz
 
 	# -- sky -----------------------------------------------------------------------------
 
@@ -1107,8 +1210,9 @@ class Aero:
 				c = tuple(_lerp(c[i], o[i] * oa, m) for i in range(3))
 			img = ImageChops.add(img, Image.merge("RGB", [falloff.point(_lut(c[i])) for i in range(3)]))
 
-		# Light ribbons, added. Drawn at 2x for antialiasing
-		ss = 2
+		# Light ribbons, added. Drawn at 4x for antialiasing: at 2x their edges
+		# moved in visible half-pixel steps
+		ss = 4
 		for k in range(3):
 			amp = lh * (0.1 + 0.05 * k)
 			base = lh * (0.42 + 0.17 * k)
@@ -1121,13 +1225,18 @@ class Aero:
 				yy = base + math.sin(xx * freq + ph) * amp + math.sin(xx * freq * 2.3 - ph * 1.3) * amp * 0.35 - xx * 0.14
 				pts.append((xx * ss, yy * ss))
 				xx += 2
-			acc_l = Image.new("L", (lw, lh), 0)
+			# The three strokes share a centre line, so each narrower one lies
+			# inside the last: filling them in turn with the running total of
+			# their alphas adds them in one layer
+			lay = Image.new("L", (lw * ss, lh * ss), 0)
+			draw = ImageDraw.Draw(lay)
+			total = 0.0
 			for width, alpha in ((14 - 3 * k, 0.10), (5, 0.17), (1.2, 0.45)):
-				lay = Image.new("L", (lw * ss, lh * ss), 0)
+				total += alpha
 				# Each stroke is one filled outline: a polyline leaves gaps at
 				# its joints, and round joints cost a pie slice per point
-				ImageDraw.Draw(lay).polygon(_stroke_outline(pts, max(1.0, width * ss) / 2), fill=round(255 * alpha))
-				acc_l = ImageChops.add(acc_l, lay.reduce(ss))
+				draw.polygon(_stroke_outline(pts, max(1.0, width * ss) / 2), fill=round(255 * total))
+			acc_l = lay.reduce(ss)
 			c = hsl(hue, 0.90, 0.65)
 			if m > 0:
 				if k == 1:
@@ -1142,9 +1251,10 @@ class Aero:
 		for p in snap["parts"]:
 			a = p["a"] * 0.42 * (1 - 0.35 * m) * (0.6 + 0.4 * math.sin(T * 0.6 + p["ph"]))
 			r = p["r"] / self.SKY_DIV
-			spr = self._bokeh_sprite(max(2, round(r * 2)), a)
-			x = round(p["x"] * lw + math.sin(T * 0.3 + p["ph"]) * 14 / self.SKY_DIV - r)
-			y = round(p["y"] * lh - r)
+			left = p["x"] * lw + math.sin(T * 0.3 + p["ph"]) * 14 / self.SKY_DIV - r
+			top = p["y"] * lh - r
+			x, y = math.floor(left), math.floor(top)
+			spr = self._bokeh_sprite(max(2, round(r * 2)), a, left - x, top - y)
 			box = (x, y, x + spr.width, y + spr.height)
 			if box[2] <= 0 or box[3] <= 0 or box[0] >= lw or box[1] >= lh:
 				continue
@@ -1177,19 +1287,24 @@ class Aero:
 			d = max(1, round(R * 2))
 			tpl = ImageChops.invert(_radial_l((d, d), d / 2, d / 2, d / 2, d / 2))
 			self._misc[key] = tpl
-		out = Image.new("L", size, 0)
-		out.paste(tpl, (round(cx - tpl.width / 2), round(cy - tpl.height / 2)))
-		return out
+		# Pasted at the whole pixel, then moved by the fraction so it glides
+		left, top = cx - tpl.width / 2, cy - tpl.height / 2
+		x, y = math.floor(left), math.floor(top)
+		out = Image.new("L", (size[0] + 2, size[1] + 2), 0)
+		out.paste(tpl, (x + 1, y + 1))
+		return _subpixel_shift(out, size, left - x, top - y)
 
-	def _bokeh_sprite(self, d: int, alpha: float) -> Image.Image:
-		"""A bokeh disc at low resolution, scaled by `alpha` (cached in 32 steps)."""
-		q = max(0, min(31, round(alpha * 31)))
-		key = ("bokeh", d, q)
-		spr = self._misc.get(key)
-		if spr is None:
-			spr = self._bokeh_profile().resize((d, d), Image.Resampling.BILINEAR).point(_lut(q / 31))
-			self._misc[key] = spr
-		return spr
+	def _bokeh_sprite(self, d: int, alpha: float, fx: float, fy: float) -> Image.Image:
+		"""A bokeh disc at low resolution, scaled by `alpha` and moved right and
+		down by a fraction of a pixel; one pixel larger than `d` to hold it."""
+		key = ("bokeh", d)
+		base = self._misc.get(key)
+		if base is None:
+			# With a pixel of margin all round for the shift
+			base = Image.new("L", (d + 2, d + 2), 0)
+			base.paste(self._bokeh_profile().resize((d, d), Image.Resampling.BILINEAR), (1, 1))
+			self._misc[key] = base
+		return _subpixel_shift(base, (d + 1, d + 1), fx, fy).point(_lut(alpha))
 
 	def _bokeh_profile(self) -> Image.Image:
 		prof = self._misc.get("bokeh_profile")
@@ -2036,9 +2151,10 @@ class Aero:
 				# depend on how full the tube is
 				bw = 70 * sc
 				span = w + 150 * sc
-				bx = x - 80 * sc + (now * self.SHIMMER_SPEED * sc) % span
+				bx = x - 80 * sc + (self.motion_clock * self.SHIMMER_SPEED * sc) % span
+				# Fades as the motion winds down
 				band = Gradient((bx, y, bw, h), 90, [
-					(0.0, (1, 1, 1, 0)), (0.5, (1, 1, 1, 0.6)), (1.0, (1, 1, 1, 0))])
+					(0.0, (1, 1, 1, 0)), (0.5, (1, 1, 1, 0.6 * self.motion_speed)), (1.0, (1, 1, 1, 0))])
 				self.shape(fr, rr, grad=band, cuts=[(1, 0, bx), (1, 0, bx + bw)])
 			if bubbles:
 				self._bubbles(fr, now, playing)
@@ -2046,7 +2162,7 @@ class Aero:
 		if playing:
 			# Keep frames coming so the fill advances smoothly (with or
 			# without ambient motion)
-			self.schedule(1 / self.FPS)
+			self.schedule(self.FPS)
 		if bead:
 			self.bead(x + fw, y + h / 2, subpixel=smooth)
 
@@ -2080,7 +2196,7 @@ class Aero:
 			sdl3.render_texture(self.renderer, spr.tex, None, sdl3.FRect(bx, by - sz / 2, sz, sz))
 		self.bubbles = keep
 		if keep:
-			self.schedule(1 / self.FPS)
+			self.schedule(self.FPS)
 
 	def _bubble_tex(self) -> _Tex:
 		t = self._misc.get("bubble")
@@ -2116,7 +2232,7 @@ class Aero:
 			# Only a near hue: the traffic lights share sizes but not colours
 			if best is not None and best[0] <= 40:
 				# Come back for the exact one next frame
-				self.schedule(1 / self.FPS_FAST)
+				self.schedule(self.FPS_FAST)
 				return best[1]
 		started = time.perf_counter()
 		img, pad = build()
@@ -2472,7 +2588,7 @@ class Aero:
 		if level > 0.2 and self.tauon.pctl.playing_state == PlayingState.PLAYING:
 			spr = self._bubble_tex()
 			moving = self.motion()
-			clock = now if moving else 0.0
+			clock = self.motion_clock
 			# Bubbles arrive gradually as the level passes 0.2, not all at once
 			arrive = smoothstep(min(1.0, (level - 0.2) / 0.15))
 			for i in range(3):
@@ -2488,7 +2604,7 @@ class Aero:
 				_mod(spr.tex, 255, 255, 255, round(a * 255))
 				sdl3.render_texture(self.renderer, spr.tex, None, sdl3.FRect(bx - sz / 2, by - sz / 2, sz, sz))
 			if moving:
-				self.schedule(1 / self.FPS)
+				self.schedule(self.FPS)
 
 	def ghost(self, cx: float, cy: float, d: float, glyph=None, *, hover: bool = False,
 			pressed: bool = False, draw_glyph=None, nudge: float = 0) -> None:
@@ -2694,7 +2810,7 @@ class Aero:
 	def menu_wobble(self) -> None:
 		"""Set the record in the menu marble wobbling (the menu was opened)."""
 		self._wobble_start = time.monotonic()
-		self.schedule(1 / self.FPS_FAST)
+		self.schedule(self.FPS_FAST)
 
 	def _menu_wobble_angle(self) -> float:
 		return self.wobble_angle(getattr(self, "_wobble_start", -10.0))
@@ -2704,7 +2820,7 @@ class Aero:
 		el = time.monotonic() - start
 		if el < 0 or el > self.WOBBLE_TIME:
 			return 0.0
-		self.schedule(1 / self.FPS_FAST)
+		self.schedule(self.FPS_FAST)
 		return self.WOBBLE_ANGLE * math.exp(-el * self.WOBBLE_DECAY) * math.sin(math.tau * self.WOBBLE_FREQ * el)
 
 	def _menu_icon_part(self, d: int, hover: bool, pressed: bool, index: int) -> tuple[Image.Image, int]:
@@ -2990,22 +3106,95 @@ class Aero:
 		if ring:
 			self.ring("outer", rect, r, mix(rgba8(0, 20, 40, 0.4), rgba8(0, 0, 0, 0.5), self.mono))
 
-	def reflection(self, tex, rect, r: float, reflect: float, clip: float | None = None) -> None:
-		"""Wet-floor reflection of `tex` (drawn in `rect`) below it, cut off at y `clip`."""
+	def panel_inner_radii(self, panel, rect) -> tuple[float, float, float, float]:
+		"""Corner radii (tl, tr, br, bl) that keep `rect` inside the rounded
+		corners of the glass panel drawn at `panel`. A corner set in from the
+		panel's corner needs less rounding, or none."""
+		px, py, pw, ph = panel
+		x, y, w, h = rect
+		left = x - px
+		top = y - py
+		right = px + pw - (x + w)
+		bottom = py + ph - (y + h)
+		R = min(self.s(self.RADIUS), pw / 2, ph / 2)
+		cap = min(w / 2, h / 2)
+		return tuple(max(0.0, min(R - max(a, b, 0.0), cap))
+			for a, b in ((left, top), (right, top), (right, bottom), (left, bottom)))
+
+	def panel_fill(self, rect, panel, colour=None, *, texture=None, flip: bool = False,
+			rims: bool = True) -> None:
+		"""Fill `rect`, a widget's area on the glass panel at `panel`, cut to the
+		panel's rounded corners: flat `colour`, or `texture` stretched over it
+		(upside down with `flip`) through the texture's own blend mode, tinted
+		by `colour`. With `rims`, an opaque fill that reaches the panel's edge
+		gets the panel's rims laid back over it."""
+		x, y, w, h = rect
+		if w <= 0 or h <= 0:
+			return
+		r = self.panel_inner_radii(panel, rect)
+		uv = None
+		if texture is not None:
+			if flip:
+				uv = lambda px, py: ((px - x) / w, 1 - (py - y) / h)
+			else:
+				uv = lambda px, py: ((px - x) / w, (py - y) / h)
+		self.shape(rect, r, colour, texture=texture, uv=uv)
+		px, py, pw, ph = panel
+		if rims and min(x - px, y - py, px + pw - (x + w), py + ph - (y + h)) < 1:
+			R = min(self.s(self.RADIUS), pw / 2, ph / 2)
+			self.ring("inner", panel, R, self.RIM_SOFT)
+			self.ring("top", panel, R, self.RIM)
+			self.ring("outer", panel, R, self.EDGE)
+
+	def reflection(self, tex, rect, r: float, reflect: float, clip: float | None = None, *,
+			alpha: float = 1.0, flip: bool = False, premultiplied: bool = False) -> None:
+		"""Wet-floor reflection of `tex` (drawn in `rect`) below it, cut off at y
+		`clip`. `alpha` scales the fade; `flip` is for a texture stored upside
+		down; `premultiplied` fades the colour along with the alpha."""
 		x, y, w, h = rect
 		if w < 2 or h < 2:
 			return
 		ry = y + h + self.s(3)
 		rh = min(reflect, h)
+
+		def stop(a: float) -> RGBA:
+			a *= alpha
+			return (a, a, a, a) if premultiplied else (1, 1, 1, a)
+
 		# The fade keeps its full length; the clip only cuts it short
-		g = vgrad(ry, rh, [(0.0, (1, 1, 1, 0.42)), (0.85, (1, 1, 1, 0.0)), (1.0, (1, 1, 1, 0.0))])
+		g = vgrad(ry, rh, [(0.0, stop(0.42)), (0.85, stop(0.0)), (1.0, stop(0.0))])
 		if clip is not None:
 			rh = min(rh, clip - ry)
 		if rh < 1:
 			return
-		# Flipped: the reflection's top shows the art's bottom row
-		self.shape((x, ry, w, rh), (r, r, 0, 0), grad=g, texture=tex,
-			uv=lambda px, py: ((px - x) / w, 1 - (py - ry) / h))
+		# Mirrored: the reflection's top shows the picture's bottom row
+		if flip:
+			uv = lambda px, py: ((px - x) / w, (py - ry) / h)
+		else:
+			uv = lambda px, py: ((px - x) / w, 1 - (py - ry) / h)
+		self.shape((x, ry, w, rh), (r, r, 0, 0), grad=g, texture=tex, uv=uv)
+
+	def vis_frame(self, tex, rect, r: float, colour=None, *, flip: bool = False,
+			premultiplied: bool = False, reflect: float = 0.0, reflect_clip: float | None = None) -> None:
+		"""A visualiser frame where album art would be: `tex` stretched over `rect`
+		with art()'s rounded corners and ring, tinted by `colour`, through the
+		texture's own blend mode (upside down with `flip`), plus a wet-floor
+		reflection `reflect` px tall."""
+		x, y, w, h = rect
+		if w < 2 or h < 2:
+			return
+		if flip:
+			uv = lambda px, py: ((px - x) / w, 1 - (py - y) / h)
+		else:
+			uv = lambda px, py: ((px - x) / w, (py - y) / h)
+		self.shape(rect, r, colour, texture=tex, uv=uv)
+		if reflect > 0:
+			# Faded, so it has to blend whatever the frame itself used
+			sdl3.set_texture_blend_mode(tex,
+				sdl3.SDL_BLENDMODE_BLEND_PREMULTIPLIED if premultiplied else sdl3.SDL_BLENDMODE_BLEND)
+			self.reflection(tex, rect, r, reflect, reflect_clip,
+				alpha=colour[3] if colour is not None else 1.0, flip=flip, premultiplied=premultiplied)
+		self.ring("outer", rect, r, mix(rgba8(0, 20, 40, 0.4), rgba8(0, 0, 0, 0.5), self.mono))
 
 	def set_art_style(self, **style) -> None:
 		"""Ask for the next album art drawn through AlbumArt to be drawn with
@@ -3154,7 +3343,7 @@ class Aero:
 			self.soft((bx, py, bw, ch), 0, 3 * sc, 0, cap_glow)
 			self.shape((bx, py, bw, ch), 0, cap)
 		if live or any(p > 0.005 for p in self.spec_peaks):
-			self.schedule(1 / self.FPS)
+			self.schedule(self.FPS)
 
 	# -- tracklist rows ---------------------------------------------------------------------------
 

@@ -159,16 +159,11 @@ class MPRIS(dbus.service.Object):
 			self.player_properties["Metadata"] = dbus.Dictionary(d, signature="sv")
 			changed["Metadata"] = self.player_properties["Metadata"]
 
-			if self.pctl.playing_state == PlayingState.URL_STREAM and self.player_properties["CanPause"] is True:
-				self.player_properties["CanPause"] = False
-				self.player_properties["CanSeek"] = False
-				changed["CanPause"] = self.player_properties["CanPause"]
-				changed["CanSeek"] = self.player_properties["CanSeek"]
-			elif self.pctl.playing_state == PlayingState.PLAYING and self.player_properties["CanPause"] is False:
-				self.player_properties["CanPause"] = True
-				self.player_properties["CanSeek"] = True
-				changed["CanPause"] = self.player_properties["CanPause"]
-				changed["CanSeek"] = self.player_properties["CanSeek"]
+		# Pause stops the radio, so only seeking goes away; widgets grey out play/pause without CanPause
+		can_seek = self.pctl.playing_state != PlayingState.URL_STREAM
+		if self.player_properties["CanSeek"] != can_seek:
+			self.player_properties["CanSeek"] = can_seek
+			changed["CanSeek"] = can_seek
 
 		if len(changed) > 0:
 			try:
@@ -280,10 +275,7 @@ class MPRIS(dbus.service.Object):
 	@dbus.service.method(dbus_interface="org.mpris.MediaPlayer2.Player")
 	def PlayPause(self) -> None:
 		self.tauon.wake()
-		if self.pctl.playing_state == PlayingState.URL_STREAM:
-			self.pctl.stop()  # Stop if playing radio
-		else:
-			self.pctl.play_pause()
+		self.pctl.play_pause()
 
 	@dbus.service.method(dbus_interface="org.mpris.MediaPlayer2.Player")
 	def Stop(self) -> None:
