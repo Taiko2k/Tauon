@@ -153,7 +153,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 from tauon.t_modules.t_draw import QuickThumbnail, TDraw  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
-from tauon.t_modules.t_folder_watch import FolderWatcher, settled_folder  # noqa: E402
+from tauon.t_modules.t_folder_watch import FolderWatcher, place_new_tracks, settled_folder  # noqa: E402
 from tauon.t_modules.t_generator import rename_playlist_references  # noqa: E402
 from tauon.t_modules.t_generator_ui import GeneratorEditBox  # noqa: E402
 from tauon.t_modules.t_musicbrainz_lookup import musicbrainz_call  # noqa: E402
@@ -3436,7 +3436,7 @@ class PlayerCtl:
 	def pl_to_id(self, pl: int) -> int:
 		return self.multi_playlist[pl].uuid_int
 
-	def sync_playlist_folders(self) -> None:
+	def sync_playlist_tree(self) -> None:
 		"""Fold outside changes to multi_playlist into the folder tree."""
 		order = [pl.uuid_int for pl in self.multi_playlist]
 		if self.playlist_folders.in_sync(order):
@@ -13235,18 +13235,21 @@ class Tauon:
 		watcher = self.folder_watcher
 		if not watcher.available:
 			return
-		key = tuple((p.uuid_int, tuple(p.last_folder)) for p in self.pctl.multi_playlist if p.auto_scan)
+		key = tuple(
+			(p.uuid_int, tuple(p.last_folder)) for p in self.pctl.multi_playlist if p.auto_scan and not p.locked)
 		if key != self.folder_watch_key:
 			self.folder_watch_key = key
 			watcher.set_roots(folder for _uid, folders in key for folder in folders)
 		for root, folder in watcher.take_ready():
 			logging.info(f"Folder changed, rescanning: {folder}")
 			for playlist in self.pctl.multi_playlist:
-				if playlist.auto_scan and root in playlist.last_folder:
+				if playlist.auto_scan and not playlist.locked and root in playlist.last_folder:
 					self.queue_folder_sync(playlist.uuid_int, folder)
 
-	def sync_playlist_folders(self, playlist: TauonPlaylist) -> None:
-		"""Rescan all of a playlist's import folders in the background."""
+	def rescan_playlist_folders(self, playlist: TauonPlaylist) -> None:
+		"""Rescan all of a playlist's import folders in the background. Locked playlists are left alone."""
+		if playlist.locked:
+			return
 		for folder in playlist.last_folder:
 			# Skips missing and empty folders, which may be an unmounted drive
 			if settled_folder(folder, ()) is not None:
@@ -13282,12 +13285,14 @@ class Tauon:
 	def apply_folder_sync(self, order: LoadClass, pl: int) -> None:
 		"""Match a playlist's tracks under order.target to a background rescan, keeping their order.
 
-		Tracks no longer found are removed. New tracks go after the last track from
-		the same folder, else after the last track under the target, else at the end.
+		Tracks no longer found are removed. New tracks are placed by place_new_tracks, so they land
+		where a fresh import would have put them relative to what's already there.
 		"""
 		pctl = self.pctl
 		gui = self.gui
 		playlist = pctl.multi_playlist[pl]
+		if playlist.locked:  # Locked after the rescan was queued
+			return
 		stem = order.target.replace("\\", "/").rstrip("/")
 		folders: dict[int, str] = {}
 
@@ -13296,6 +13301,10 @@ class Tauon:
 				track = pctl.master_library.get(track_id)
 				folders[track_id] = track.parent_folder_path.replace("\\", "/").rstrip("/") if track else ""
 			return folders[track_id]
+
+		def name_of(track_id: int) -> str:
+			track = pctl.master_library.get(track_id)
+			return os.path.splitext(track.filename)[0].lower() if track else ""
 
 		def under(track_id: int) -> bool:
 			folder = folder_of(track_id)
@@ -13316,6 +13325,30 @@ class Tauon:
 		logging.info(f"Folder rescan of {stem}: {len(new)} added, {len(removed)} removed")
 
 		viewing = pctl.active_playlist_viewing == pl
+		if new:
+			# Placed while removed tracks still hold their positions, so replacements take their place
+			inserts = place_new_tracks(ids, removed, new, folder_of, name_of)
+			merged = inserts.get(-1, [])[:]
+			for k, track_id in enumerate(ids):
+				merged.append(track_id)
+				merged.extend(inserts.get(k, ()))
+
+			anchors = sorted(inserts)
+			before = [0]  # before[i]: tracks inserted after anchors[:i]
+			for anchor in anchors:
+				before.append(before[-1] + len(inserts[anchor]))
+
+			def shifted(position: int) -> int:
+				return position + before[bisect.bisect_left(anchors, position)]
+
+			if pctl.active_playlist_playing == pl and pctl.playlist_playing_position >= 0:
+				pctl.playlist_playing_position = shifted(pctl.playlist_playing_position)
+			if viewing:
+				pctl.selected_in_playlist = min(shifted(pctl.selected_in_playlist), len(merged) - 1)
+				gui.shift_selection = [shifted(k) for k in gui.shift_selection if k < len(ids)]
+			removed = [shifted(k) for k in removed]
+			ids[:] = merged
+
 		if removed:
 			for k in reversed(removed):
 				del ids[k]
@@ -13325,45 +13358,47 @@ class Tauon:
 				pctl.selected_in_playlist = max(0, min(pctl.selected_in_playlist, len(ids) - 1))
 				gui.shift_selection = [pctl.selected_in_playlist]
 
-		if new:
-			last_in_folder: dict[str, int] = {}
-			last_under = -1
-			for k, track_id in enumerate(ids):
-				if under(track_id):
-					last_in_folder[folder_of(track_id)] = k
-					last_under = k
-			inserts: dict[int, list[int]] = {}
-			for track_id in new:
-				anchor = last_in_folder.get(folder_of(track_id), last_under)
-				if anchor < 0:
-					anchor = len(ids) - 1
-				inserts.setdefault(anchor, []).append(track_id)
-
-			merged = inserts.get(-1, [])[:]
-			for k, track_id in enumerate(ids):
-				merged.append(track_id)
-				merged.extend(inserts.get(k, ()))
-
-			def shifted(position: int) -> int:
-				return position + sum(len(run) for anchor, run in inserts.items() if anchor < position)
-
-			if pctl.active_playlist_playing == pl and pctl.playlist_playing_position >= 0:
-				pctl.playlist_playing_position = shifted(pctl.playlist_playing_position)
-			if viewing:
-				pctl.selected_in_playlist = min(shifted(pctl.selected_in_playlist), len(merged) - 1)
-				gui.shift_selection = [shifted(k) for k in gui.shift_selection if k < len(ids)]
-			ids[:] = merged
-
-			if self.prefs.import_sort_tracks:
-				for run in inserts.values():
-					if len(run) > 1:
-						self.queue_import_resort(playlist.uuid_int, run)
+		if new and self.prefs.import_sort_tracks:
+			self.queue_folder_resorts(playlist, new, folder_of)
 
 		pctl.update_shuffle_pool(playlist.uuid_int)
 		self.reload()
 		self.tree_view_box.clear_target_pl(pl)
 		gui.request_tracklist_redraw()
 		gui.request_frame()
+
+	def queue_folder_resorts(self, playlist: TauonPlaylist, new: list[int], folder_of: Callable[[int], str]) -> None:
+		"""Sort tracks a rescan added into disc and track order once their tags are read.
+
+		A folder that already had tracks is sorted as a whole when they're still together and in
+		the order an import gives, so a missing track lands in its place; otherwise only the new
+		tracks are sorted, leaving the user's order alone.
+		"""
+		ids = playlist.playlist_ids
+		new_set = set(new)
+		positions: dict[str, list[int]] = {folder_of(track_id): [] for track_id in new}
+		for k, track_id in enumerate(ids):
+			folder = folder_of(track_id)
+			if folder in positions:
+				positions[folder].append(k)
+		for spots in positions.values():
+			block = [ids[k] for k in spots]
+			old = [track_id for track_id in block if track_id not in new_set]
+			together = spots and spots[-1] - spots[0] + 1 == len(spots)
+			if not together or (old and not self.in_import_order(old)):
+				spots = [k for k in spots if ids[k] in new_set]
+				if not spots or spots[-1] - spots[0] + 1 != len(spots):
+					continue  # Scattered; leave them be
+				block = [ids[k] for k in spots]
+			if len(block) > 1:
+				self.queue_import_resort(playlist.uuid_int, block)
+
+	def in_import_order(self, track_ids: list[int]) -> bool:
+		"""Whether tracks are in the order an import sorts them into."""
+		probe = list(track_ids)
+		self.sort_import_batch(probe)
+		self.sort_album_tracks(probe)
+		return probe == track_ids
 
 	def regenerate_deco(self, pl: int) -> Decorator:
 		id = self.pctl.pl_to_id(pl)
@@ -20851,7 +20886,7 @@ class Tauon:
 
 	def new_playlist_folder(self, parent_id: int | None = None) -> None:
 		folders = self.pctl.playlist_folders
-		self.pctl.sync_playlist_folders()
+		self.pctl.sync_playlist_tree()
 		parent = folders.get_folder(parent_id) if parent_id is not None else None
 		folder = folders.new_folder(_("New Folder"), parent)
 		if folder is None:
@@ -20867,7 +20902,7 @@ class Tauon:
 		pl = self.new_playlist()
 		if pl is None or self.playlist_box.insert_gap is None:
 			return
-		self.pctl.sync_playlist_folders()
+		self.pctl.sync_playlist_tree()
 		self.playlist_box.place_new(self.pctl.multi_playlist[pl].uuid_int)
 
 	def new_playlist_in_folder(self, folder_id: int) -> None:
@@ -20876,7 +20911,7 @@ class Tauon:
 		pl = self.new_playlist()
 		if folder is None or pl is None:
 			return
-		self.pctl.sync_playlist_folders()
+		self.pctl.sync_playlist_tree()
 		if folders.move(self.pctl.multi_playlist[pl].uuid_int, folder):
 			folder.collapsed = False
 			self.pctl.apply_playlist_folders()
@@ -20939,7 +20974,7 @@ class Tauon:
 	def remove_playlist_from_folder(self, pl: int) -> None:
 		"""Move a playlist up out of its folder, to just after the folder."""
 		folders = self.pctl.playlist_folders
-		self.pctl.sync_playlist_folders()
+		self.pctl.sync_playlist_tree()
 		uuid_int = self.pctl.multi_playlist[pl].uuid_int
 		parent = folders.parent_of(uuid_int)
 		if parent is not None and folders.move_beside(uuid_int, parent, after=True):
@@ -20998,7 +21033,11 @@ class Tauon:
 		return self.pctl.multi_playlist[pl].locked
 
 	def lock_playlist_toggle(self, pl: int) -> None:
-		self.pctl.multi_playlist[pl].locked ^= True
+		playlist = self.pctl.multi_playlist[pl]
+		playlist.locked ^= True
+		# Catch up on changes made while locked
+		if not playlist.locked and playlist.auto_scan:
+			self.rescan_playlist_folders(playlist)
 
 	def lock_colour_callback(self) -> ColourRGBA | None:
 		if self.pctl.multi_playlist[self.gui.tab_menu_pl].locked:
@@ -32013,7 +32052,7 @@ class ManageFoldersBox:
 		if auto_scan != playlist.auto_scan:
 			playlist.auto_scan = auto_scan
 			if auto_scan:
-				self.tauon.sync_playlist_folders(playlist)
+				self.tauon.rescan_playlist_folders(playlist)
 
 		label = _("Done")
 		bw = ddt.get_text_w(label, 212) + round(28 * s)
@@ -39684,7 +39723,7 @@ class TopPanel:
 		Also fills folder_keys so folders sort among playlist indexes: a folder
 		sits just before the first playlist at or after its place in the list."""
 		pctl = self.pctl
-		pctl.sync_playlist_folders()
+		pctl.sync_playlist_tree()
 		folders = pctl.playlist_folders
 		index_of = {pl.uuid_int: i for i, pl in enumerate(pctl.multi_playlist)}
 		items: list[int | PlaylistFolder] = []
@@ -39748,7 +39787,7 @@ class TopPanel:
 		if inp.mouse_up and tauon.playlist_box.drag and coll_point(inp.mouse_up_position, f_rect):
 			pl = tauon.playlist_box.drag_on
 			if 0 <= pl < len(self.pctl.multi_playlist):
-				self.pctl.sync_playlist_folders()
+				self.pctl.sync_playlist_tree()
 				if self.pctl.playlist_folders.move(self.pctl.multi_playlist[pl].uuid_int, folder):
 					self.pctl.apply_playlist_folders()
 			tauon.playlist_box.drag = False
@@ -49750,7 +49789,7 @@ class PlaylistBox:
 		self.ddt.rect((x, y, w, h), self.colours.playlist_box_background)
 		self.ddt.text_background_colour = self.colours.playlist_box_background
 
-		pctl.sync_playlist_folders()
+		pctl.sync_playlist_tree()
 		rows = pctl.playlist_folders.rows()
 		index_of = {pl.uuid_int: i for i, pl in enumerate(pctl.multi_playlist)}
 
@@ -67008,7 +67047,7 @@ def main(holder: Holder) -> None:
 	for playlist in pctl.multi_playlist:
 		pctl.try_reload_playlist_from_file(playlist, False)
 		if playlist.auto_scan:
-			tauon.sync_playlist_folders(playlist)
+			tauon.rescan_playlist_folders(playlist)
 	tauon.playlist_autoscan = True
 	tauon.thread_manager.ready("worker")
 

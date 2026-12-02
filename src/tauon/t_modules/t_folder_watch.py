@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -18,7 +19,7 @@ except ImportError:
 	FileSystemEventHandler = object
 
 if TYPE_CHECKING:
-	from collections.abc import Callable, Iterable
+	from collections.abc import Callable, Collection, Iterable
 
 	from watchdog.events import FileSystemEvent
 
@@ -56,6 +57,110 @@ def settled_folder(root: str, changed: Iterable[str]) -> str | None:
 	while stem != base and not os.path.isdir(stem):
 		stem = os.path.dirname(stem)
 	return root if stem == base else stem
+
+
+
+def parent_folder(folder: str) -> str:
+	"""Parent of a "/" separated folder path, "" above the top."""
+	return folder.rsplit("/", 1)[0] if "/" in folder else ""
+
+
+def natural_path_key(folder: str) -> tuple[tuple[int | str, ...], ...]:
+	"""Natural sort key for a folder path, compared folder by folder, so "Disc 2" sorts before "Disc 10"."""
+	return tuple(
+		tuple(int(piece) if i % 2 else piece for i, piece in enumerate(re.split(r"([0-9]+)", part)))
+		for part in folder.lower().split("/"))
+
+
+def place_new_tracks(
+	ids: list[int], removed: Collection[int], new: list[int],
+	folder_of: Callable[[int], str], name_of: Callable[[int], str],
+) -> dict[int, list[int]]:
+	"""Where tracks found by a rescan go: {position in ids: tracks to insert after it}, -1 for the start.
+
+	Removed tracks still hold their positions in ids. Each new track goes:
+	- in place of a removed track with the same name, from its own folder or, when its folder is new,
+	  a folder with the same parent (renamed or converted)
+	- else after the last track from its folder
+	- else among the tracks of its nearest parent folder that has any, before the first
+	  folder sorting after it in natural path order, or after the last one
+	- else at the end
+	Tracks sharing a position keep natural folder order, then their order in new.
+	"""
+	folders = [folder_of(track_id) for track_id in ids]
+	runs: list[list] = []  # [first, last, folder] for consecutive tracks from one folder
+	for k, folder in enumerate(folders):
+		if runs and runs[-1][2] == folder:
+			runs[-1][1] = k
+		else:
+			runs.append([k, k, folder])
+	last_in_folder = {folder: last for _first, last, folder in runs}
+
+	# Folders holding tracks, and every folder above them
+	has_tracks: set[str] = set()
+	for folder in last_in_folder:
+		while folder and folder not in has_tracks:
+			has_tracks.add(folder)
+			folder = parent_folder(folder)
+
+	renamed: dict[tuple[str, str], int] = {}
+	for k in sorted(removed):
+		renamed.setdefault((parent_folder(folders[k]), name_of(ids[k])), k)
+
+	keys: dict[str, tuple] = {}
+
+	def key_of(folder: str) -> tuple:
+		if folder not in keys:
+			keys[folder] = natural_path_key(folder)
+		return keys[folder]
+
+	def scope_of(folder: str) -> str:
+		"""Nearest folder, from this one up, with tracks under it; "" when there's none."""
+		scope = folder
+		while scope and scope not in has_tracks:
+			scope = parent_folder(scope)
+		return scope
+
+	# Runs under each scope a new folder needs, gathered in one pass
+	scopes = {scope_of(folder_of(t)) for t in new if folder_of(t) not in last_in_folder} - {""}
+	scoped: dict[str, list[list]] = {scope: [] for scope in scopes}
+	for run in runs:
+		folder = run[2]
+		while folder:
+			if folder in scoped:
+				scoped[folder].append(run)
+			folder = parent_folder(folder)
+
+	folder_anchor: dict[str, int] = {}
+
+	def anchor_for(folder: str) -> int:
+		if folder in folder_anchor:
+			return folder_anchor[folder]
+		if folder in last_in_folder:
+			anchor = last_in_folder[folder]
+		else:
+			anchor = len(ids) - 1
+			key = key_of(folder)
+			for first, last, other in scoped.get(scope_of(folder), ()):
+				if key_of(other) > key:
+					anchor = first - 1
+					break
+				anchor = last
+		folder_anchor[folder] = anchor
+		return anchor
+
+	placed: dict[int, list[tuple[tuple, int, int]]] = {}
+	for seq, track_id in enumerate(new):
+		folder = folder_of(track_id)
+		match = (parent_folder(folder), name_of(track_id))
+		anchor = renamed.get(match)
+		# A folder that has other tracks keeps its own; names like "01.flac" repeat across albums
+		if anchor is not None and (folders[anchor] == folder or folder not in last_in_folder):
+			del renamed[match]
+		else:
+			anchor = anchor_for(folder)
+		placed.setdefault(anchor, []).append((key_of(folder), seq, track_id))
+	return {anchor: [track_id for _key, _seq, track_id in sorted(run)] for anchor, run in placed.items()}
 
 
 class _Handler(FileSystemEventHandler):

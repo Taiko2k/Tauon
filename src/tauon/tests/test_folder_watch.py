@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from tauon.t_modules.t_extra import TauonPlaylist
-from tauon.t_modules.t_folder_watch import FolderWatcher, settled_folder
+from tauon.t_modules.t_folder_watch import FolderWatcher, natural_path_key, place_new_tracks, settled_folder
 from tauon.t_modules.t_main import LoadClass, Tauon
 
 
@@ -128,8 +128,8 @@ def make_playlist(ids: list[int], uid: int = 1) -> TauonPlaylist:
 def stub():
 	library = {}
 
-	def track(track_id: int, folder: str) -> None:
-		library[track_id] = types.SimpleNamespace(parent_folder_path=folder)
+	def track(track_id: int, folder: str, name: str = "") -> None:
+		library[track_id] = types.SimpleNamespace(parent_folder_path=folder, filename=name or f"{track_id}.flac")
 
 	pctl = types.SimpleNamespace(
 		master_library=library, multi_playlist=[], active_playlist_viewing=0, active_playlist_playing=0,
@@ -140,8 +140,9 @@ def stub():
 		gui=types.SimpleNamespace(shift_selection=[], request_tracklist_redraw=lambda: None, request_frame=lambda: None),
 		prefs=types.SimpleNamespace(import_sort_tracks=True),
 		to_scan=[], thread_manager=MagicMock(), queue_import_resort=MagicMock(), reload=MagicMock(),
-		tree_view_box=MagicMock(), track=track)
+		tree_view_box=MagicMock(), track=track, in_import_order=MagicMock(return_value=True))
 	s.repair_playing_position_after_removals = Tauon.repair_playing_position_after_removals.__get__(s)
+	s.queue_folder_resorts = Tauon.queue_folder_resorts.__get__(s)
 	return s
 
 
@@ -169,7 +170,9 @@ def test_sync_keeps_order_and_places_new_tracks_with_their_folder(stub):
 	assert playlist.playlist_ids == [4, 8, 3, 2, 1, 6, 7]
 	assert playlist.playlist_ids[stub.pctl.playlist_playing_position] == 2
 	assert playlist.playlist_ids[stub.pctl.selected_in_playlist] == 1
-	stub.queue_import_resort.assert_called_once_with(1, [6, 7])
+	# Folders that grew are sorted whole; a lone new track needs no sort
+	resorted = sorted(call.args[1] for call in stub.queue_import_resort.call_args_list)
+	assert resorted == [[2, 1, 6], [4, 8]]
 
 
 def test_sync_only_touches_tracks_under_target(stub):
@@ -200,6 +203,94 @@ def test_sync_into_empty_playlist(stub):
 	stub.pctl.multi_playlist.append(playlist)
 	sync(stub, "/m", [1, 2])
 	assert playlist.playlist_ids == [1, 2]
+
+
+def plan(tracks: dict[int, str], ids: list[int], new: list[int], removed: tuple[int, ...] = ()) -> list[int]:
+	"""The playlist after placing new tracks and dropping removed positions. tracks: id -> "folder/name"."""
+	inserts = place_new_tracks(
+		ids, removed, new, lambda t: tracks[t].rsplit("/", 1)[0], lambda t: tracks[t].rsplit("/", 1)[1])
+	merged = inserts.get(-1, [])[:]
+	for k, track_id in enumerate(ids):
+		if k not in removed:
+			merged.append(track_id)
+		merged.extend(inserts.get(k, ()))
+	return merged
+
+
+def test_natural_path_key():
+	folders = ["/m/a/Disc 10", "/m/a/Disc 2", "/m/a", "/m/B", "/m/a b"]
+	assert sorted(folders, key=natural_path_key) == ["/m/a", "/m/a/Disc 2", "/m/a/Disc 10", "/m/a b", "/m/B"]
+
+
+def test_new_album_goes_with_its_artist_whatever_was_rescanned():
+	tracks = {1: "/m/A/x/1", 2: "/m/B/x/1", 3: "/m/B/z/1", 4: "/m/C/x/1", 5: "/m/B/y/1", 6: "/m/B/y/2"}
+	# Same answer whether the scan covered the artist or the whole root
+	assert plan(tracks, [1, 2, 3, 4], [5, 6]) == [1, 2, 5, 6, 3, 4]
+
+
+def test_new_artist_goes_in_path_order():
+	tracks = {1: "/m/Adele/x/1", 2: "/m/Coldplay/x/1", 3: "/m/Blur/x/1", 4: "/m/Zz/x/1"}
+	assert plan(tracks, [1, 2], [3]) == [1, 3, 2]
+	assert plan(tracks, [1, 2], [4]) == [1, 2, 4]
+
+
+def test_albums_by_different_artists_each_find_their_place():
+	tracks = {1: "/m/A/x/1", 2: "/m/B/x/1", 3: "/m/C/x/1", 4: "/m/A/y/1", 5: "/m/C/y/1"}
+	assert plan(tracks, [1, 2, 3], [4, 5]) == [1, 4, 2, 3, 5]
+
+
+def test_new_track_joins_its_album():
+	tracks = {1: "/m/A/x/1", 2: "/m/A/x/2", 3: "/m/B/x/1", 4: "/m/A/x/5"}
+	assert plan(tracks, [1, 2, 3], [4]) == [1, 2, 4, 3]
+
+
+def test_user_order_is_kept_around_new_tracks():
+	# The user put Zeta first; a new album lands before the first folder sorting after it
+	tracks = {1: "/m/A/Zeta/1", 2: "/m/A/Alpha/1", 3: "/m/A/Beta/1"}
+	assert plan(tracks, [1, 2], [3]) == [3, 1, 2]
+
+
+def test_renamed_files_and_folders_keep_their_place():
+	tracks = {
+		1: "/m/A/x/1", 2: "/m/A/old/01 Song", 3: "/m/A/old/02 Song", 4: "/m/B/x/1",
+		5: "/m/A/new/01 Song", 6: "/m/A/new/02 Song"}
+	# The only album under A, renamed: without matching it would move to the end of A's group
+	assert plan(tracks, [2, 3, 4], [5, 6], removed=(0, 1)) == [5, 6, 4]
+	assert plan(tracks, [1, 2, 3, 4], [5, 6], removed=(1, 2)) == [1, 5, 6, 4]
+
+
+def test_converted_files_keep_their_place():
+	tracks = {1: "/m/A/x/01.mp3", 2: "/m/A/x/02.mp3", 3: "/m/A/x/01.flac"}
+	inserts = place_new_tracks([1, 2], (0,), [3], lambda t: "/m/A/x", lambda t: tracks[t].rsplit("/", 1)[1].split(".")[0])
+	assert inserts == {0: [3]}
+
+
+def test_generic_names_dont_pull_tracks_into_another_album():
+	# x/01 was deleted while y, which already has tracks, gained its own 01
+	tracks = {1: "/m/A/x/01", 2: "/m/A/y/02", 3: "/m/A/y/01"}
+	assert plan(tracks, [1, 2], [3], removed=(0,)) == [2, 3]
+
+
+def test_loose_files_go_before_disc_folders():
+	tracks = {1: "/m/A/x/Disc 1/1", 2: "/m/A/x/Disc 2/1", 3: "/m/A/x/booklet track"}
+	assert plan(tracks, [1, 2], [3]) == [3, 1, 2]
+
+
+def test_nothing_related_appends_at_the_end():
+	tracks = {1: "/other/x/1", 2: "/m/A/x/1"}
+	assert plan(tracks, [1], [2]) == [1, 2]
+	assert plan(tracks, [], [2]) == [2]
+
+
+def test_resort_leaves_a_user_ordered_album_alone(stub):
+	for track_id, folder in ((1, "/m/a"), (2, "/m/a"), (3, "/m/a")):
+		stub.track(track_id, folder)
+	playlist = make_playlist([2, 1])
+	stub.pctl.multi_playlist.append(playlist)
+	stub.in_import_order.return_value = False
+	sync(stub, "/m", [1, 2, 3])
+	assert playlist.playlist_ids == [2, 1, 3]
+	stub.queue_import_resort.assert_not_called()  # Only the lone new track would be sorted
 
 
 def test_changed_since_scan(tmp_path):
