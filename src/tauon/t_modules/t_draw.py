@@ -503,7 +503,9 @@ class TDraw:
 				# real_bg = True
 				alpha_bg = True
 			else:
-				alpha_bg = False
+				# Off the image only the caller's blanket alpha_bg is dropped; a see-through
+				# background still needs transparent text
+				alpha_bg = bg.a < 246
 
 		if alpha_bg:
 			bg = ColourRGBA(0, 0, 0, 0)
