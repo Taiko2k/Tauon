@@ -395,7 +395,10 @@ def copy_gi_shared_libraries(destination: Path) -> None:
 		if source is None:
 			missing.append(name)
 			continue
-		shutil.copy2(source, destination / source.name)
+		# GI dlopens the soname, so a Linux copy under the versioned filename is
+		# never found and the host's library loads against the bundled glib
+		target = name if sys.platform.startswith("linux") else source.name
+		shutil.copy2(source, destination / target)
 	if missing:
 		raise RuntimeError(f"unable to locate GI shared libraries: {', '.join(missing)}")
 
@@ -543,6 +546,12 @@ def collect_linux_dependencies(bundle_root: Path, executable: Path, internal_roo
 			relative = os.path.relpath(library_directory, binary.parent)
 			rpath = f"$ORIGIN/{relative}"
 		run([patchelf, "--set-rpath", rpath, str(binary)])
+
+	# Host libraries can depend on glib (Fedora's freetype -> harfbuzz -> glib),
+	# and the first one imported would load the host glib under the bundled
+	# gobject and gio. Load the bundled glib at startup so they reuse it.
+	if (library_directory / "libglib-2.0.so.0").exists():
+		run([patchelf, "--add-needed", "libglib-2.0.so.0", str(executable)])
 
 
 def macho_files(bundle_root: Path) -> list[Path]:
