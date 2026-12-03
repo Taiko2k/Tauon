@@ -243,6 +243,10 @@ gl_get_current_context = tauon_native.gl_get_current_context
 gl_set_attribute = tauon_native.gl_set_attribute
 gl_create_context = tauon_native.gl_create_context
 gl_make_current = tauon_native.gl_make_current
+# Candy Factory's sky in GLSL on the OpenGL renderer (None from an older launcher)
+gl_sky_init = getattr(tauon_native, "gl_sky_init", None)
+gl_sky_render = getattr(tauon_native, "gl_sky_render", None)
+gl_sky_release = getattr(tauon_native, "gl_sky_release", None)
 
 
 def create_properties() -> dict[str, int]:

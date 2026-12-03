@@ -787,6 +787,13 @@ class GuiVar:
 	def delay_frame(self, t: float) -> None:
 		self.frame_callback_list.append(TestTimer(t))
 
+	def delay_skin_frame(self, t: float) -> None:
+		"""Like delay_frame, for a frame only Candy Factory's sky and live
+		regions need (the main loop runs a full frame if it can't do that)."""
+		timer = TestTimer(t)
+		timer.skin = True
+		self.frame_callback_list.append(timer)
+
 	def request_frame(self) -> None:
 		"""Request the main loop render a frame. The flag is flipped off at the
 		start of every frame, so calling this while drawing means "render
@@ -69661,11 +69668,15 @@ def main(holder: Holder) -> None:
 			except Exception:
 				logging.exception("Unknown exception trying to release player_lock")
 
+		skin_frame_wanted = False
 		if gui.frame_callback_list:
 			i = len(gui.frame_callback_list) - 1
 			while i >= 0:
 				if gui.frame_callback_list[i].test():
-					gui.request_frame()
+					if getattr(gui.frame_callback_list[i], "skin", False):
+						skin_frame_wanted = True
+					else:
+						gui.request_frame()
 					run_frame = True
 					del gui.frame_callback_list[i]
 				i -= 1
@@ -70809,6 +70820,16 @@ def main(holder: Holder) -> None:
 		if gui.pl_update and not gui.update:
 			gui.request_frame()
 
+		# Candy Factory: a frame only the sky and the bottom bar need reuses the
+		# last full frame's content; anything over them needs the full frame
+		skin_frame = False
+		if skin_frame_wanted and not gui.update and not resize_mode and not gui.lowered:
+			if (not inp.k_input and not inp.mouse_down and tauon.aero.skin_frame_ready()
+					and tauon.is_level_zero(include_menus=True) and not tauon.dream_room.active):
+				skin_frame = True
+			else:
+				gui.request_frame()
+
 		if gui.update and not resize_mode:
 			# Flip the request flag off at the start of the frame: any
 			# request_frame() made while drawing means "render another frame
@@ -70847,10 +70868,12 @@ def main(holder: Holder) -> None:
 			gui.backdrop = gui.have_art_bg or aero_on
 			if aero_on:
 				# Candy Factory: the sky, then the standard layout's glass panels
-				# (custom mode lays its own down in custom.render())
-				tauon.aero.begin_frame()
-				if not gui.custom_mode:
-					tauon.aero.draw_preset_panels()
+				# (custom mode lays its own down in custom.render()). Layered, they
+				# go on their own texture so skin frames can redraw them alone;
+				# the Dream Room shows main_texture by itself, so it stays whole
+				tauon.aero.begin_main_frame(
+					gui.main_texture, layered=gui.mode == GuiMode.MAIN and not tauon.dream_room.active and tauon.aero.skin_frames,
+					preset_panels=not gui.custom_mode)
 			elif gui.have_art_bg:
 				tauon.style_overlay.display(background=True)
 
@@ -73656,9 +73679,17 @@ def main(holder: Holder) -> None:
 				# Dream Room: compose the frame as a 3D scene with the UI on a
 				# monitor instead of blitting it fullscreen
 				tauon.dream_room.render()
+			elif aero_on and tauon.aero.layered:
+				tauon.aero.compose(gui.main_texture, gui.tracklist_texture_rect)
 			else:
 				sdl3.render_texture(renderer, gui.main_texture, None, gui.tracklist_texture_rect)
 
+			if gui.turbo:
+				gui.level_update = True
+
+		elif skin_frame and tauon.aero.render_skin_frame(gui.main_texture):
+			tauon.aero.compose(gui.main_texture, gui.tracklist_texture_rect)
+			gui.present = True
 			if gui.turbo:
 				gui.level_update = True
 
@@ -73691,7 +73722,10 @@ def main(holder: Holder) -> None:
 				sdl3.set_render_draw_color(renderer, 0, 0, 0, 0)
 				sdl3.render_clear(renderer)
 				sdl3.set_render_draw_blend_mode(renderer, sdl3.SDL_BLENDMODE_BLEND)
-				sdl3.render_texture(renderer, gui.main_texture, None, gui.tracklist_texture_rect)
+				if tauon.aero.active and tauon.aero.layered and tauon.aero.backdrop is not None:
+					tauon.aero.compose(gui.main_texture, gui.tracklist_texture_rect)
+				else:
+					sdl3.render_texture(renderer, gui.main_texture, None, gui.tracklist_texture_rect)
 				gui.present = True
 
 			# The level meter / spectrum / scrolling spectrogram are top-panel

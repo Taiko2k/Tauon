@@ -42,6 +42,7 @@ add_executable(tauon-native
 	src/tauon_native/main.cpp
 	src/tauon_native/native_render.cpp
 	src/tauon_native/native_scan.cpp
+	src/tauon_native/native_sky.cpp
 )
 
 target_compile_features(tauon-native PRIVATE cxx_std_17)

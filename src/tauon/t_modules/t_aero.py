@@ -611,6 +611,11 @@ class Aero:
 		self._sky_job_lock = threading.Lock()
 		self._sprite: _Tex | None = None
 		self._sky_drawn_key = None
+		# The sky and frost from GLSL on the OpenGL renderer, straight into
+		# _key_b every frame the sky moves (no keyframes); None: not tried yet
+		self.gpu_sky_enabled = True
+		self._gpu_sky: bool | None = None
+		self._sky_mode_logged: str | None = None
 		rnd = random.Random(7)
 		self.parts = [
 			{"x": rnd.random(), "y": rnd.random(), "r": 8 + rnd.random() ** 2 * 46,
@@ -657,6 +662,29 @@ class Aero:
 		self._catching = False
 		self._slosh = 0.0
 
+		# Layered frames: the sky and the glass panels go to `backdrop`, the rest
+		# to the main texture, so a frame that only moves the sky (and the
+		# bottom bar) can reuse everything else. See render_skin_frame()
+		self.skin_frames = True   # off: every frame is a full one (for comparisons)
+		self.backdrop = None
+		self._backdrop_size = 0
+		self.layered = False
+		self._in_backdrop = False
+		self._replaying = False
+		# Panels and live regions of the last full frame, replayed by skin frames
+		self._panels_drawn: list = []
+		self._live: list = []
+		self._live_depth = 0
+		self._skin_due = 0.0
+		# When the live regions asked to be redrawn (None: they're up to date)
+		self._live_due: float | None = None
+		# What the backdrop shows, so a skin frame can leave a still one alone
+		self._backdrop_sig = None
+		self._frame_size = (0, 0)
+		# The last full frame drew frosted sky into its content (a menu, dialog
+		# or tip), which a skin frame would leave behind the moving sky
+		self.content_frost = False
+
 		# Header rect for things drawn onto the top glass from outside it
 		self.header_rect: tuple[int, int, int, int] | None = None
 		# The compact playback panel's stand-in while the skin is on
@@ -697,10 +725,17 @@ class Aero:
 		self._misc.clear()
 		self._drop_sky_keys()
 		self._sky_size = (0, 0)
+		if self._gpu_sky and sdl3.gl_sky_release is not None:
+			sdl3.gl_sky_release()
+		self._gpu_sky = None
 		if self._sprite is not None:
 			sdl3.destroy_texture(self._sprite.tex)
 			self._sprite = None
 		self._sky_dirty = True
+		if self.backdrop is not None:
+			sdl3.destroy_texture(self.backdrop)
+			self.backdrop = None
+		self._frame_size = (0, 0)
 
 	# -- colours applied to the theme -------------------------------------------
 
@@ -1101,8 +1136,9 @@ class Aero:
 		self._sky_clock = self.motion_clock
 		return advance
 
-	def begin_frame(self) -> None:
-		"""Advance time, ease the palette and draw the sky. Call at the start
+	def begin_frame(self, paint: bool = True) -> None:
+		"""Advance time, ease the palette and draw the sky (unless not `paint`:
+		then the keyframes are only brought up to date). Call at the start
 		of every main-mode frame while the skin is active."""
 		now = time.monotonic()
 		dt = min(0.1, max(0.0, now - self._last))
@@ -1128,24 +1164,187 @@ class Aero:
 		self.panel_index = 0
 		self._glints = []
 		self.palette_moving = moving
-		self.draw_sky()
+		if paint:
+			self.draw_sky()
+		else:
+			self._prepare_sky()
 		# The sky keeps moving between keyframes (a cross-fade), so drift and
-		# colour changes both run at the fast rate
-		if moving or glinting or animate or filling or self.sky_settling():
-			self.schedule(self.FPS_AMBIENT)
+		# colour changes both run at the fast rate. A colour change or glint
+		# touches the content too; the sky, and the orb and bubbles while they
+		# sit in a live region (the bottom bar), are redrawn by skin frames
+		bar_live = bool(self._live)
+		if moving or glinting or (filling and not bar_live):
+			self.schedule(self.FPS_AMBIENT, skin=False)
+		elif animate or filling or self.sky_settling():
+			self.schedule(self.FPS_AMBIENT, skin=True, live=filling)
 		elif self.bubbles:
-			self.schedule(self.FPS)
+			self.schedule(self.FPS, skin=bar_live, live=True)
 
-	def schedule(self, fps: float) -> None:
+	def schedule(self, fps: float, skin: bool | None = None, live: bool | None = None) -> None:
 		"""Ask for the next frame of an animation running at about `fps`, unless
-		one is already due by then."""
+		one is already due by then. A skin frame (`skin`, by default whether a
+		live region is drawing) redraws only the sky, panels and, when `live`
+		(the same default) asked for them, the live regions."""
+		if skin is None:
+			skin = self._live_depth > 0
+		if live is None:
+			live = self._live_depth > 0
 		interval = self.frame_interval(fps)
 		now = time.monotonic()
 		due = now + interval
+		if live and (self._live_due is None or due < self._live_due):
+			self._live_due = due
+		if skin:
+			if now < self._skin_due <= due + 0.002 or now < self._due <= due + 0.002:
+				return
+			self._skin_due = due
+			self.gui.delay_skin_frame(interval)
+			return
 		if now < self._due <= due + 0.002:
 			return
 		self._due = due
 		self.gui.delay_frame(interval)
+
+	# -- layered frames ----------------------------------------------------------------
+
+	def _backdrop_tex(self):
+		size = self.gui.max_window_tex
+		if self.backdrop is None or self._backdrop_size != size:
+			if self.backdrop is not None:
+				sdl3.destroy_texture(self.backdrop)
+			self.backdrop = sdl3.create_texture(
+				self.renderer, sdl3.SDL_PIXELFORMAT_ARGB8888, sdl3.SDL_TEXTUREACCESS_TARGET, size, size)
+			sdl3.set_texture_blend_mode(self.backdrop, sdl3.SDL_BLENDMODE_NONE)
+			self._backdrop_size = size
+		return self.backdrop
+
+	def begin_main_frame(self, main_texture, layered: bool, preset_panels: bool) -> None:
+		"""Start a full main-mode frame: the sky and (standard layout) panels.
+		`layered` puts them on the backdrop, leaving the main texture clear
+		for the content; compose() puts the two together."""
+		self.layered = layered
+		if layered:
+			sdl3.set_render_target(self.renderer, self._backdrop_tex())
+			self._in_backdrop = True
+		# The live regions draw in this frame (begin_frame may ask for them again)
+		self._live_due = None
+		self.begin_frame()
+		self._backdrop_sig = self.sky_signature() if layered else None
+		# begin_frame read the last frame's live regions; this frame records its own
+		self._live = []
+		self._panels_drawn = []
+		self.content_frost = False
+		if preset_panels:
+			self.draw_preset_panels()
+		if layered:
+			self._in_backdrop = False
+			sdl3.set_render_target(self.renderer, main_texture)
+		self._frame_size = (self.tauon.window_size[0], self.tauon.window_size[1])
+
+	@contextmanager
+	def _backdrop_target(self):
+		"""Draw on the backdrop while layered (panels laid down from inside the
+		content, as the custom layout does)."""
+		if not self.layered or self._in_backdrop:
+			was = self._in_backdrop
+			self._in_backdrop = True
+			try:
+				yield
+			finally:
+				self._in_backdrop = was
+			return
+		prev = sdl3.get_render_target(self.renderer)
+		sdl3.set_render_target(self.renderer, self.backdrop)
+		self._in_backdrop = True
+		try:
+			yield
+		finally:
+			self._in_backdrop = False
+			sdl3.set_render_target(self.renderer, prev)
+
+	def live(self, rect, draw) -> None:
+		"""Draw a region that animates on its own (`draw()`), and keep it for
+		skin frames to redraw in the cached content. Nothing else may draw over
+		`rect` in a frame that allows skin frames."""
+		self._live.append((rect, draw))
+		self._live_depth += 1
+		try:
+			draw()
+		finally:
+			self._live_depth -= 1
+
+	def skin_frame_ready(self) -> bool:
+		"""Whether the last full frame's content can stand for this one."""
+		tauon = self.tauon
+		return (
+			self.active and self.layered and self.backdrop is not None
+			and self.gui.mode == GuiMode.MAIN and not self.content_frost
+			and self._frame_size == (tauon.window_size[0], tauon.window_size[1])
+			and self._backdrop_size == self.gui.max_window_tex)
+
+	def render_skin_frame(self, main_texture) -> bool:
+		"""A frame that moves only the sky: redraw the backdrop (sky, the last
+		full frame's panels) if it changed, and the live regions in the cached
+		content if they asked. False when neither needed it."""
+		r = self.renderer
+		self.begin_frame(paint=False)
+		sig = self.sky_signature()
+		changed = sig != self._backdrop_sig
+		if changed:
+			self._backdrop_sig = sig
+			sdl3.set_render_target(r, self.backdrop)
+			self._in_backdrop = True
+			self._replaying = True
+			try:
+				self.draw_sky()
+				self.panel_index = 0
+				for rect, tall, sheen_h in self._panels_drawn:
+					self.panel(rect, tall=tall, sheen_h=sheen_h)
+			finally:
+				self._replaying = False
+				self._in_backdrop = False
+		# Glints belong to full frames
+		self._glints = []
+		now = time.monotonic()
+		# Due half a refresh early, as frames are (frame_interval)
+		if self._live and self._live_due is not None and now >= self._live_due - 0.5 / self._refresh_hz:
+			changed = True
+			self._live_due = None
+			sdl3.set_render_target(r, main_texture)
+			fields = self.tauon.fields.field_array
+			n_fields = len(fields)
+			# A hover tip asked for here would show (or linger) at the next full
+			# frame without the bar having asked for it there
+			tips = [t for t in (getattr(self.tauon, "tool_tip", None), getattr(self.tauon, "tool_tip2", None))
+				if t is not None]
+			called = [t.called for t in tips]
+			for rect, draw in self._live:
+				x, y, w, h = rect
+				sdl3.set_render_clip_rect(r, None)
+				sdl3.set_render_draw_blend_mode(r, sdl3.SDL_BLENDMODE_NONE)
+				sdl3.set_render_draw_color(r, 0, 0, 0, 0)
+				sdl3.render_fill_rect(r, sdl3.FRect(x, y, w, h))
+				sdl3.set_render_draw_blend_mode(r, sdl3.SDL_BLENDMODE_BLEND)
+				self._live_depth += 1
+				try:
+					draw()
+				finally:
+					self._live_depth -= 1
+			# Its hover fields are already registered from the full frame
+			del fields[n_fields:]
+			for t, c in zip(tips, called):
+				t.called = c
+		sdl3.set_render_target(r, None)
+		return changed
+
+	def compose(self, main_texture, rect) -> None:
+		"""Put the frame on the current target: the backdrop, then the content
+		(premultiplied: it was drawn onto a clear texture)."""
+		r = self.renderer
+		sdl3.render_texture(r, self.backdrop, None, rect)
+		sdl3.set_texture_blend_mode(main_texture, sdl3.SDL_BLENDMODE_BLEND_PREMULTIPLIED)
+		sdl3.render_texture(r, main_texture, None, rect)
+		sdl3.set_texture_blend_mode(main_texture, sdl3.SDL_BLENDMODE_BLEND)
 
 	def frame_interval(self, fps: float) -> float:
 		"""Delay for about `fps` frames a second, kept to a whole number of display
@@ -1173,12 +1372,11 @@ class Aero:
 			"h1": self.h1, "h2": self.h2, "acc": self.acc, "mono": self.mono, "oacc": self.oacc,
 			"T": self.sky_t, "parts": [dict(p) for p in self.parts]}
 
-	def _paint_sky(self, lw: int, lh: int, snap: dict) -> tuple[Image.Image, Image.Image]:
-		"""The sky at low resolution, and its frosted copy, from a snapshot.
-
-		Everything here is Pillow's C code; per-pixel work never runs in
-		Python (lookup tables are 256 entries, and the bokeh sprites are
-		cached by size and strength). Runs on a worker thread."""
+	def _sky_layers(self, lw: int, lh: int, snap: dict) -> dict:
+		"""The sky's pieces at low resolution, from a snapshot: gradient stops,
+		glows (cx, cy, radius, rgb), ribbons (amplitude, base, phase, frequency,
+		strokes [(width, alpha)], rgb) and bokeh discs (left, top, diameter,
+		alpha), in sky pixels. Pillow and the GL shaders both paint from this."""
 		h1, h2, acc = snap["h1"], snap["h2"], snap["acc"]
 		T = snap["T"]
 		# Obsidian: the same sky with its colour eased out, a touch darker, its
@@ -1189,23 +1387,13 @@ class Aero:
 		def sat(v: float) -> float:
 			return _lerp(v, 0.10, m)
 
-		stops = _sky_stops(h1, h2, m)
-		col = Image.new("RGB", (1, lh))
-		px = col.load()
-		for yy in range(lh):
-			c = _stop_at(stops, (yy + 0.5) / lh)
-			px[0, yy] = (round(c[0] * 255), round(c[1] * 255), round(c[2] * 255))
-		img = col.resize((lw, lh), Image.Resampling.NEAREST)
-
-		# Blooms, added ('lighter'): an inverted radial falloff, coloured
-		blooms = (
+		# Glows, added ('lighter'): an inverted radial falloff, coloured
+		blooms = []
+		for i_b, (bx, by, br, bh, ba) in enumerate((
 			(0.2 + 0.08 * math.sin(T * 0.11), 0.25 + 0.06 * math.cos(T * 0.09), 0.6, h1 + 15, 0.26),
 			(0.82 + 0.06 * math.cos(T * 0.07), 0.78 + 0.05 * math.sin(T * 0.12), 0.65, h2, 0.30),
 			(0.55 + 0.1 * math.sin(T * 0.05 + 2), 0.08, 0.45, acc + 25, 0.20),
-		)
-		for i_b, (bx, by, br, bh, ba) in enumerate(blooms):
-			R = br * lw
-			falloff = self._falloff((lw, lh), bx * lw, by * lh, R)
+		)):
 			c = hsl(bh, 0.95, 0.55)
 			c = (c[0] * ba, c[1] * ba, c[2] * ba)
 			if m > 0:
@@ -1216,35 +1404,12 @@ class Aero:
 					o = hsl(_hue_lerp(bh, 215, m), sat(0.95), 0.46)
 					oa = ba * 0.45
 				c = tuple(_lerp(c[i], o[i] * oa, m) for i in range(3))
-			img = ImageChops.add(img, Image.merge("RGB", [falloff.point(_lut(c[i])) for i in range(3)]))
+			blooms.append((bx * lw, by * lh, br * lw, c))
 
-		# Light ribbons, added. Drawn at 4x for antialiasing: at 2x their edges
-		# moved in visible half-pixel steps
-		ss = 4
+		# Light ribbons, added: three strokes sharing a centre line
+		ribbons = []
 		for k in range(3):
-			amp = lh * (0.1 + 0.05 * k)
-			base = lh * (0.42 + 0.17 * k)
-			ph = T * (0.15 + 0.05 * k) + k * 2
-			freq = (1.4 + k * 0.5) / lw * math.pi
 			hue = acc if k == 1 else h1 + 20 * k
-			pts = []
-			xx = -10.0
-			while xx <= lw + 10:
-				yy = base + math.sin(xx * freq + ph) * amp + math.sin(xx * freq * 2.3 - ph * 1.3) * amp * 0.35 - xx * 0.14
-				pts.append((xx * ss, yy * ss))
-				xx += 2
-			# The three strokes share a centre line, so each narrower one lies
-			# inside the last: filling them in turn with the running total of
-			# their alphas adds them in one layer
-			lay = Image.new("L", (lw * ss, lh * ss), 0)
-			draw = ImageDraw.Draw(lay)
-			total = 0.0
-			for width, alpha in ((14 - 3 * k, 0.10), (5, 0.17), (1.2, 0.45)):
-				total += alpha
-				# Each stroke is one filled outline: a polyline leaves gaps at
-				# its joints, and round joints cost a pie slice per point
-				draw.polygon(_stroke_outline(pts, max(1.0, width * ss) / 2), fill=round(255 * total))
-			acc_l = lay.reduce(ss)
 			c = hsl(hue, 0.90, 0.65)
 			if m > 0:
 				if k == 1:
@@ -1252,17 +1417,66 @@ class Aero:
 				else:
 					o = hsl(215, 0.10, 0.78, 0.5)
 				c = tuple(_lerp(c[i], o[i] * o[3], m) for i in range(3))
-			img = ImageChops.add(img, Image.merge("RGB", [acc_l.point(_lut(c[i])) for i in range(3)]))
+			ribbons.append((
+				lh * (0.1 + 0.05 * k), lh * (0.42 + 0.17 * k), T * (0.15 + 0.05 * k) + k * 2,
+				(1.4 + k * 0.5) / lw * math.pi, ((14 - 3 * k, 0.10), (5, 0.17), (1.2, 0.45)), c[:3]))
 
-		# Frost: the sky with its bokeh, blurred 22px and saturated 1.7
-		bok = Image.new("L", (lw, lh), 0)
+		bokeh = []
 		for p in snap["parts"]:
 			a = p["a"] * 0.42 * (1 - 0.35 * m) * (0.6 + 0.4 * math.sin(T * 0.6 + p["ph"]))
 			r = p["r"] / self.SKY_DIV
 			left = p["x"] * lw + math.sin(T * 0.3 + p["ph"]) * 14 / self.SKY_DIV - r
-			top = p["y"] * lh - r
+			bokeh.append((left, p["y"] * lh - r, max(2, round(r * 2)), a))
+		return {"stops": _sky_stops(h1, h2, m), "blooms": blooms, "ribbons": ribbons, "bokeh": bokeh}
+
+	def _paint_sky(self, lw: int, lh: int, snap: dict) -> tuple[Image.Image, Image.Image]:
+		"""The sky at low resolution, and its frosted copy, from a snapshot.
+
+		Everything here is Pillow's C code; per-pixel work never runs in
+		Python (lookup tables are 256 entries, and the bokeh sprites are
+		cached by size and strength). Runs on a worker thread."""
+		layers = self._sky_layers(lw, lh, snap)
+		stops = layers["stops"]
+		col = Image.new("RGB", (1, lh))
+		px = col.load()
+		for yy in range(lh):
+			c = _stop_at(stops, (yy + 0.5) / lh)
+			px[0, yy] = (round(c[0] * 255), round(c[1] * 255), round(c[2] * 255))
+		img = col.resize((lw, lh), Image.Resampling.NEAREST)
+
+		for cx, cy, R, c in layers["blooms"]:
+			falloff = self._falloff((lw, lh), cx, cy, R)
+			img = ImageChops.add(img, Image.merge("RGB", [falloff.point(_lut(c[i])) for i in range(3)]))
+
+		# Drawn at 4x for antialiasing: at 2x their edges moved in visible
+		# half-pixel steps
+		ss = 4
+		for amp, base, ph, freq, strokes, c in layers["ribbons"]:
+			pts = []
+			xx = -10.0
+			while xx <= lw + 10:
+				yy = base + math.sin(xx * freq + ph) * amp + math.sin(xx * freq * 2.3 - ph * 1.3) * amp * 0.35 - xx * 0.14
+				pts.append((xx * ss, yy * ss))
+				xx += 2
+			# The strokes share a centre line, so each narrower one lies inside
+			# the last: filling them in turn with the running total of their
+			# alphas adds them in one layer
+			lay = Image.new("L", (lw * ss, lh * ss), 0)
+			draw = ImageDraw.Draw(lay)
+			total = 0.0
+			for width, alpha in strokes:
+				total += alpha
+				# Each stroke is one filled outline: a polyline leaves gaps at
+				# its joints, and round joints cost a pie slice per point
+				draw.polygon(_stroke_outline(pts, max(1.0, width * ss) / 2), fill=round(255 * total))
+			acc_l = lay.reduce(ss)
+			img = ImageChops.add(img, Image.merge("RGB", [acc_l.point(_lut(c[i])) for i in range(3)]))
+
+		# Frost: the sky with its bokeh, blurred 22px and saturated 1.7
+		bok = Image.new("L", (lw, lh), 0)
+		for left, top, d, a in layers["bokeh"]:
 			x, y = math.floor(left), math.floor(top)
-			spr = self._bokeh_sprite(max(2, round(r * 2)), a, left - x, top - y)
+			spr = self._bokeh_sprite(d, a, left - x, top - y)
 			box = (x, y, x + spr.width, y + spr.height)
 			if box[2] <= 0 or box[3] <= 0 or box[0] >= lw or box[1] >= lh:
 				continue
@@ -1283,8 +1497,40 @@ class Aero:
 		)
 		frost = frost.convert("RGB", matrix)
 		# A touch of softening so the 5x bilinear stretch reads as a smooth wash
-		img = img.filter(ImageFilter.GaussianBlur(0.6))
+		img = img.filter(ImageFilter.GaussianBlur(self.SKY_SOFTEN))
 		return img, frost
+
+	SKY_SOFTEN = 0.6   # sky pixels of blur on the shown sky
+	GL_SKY_PARAMS = 202
+
+	def _sky_gl_params(self, lw: int, lh: int, snap: dict) -> list[float]:
+		"""The shaders' parameter block (native_sky.cpp's layout)."""
+		layers = self._sky_layers(lw, lh, snap)
+		stops = layers["stops"]
+		p: list[float] = [t for t, _c in stops]
+		for _t, c in stops:
+			p += c[:3]
+		for cx, cy, R, _c in layers["blooms"]:
+			p += (cx, cy, max(1e-3, R), 0.0)
+		for *_b, c in layers["blooms"]:
+			p += c[:3]
+		ribbons = layers["ribbons"]
+		for amp, base, ph, freq, _s, _c in ribbons:
+			p += (amp, base, ph, freq)
+		for rib in ribbons:
+			# Pillow strokes at 4x, at least a big pixel wide
+			p += [max(0.25, width) / 2 for width, _a in rib[4]] + [0.0]
+		for rib in ribbons:
+			p += [a for _w, a in rib[4]] + [0.0]
+		for rib in ribbons:
+			p += rib[5]
+		bokeh = layers["bokeh"][:30]
+		p.append(float(len(bokeh)))
+		for left, top, d, a in bokeh:
+			p += (left + d / 2, top + d / 2, d / 2, a)
+		p += [0.0] * (4 * (30 - len(bokeh)))
+		p += (self.FROST_BLUR / self.SKY_DIV, self.FROST_SAT, self.SKY_SOFTEN)
+		return [float(v) for v in p]
 
 	def _falloff(self, size: tuple[int, int], cx: float, cy: float, R: float) -> Image.Image:
 		"""'L' image, 255 at (cx, cy) falling linearly to 0 at radius R. The
@@ -1352,7 +1598,8 @@ class Aero:
 			result = (gen, None, None)
 		with self._sky_job_lock:
 			self._sky_job_result = result
-		self.gui.request_frame()
+		# Only the sky changes; a full frame follows if a skin frame can't do
+		self.gui.delay_skin_frame(0)
 
 	def sky_blend(self) -> float:
 		"""How far the shown sky is from keyframe A to B (0-1)."""
@@ -1401,6 +1648,8 @@ class Aero:
 
 	def frost_layers(self) -> list[tuple[object, float]]:
 		"""(frost texture, alpha) to draw in order: A, then B faded over it."""
+		if not self._in_backdrop:
+			self.content_frost = True
 		if self._key_b is None:
 			return []
 		f = self.sky_blend()
@@ -1408,17 +1657,89 @@ class Aero:
 			return [(self._key_b[1], 1.0)]
 		return [(self._key_a[1], 1.0), (self._key_b[1], f)]
 
-	def draw_sky(self) -> None:
-		"""Bring the sky keyframes up to date and paint the sky across the
-		window."""
-		ww, wh = self.tauon.window_size[0], self.tauon.window_size[1]
+	def _prepare_sky(self) -> None:
+		"""Bring the sky keyframes up to date."""
 		lw, lh = self._sky_dims()
 		if (lw, lh) != self._sky_size:
 			self._drop_sky_keys()
 			self._sky_job = None
 			self._sky_size = (lw, lh)
 			self._sky_dirty = True
+		if self._use_gpu_sky() and self._render_gpu_sky(lw, lh):
+			return
 		self._update_sky_keys(lw, lh)
+
+	def _use_gpu_sky(self) -> bool:
+		if not self.gpu_sky_enabled:
+			if self._gpu_sky and self._sky_job is None:
+				# Back to Pillow keyframes, from a fresh first paint
+				self._drop_sky_keys()
+				self._gpu_sky = None
+			self._log_sky_mode("CPU", "GPU sky turned off")
+			return False
+		if self._gpu_sky is None:
+			self._gpu_sky = False
+			if sdl3.gl_sky_init is None:
+				self._log_sky_mode("CPU", "launcher has no GPU sky")
+				return False
+			error = sdl3.gl_sky_init(self.renderer)
+			if error:
+				self._log_sky_mode("CPU", error)
+				return False
+			# A keyframe still painting is for the Pillow sky
+			self._drop_sky_keys()
+			self._sky_job = None
+			self._sky_dirty = True
+			self._gpu_sky = True
+			self._log_sky_mode("GPU", "OpenGL shaders")
+		return self._gpu_sky
+
+	def _log_sky_mode(self, mode: str, reason: str) -> None:
+		"""Say which painter the sky uses, once per change."""
+		if getattr(self, "_sky_mode_logged", None) == mode:
+			return
+		self._sky_mode_logged = mode
+		if mode == "GPU":
+			logging.info("Candy Factory: sky painted on the GPU (%s)", reason)
+		else:
+			logging.info("Candy Factory: sky painted on the CPU by Pillow (%s)", reason)
+
+	def _render_gpu_sky(self, lw: int, lh: int) -> bool:
+		"""Paint the sky and frost on the GPU when they've moved. False (and
+		Pillow from then on) if that fails."""
+		if self._key_b is not None and not self._sky_dirty:
+			return True
+		if self._key_b is None:
+			self._key_b = [self._target_tex(lw, lh), self._target_tex(lw, lh)]
+		params = self._sky_gl_params(lw, lh, self._sky_snapshot())
+		error = sdl3.gl_sky_render(self.renderer, self._key_b[0], self._key_b[1], lw, lh, params)
+		if error:
+			logging.warning("Candy Factory: GPU sky failed, falling back to the CPU (%s)", error)
+			self._sky_mode_logged = "CPU"
+			self._drop_sky_keys()
+			self._gpu_sky = False
+			self._sky_dirty = True
+			return False
+		self._sky_dirty = False
+		return True
+
+	def _target_tex(self, w: int, h: int):
+		tex = sdl3.create_texture(self.renderer, sdl3.SDL_PIXELFORMAT_ARGB8888, sdl3.SDL_TEXTUREACCESS_TARGET, w, h)
+		sdl3.set_texture_scale_mode(tex, sdl3.SDL_SCALEMODE_LINEAR)
+		sdl3.set_texture_blend_mode(tex, sdl3.SDL_BLENDMODE_NONE)
+		return tex
+
+	def sky_signature(self) -> tuple:
+		"""Everything the painted sky and the panels' frost depend on."""
+		keys = tuple(id(k) for k in (self._key_a, self._key_b))
+		return (self.sky_t, keys, self.sky_blend(), self.h1, self.h2, self.acc, self.mono, self.oacc,
+			self.tauon.window_size[0], self.tauon.window_size[1])
+
+	def draw_sky(self) -> None:
+		"""Bring the sky keyframes up to date and paint the sky across the
+		window."""
+		self._prepare_sky()
+		ww, wh = self.tauon.window_size[0], self.tauon.window_size[1]
 		r = self.renderer
 		dst = sdl3.FRect(0, 0, ww, wh)
 		f = self.sky_blend()
@@ -1742,7 +2063,15 @@ class Aero:
 
 	def panel(self, rect: tuple[float, float, float, float], tall: bool = False,
 			sheen_h: float | None = None) -> None:
-		"""One floating glass panel: shadow, frost, tint, sheen, rims, glint."""
+		"""One floating glass panel: shadow, frost, tint, sheen, rims, glint.
+		Layered, it goes on the backdrop whatever is drawing."""
+		if not self._replaying:
+			self._panels_drawn.append((rect, tall, sheen_h))
+		with self._backdrop_target():
+			self._panel(rect, tall, sheen_h)
+
+	def _panel(self, rect: tuple[float, float, float, float], tall: bool,
+			sheen_h: float | None) -> None:
 		x, y, w, h = (round(v) for v in rect)
 		if w < 4 or h < 4:
 			return
@@ -3463,8 +3792,11 @@ class Aero:
 		tauon.custom._draw_offscreen(_PresetTop(row), gx, y, gw, row, True)
 
 	def render_preset_bottom(self) -> None:
+		"""The bottom bar, a live region: its seek tube, orb and clock move
+		every skin frame without the rest of the window being redrawn."""
 		x, y, w, h = self.bottom_glass_rect()
-		self.tauon.custom._draw_offscreen(_PresetBottom(), x, y, w, h, True)
+		bar = _PresetBottom()
+		self.live((x, y, w, h), lambda: self.tauon.custom._draw_offscreen(bar, x, y, w, h, True))
 
 
 class _PresetTop:
