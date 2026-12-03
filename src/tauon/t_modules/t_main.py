@@ -21221,7 +21221,8 @@ class Tauon:
 			else:
 				self.gui.heart_fields.append(rect)
 
-		if allow_input and input_in_bounds and self.coll(rect) and (self.inp.mouse_click or ((isolated or self.is_level_zero()) and not getattr(self.inp, "quick_drag", False))):
+		# Dialogs and menus over the tracklist take the click, not the stars behind them
+		if allow_input and input_in_bounds and self.coll(rect) and (isolated or self.is_level_zero()) and (self.inp.mouse_click or not getattr(self.inp, "quick_drag", False)):
 			if not isolated:
 				self.gui.request_tracklist_redraw()
 			pp = self.inp.mouse_position[0] - x
