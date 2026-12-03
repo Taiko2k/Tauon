@@ -43,6 +43,7 @@
 #if !defined(_WIN32)
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -2071,6 +2072,11 @@ int run_python(NativeState& state, int argc, char** argv) {
 	if (!PyStatus_Exception(status)) {
 		status = PyConfig_SetBytesArgv(&config, argc, argv);
 	}
+#if !defined(_WIN32)
+	// The isolated config skips Python's signal setup, so SIGPIPE would kill
+	// the process silently, e.g. when a firewall drops a socket (#2472)
+	signal(SIGPIPE, SIG_IGN);
+#endif
 	if (!PyStatus_Exception(status)) {
 		status = Py_InitializeFromConfig(&config);
 	}
