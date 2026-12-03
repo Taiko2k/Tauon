@@ -2736,8 +2736,7 @@ class Aero:
 
 	# -- the liquid play orb ------------------------------------------------------------
 
-	# Total play time (seconds) that fills the orb: the scrobble threshold,
-	# half the track or this, whichever is less
+	# Total play time (seconds) that fills the orb
 	PLAYTIME_FULL = 240.0
 	CATCH_UP = 0.5     # orbs per second the level moves after a track change
 	DRAIN_TIME = 1.5   # seconds to drain a full orb when playback stops
@@ -2751,8 +2750,7 @@ class Aero:
 		track = pctl.playing_object()
 		if track is None:
 			return 0.0
-		full = min(track.length / 2, self.PLAYTIME_FULL) if track.length > 0 else self.PLAYTIME_FULL
-		return min(1.0, self.tauon.star_store.get(track.index) / full)
+		return min(1.0, self.tauon.star_store.get(track.index) / self.PLAYTIME_FULL)
 
 	def _step_fill(self, dt: float) -> bool:
 		"""Move the liquid toward the playing track's total play time (a
