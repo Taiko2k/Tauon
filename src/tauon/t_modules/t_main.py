@@ -337,6 +337,7 @@ from tauon.t_modules.t_scrobble_queue import (  # noqa: E402
 	QUEUE_FILENAME,
 	SERVER_PLAYS,
 	SERVICE_NAMES,
+	SONOSPHERE,
 	Outcome,
 	PendingScrobble,
 	RetryBackoff,
@@ -2855,6 +2856,7 @@ class PlayerCtl:
 		self.sm: CDLL | None                  = self.bag.sm
 		self.lastfm: LastFMapi                = LastFMapi(tauon=tauon, pctl=self)
 		self.librefm: LastFMapi               = LastFMapi(tauon=tauon, pctl=self, libre=True)
+		self.sonosphere: LastFMapi            = LastFMapi(tauon=tauon, pctl=self, service=SONOSPHERE)
 		self.lfm_scrobbler: LastScrob         = LastScrob(tauon=tauon, pctl=self)
 		self.artist_info_box: ArtistInfoBox   = ArtistInfoBox(tauon=tauon, pctl=self)
 		self.artist_list_box: ArtistList      = ArtistList(tauon=tauon, pctl=self)
@@ -5524,10 +5526,30 @@ class PlayerCtl:
 			value.found = True
 		self.gui.request_tracklist_redraw()
 
+def _make_sonosphere_network(
+	api_key: str = "",
+	api_secret: str = "",
+	session_key: str = "",
+) -> LibreFMNetwork:
+	"""Return a pylast network configured for Sonosphere's Last.fm-compatible API."""
+	network = pylast.LibreFMNetwork(
+		api_key=api_key,
+		api_secret=api_secret,
+		session_key=session_key,
+	)
+	network.name = "Sonosphere"
+	network.homepage = "https://sonosphere.fm"
+	network.ws_server = ("sonosphere.fm", "/2.0/")
+	network.domain_names = {lang: "sonosphere.fm" for lang in network.domain_names}
+	return network
+
+
 class LastFMapi:
-	def __init__(self, tauon: Tauon, pctl: PlayerCtl, libre: bool = False) -> None:
-		self.libre: bool = libre
-		self.name: str = "Libre.fm" if libre else "Last.fm"
+	def __init__(self, tauon: Tauon, pctl: PlayerCtl, libre: bool = False, service: str | None = None) -> None:
+		self.service: str = service or (LIBREFM if libre else LASTFM)
+		self.libre: bool = self.service == LIBREFM
+		self.sonosphere: bool = self.service == SONOSPHERE
+		self.name: str = SERVICE_NAMES.get(self.service, "Last.fm")
 		self.tauon: Tauon = tauon
 		self.star_store: StarStore = pctl.star_store
 		self.show_message = tauon.show_message
@@ -5564,36 +5586,60 @@ class LastFMapi:
 		self.request_gap_lock = threading.Lock()
 		self.request_next_slot = 0.0
 
+	@property
+	def api_key(self) -> str:
+		if self.sonosphere:
+			return self.prefs.sonosphere_api_key.strip()
+		return self.API_KEY
+
+	@property
+	def api_secret(self) -> str:
+		if self.sonosphere:
+			return self.prefs.sonosphere_api_secret.strip()
+		return self.API_SECRET
+
 	# Each service keeps its own account and scrobble toggle in prefs
 	@property
 	def token(self) -> str | None:
+		if self.sonosphere:
+			return self.prefs.sonosphere_token
 		return self.prefs.libre_fm_token if self.libre else self.prefs.last_fm_token
 
 	@token.setter
 	def token(self, value: str | None) -> None:
-		if self.libre:
+		if self.sonosphere:
+			self.prefs.sonosphere_token = value
+		elif self.libre:
 			self.prefs.libre_fm_token = value
 		else:
 			self.prefs.last_fm_token = value
 
 	@property
 	def username(self) -> str:
+		if self.sonosphere:
+			return self.prefs.sonosphere_username
 		return self.prefs.libre_fm_username if self.libre else self.prefs.last_fm_username
 
 	@username.setter
 	def username(self, value: str) -> None:
-		if self.libre:
+		if self.sonosphere:
+			self.prefs.sonosphere_username = value
+		elif self.libre:
 			self.prefs.libre_fm_username = value
 		else:
 			self.prefs.last_fm_username = value
 
 	@property
 	def enabled(self) -> bool:
+		if self.sonosphere:
+			return self.prefs.auto_sonosphere
 		return self.prefs.auto_libre_fm if self.libre else self.prefs.auto_lfm
 
 	@enabled.setter
 	def enabled(self, value: bool) -> None:
-		if self.libre:
+		if self.sonosphere:
+			self.prefs.auto_sonosphere = value
+		elif self.libre:
 			self.prefs.auto_libre_fm = value
 		else:
 			self.prefs.auto_lfm = value
@@ -5607,9 +5653,11 @@ class LastFMapi:
 			self.enabled = False
 		return None
 
-	def get_network(self) -> type[LibreFMNetwork | LastFMNetwork]:
+	def get_network(self) -> Callable[..., LibreFMNetwork | LastFMNetwork]:
 		if self.libre:
 			return pylast.LibreFMNetwork
+		if self.sonosphere:
+			return _make_sonosphere_network
 		return pylast.LastFMNetwork
 
 	def auth1(self) -> None:
@@ -5618,8 +5666,9 @@ class LastFMapi:
 			self.show_message(_("Optional module python-pylast not installed"), mode="warning")
 			return
 
-		if self.network is None:
-			self.no_user_connect()
+		if self.network is None or self.sonosphere:
+			if not self.no_user_connect():
+				return
 
 		self.sg = pylast.SessionKeyGenerator(self.network)
 		try:
@@ -5646,8 +5695,8 @@ class LastFMapi:
 			# session_key = self.sg.get_web_auth_session_key(self.url)
 			session_key, username = self.sg.get_web_auth_session_key_username(self.url)
 			self.token = session_key
-			self.network = self.get_network()(api_key=self.API_KEY, api_secret=
-			self.API_SECRET, session_key=self.token)
+			self.network = self.get_network()(
+				api_key=self.api_key, api_secret=self.api_secret, session_key=self.token)
 			# user = self.network.get_authenticated_user()
 			# username = user.get_name()
 			self.username = username
@@ -5660,13 +5709,15 @@ class LastFMapi:
 				logging.exception("Unknown error")
 				self.show_message(_("Error"), _("Unknown error."), mode="error")
 
-		if not self.enabled:
+		if self.token and not self.enabled:
 			self.toggle_enabled()
 
 	def auth3(self) -> None:
 		"""Used for 'logout'"""
 		self.token = None
 		self.username = ""
+		self.sg = None
+		self.url = None
 		self.show_message(_("Logout will complete on app restart."))
 
 	def connect(self, m_notify: bool = True) -> bool | None:
@@ -5678,7 +5729,14 @@ class LastFMapi:
 				self.show_message(_("Already connected to {service}").format(service=self.name))
 			return True
 
-		if self.token is None:
+		if self.sonosphere and (not self.api_key or not self.api_secret):
+			if m_notify:
+				self.show_message(
+					_("Missing {service} API credentials").format(service=self.name),
+					_("Enter an API key and shared secret in settings"), mode="warning")
+			return False
+
+		if not self.token:
 			self.show_message(_("No {service} account registered").format(service=self.name), _("Authorise an account in settings"), mode="info")
 			return None
 
@@ -5686,7 +5744,7 @@ class LastFMapi:
 
 		try:
 			self.network = self.get_network()(
-				api_key=self.API_KEY, api_secret=self.API_SECRET, session_key=self.token)  # , username=lfm_username, password_hash=lfm_hash)
+				api_key=self.api_key, api_secret=self.api_secret, session_key=self.token)  # , username=lfm_username, password_hash=lfm_hash)
 
 			self.connected = True
 			if m_notify:
@@ -5705,6 +5763,8 @@ class LastFMapi:
 		self.prefs.scrobble_hold ^= True
 
 	def details_ready(self) -> bool:
+		if self.sonosphere:
+			return bool(self.token and self.api_key and self.api_secret)
 		return bool(self.token)
 
 	def last_fm_only_connect(self) -> bool:
@@ -5723,14 +5783,19 @@ class LastFMapi:
 	def no_user_connect(self) -> bool:
 		if not self.last_fm_enable:
 			return False
+		if self.sonosphere and (not self.api_key or not self.api_secret):
+			self.show_message(
+				_("Missing {service} API credentials").format(service=self.name),
+				_("Enter an API key and shared secret in settings"), mode="warning")
+			return False
 		try:
-			self.network = self.get_network()(api_key=self.API_KEY, api_secret=self.API_SECRET)
+			self.network = self.get_network()(api_key=self.api_key, api_secret=self.api_secret)
 			logging.info("Connection appears successful")
 			return True
 
 		except Exception as e:
-			logging.exception("Error communicating with Last.fm network")
-			self.show_message(_("Error communicating with Last.fm network"), describe_error(e), mode="warning")
+			logging.exception(f"Error communicating with {self.name} network")
+			self.show_message(_("Error communicating with {service} network").format(service=self.name), describe_error(e), mode="warning")
 			return False
 
 	# Last.fm's maximum page size for user.getRecentTracks
@@ -5742,7 +5807,7 @@ class LastFMapi:
 	LOVES_PAGE_SIZE = 1000
 
 	def scrobble_scan_workers(self) -> int:
-		return 2 if self.libre else 4
+		return 2 if (self.libre or self.sonosphere) else 4
 
 	def get_all_scrobbles(self) -> None:
 		self.scanning_scrobbles = True
@@ -5954,8 +6019,8 @@ class LastFMapi:
 	def sync_pull_love(self, track_object: TrackClass) -> None:
 		if not self.prefs.lastfm_pull_love or not (track_object.artist and track_object.title):
 			return
-		# Last.fm is the love source when both services scrobble
-		if self.libre and self.tauon.lastfm.enabled:
+		# Last.fm is the love source when multiple services scrobble
+		if (self.libre or self.sonosphere) and self.tauon.lastfm.enabled:
 			return
 		if not self.last_fm_enable:
 			return
@@ -6493,7 +6558,10 @@ class LastScrob:
 
 	def scrobble_services(self) -> dict[str, LastFMapi]:
 		"""Last.fm-style services that are switched on and have an account, by queue tag."""
-		services = {"lfm": self.tauon.lastfm, "libre": self.tauon.librefm}
+		services = {LASTFM: self.tauon.lastfm, LIBREFM: self.tauon.librefm}
+		sonosphere = getattr(self.tauon, "sonosphere", None)
+		if sonosphere is not None:
+			services[SONOSPHERE] = sonosphere
 		return {tag: api for tag, api in services.items() if api.enabled and (api.connected or api.details_ready())}
 
 	def start_queue(self) -> None:
@@ -6536,7 +6604,7 @@ class LastScrob:
 
 	def sender_for(self, service: str) -> tuple[Callable[[list[PendingScrobble]], list[Outcome]] | None, int]:
 		"""The submit function for a service and its batch size; None once it is switched off."""
-		if service in (LASTFM, LIBREFM):
+		if service in (LASTFM, LIBREFM, SONOSPHERE):
 			api = self.scrobble_services().get(service)
 			return (api.submit_scrobbles if api else None), 50
 		if service == LISTENBRAINZ:
@@ -8817,6 +8885,7 @@ class Tauon:
 		self.star_store:                           StarStore = self.pctl.star_store
 		self.lastfm:                               LastFMapi = self.pctl.lastfm
 		self.librefm:                              LastFMapi = self.pctl.librefm
+		self.sonosphere:                           LastFMapi = self.pctl.sonosphere
 		self.lfm_scrobbler:                        LastScrob = self.pctl.lfm_scrobbler
 		self.artist_list_box:                     ArtistList = self.pctl.artist_list_box
 		self.touch_input_tracker:          TouchInputTracker = TouchInputTracker(tauon=self)
@@ -8922,6 +8991,9 @@ class Tauon:
 
 		self.text_maloja_url: TextBox2 = TextBox2(tauon=self)
 		self.text_maloja_key: TextBox2 = TextBox2(tauon=self)
+
+		self.text_sonosphere_key: TextBox2 = TextBox2(tauon=self)
+		self.text_sonosphere_secret: TextBox2 = TextBox2(tauon=self)
 
 		self.text_sat_url:      TextBox2 = TextBox2(tauon=self)
 		self.text_sat_playlist: TextBox2 = TextBox2(tauon=self)
@@ -16661,7 +16733,7 @@ class Tauon:
 		self.gui.level_meter_colour_mode = 2
 
 	def last_fm_menu_deco(self) -> Decorator:
-		lastfm_style = self.prefs.auto_lfm or self.prefs.auto_libre_fm
+		lastfm_style = self.prefs.auto_lfm or self.prefs.auto_libre_fm or self.prefs.auto_sonosphere
 		if self.prefs.scrobble_hold:
 			if not lastfm_style and self.lb.enable:
 				line = _("ListenBrainz is Paused")
@@ -16681,6 +16753,7 @@ class Tauon:
 		return bool(
 			(self.prefs.auto_lfm and self.prefs.last_fm_token is not None)
 			or (self.prefs.auto_libre_fm and self.prefs.libre_fm_token is not None)
+			or (self.prefs.auto_sonosphere and self.sonosphere.details_ready())
 			or self.prefs.enable_lb or self.prefs.maloja_enable)
 
 	def get_album_art_url(self, tr: TrackClass) -> str | None:
@@ -22937,7 +23010,9 @@ class Tauon:
 			self.gui.delay_frame(1.81)
 
 		delay = 0.3
-		if no_delay or not sync or not (self.lastfm.details_ready() or self.librefm.details_ready()):
+		if no_delay or not sync or not (
+			self.lastfm.details_ready() or self.librefm.details_ready() or self.sonosphere.details_ready()
+		):
 			delay = 0
 
 		star.loved_timestamp = time.time()
@@ -22949,8 +23024,8 @@ class Tauon:
 			star.loved = True
 			self.star_store.insert(track_id, star)
 			if sync:
-				for api in (self.lastfm, self.librefm):
-					if not api.token:
+				for api in (self.lastfm, self.librefm, self.sonosphere):
+					if not api.details_ready():
 						continue
 					try:
 						api.love(get_artist_strip_feat(self.pctl.master_library[track_id]), self.pctl.master_library[track_id].title)
@@ -22971,8 +23046,8 @@ class Tauon:
 			star.loved = False
 			self.star_store.insert(track_id, star)
 			if sync:
-				for api in (self.lastfm, self.librefm):
-					if not api.token:
+				for api in (self.lastfm, self.librefm, self.sonosphere):
+					if not api.details_ready():
 						continue
 					try:
 						api.unlove(get_artist_strip_feat(self.pctl.master_library[track_id]), self.pctl.master_library[track_id].title)
@@ -34584,6 +34659,7 @@ class Over:
 		self.fields:           Fields = tauon.fields
 		self.lastfm:        LastFMapi = tauon.lastfm
 		self.librefm:       LastFMapi = tauon.librefm
+		self.sonosphere:    LastFMapi = tauon.sonosphere
 		self.formats:         Formats = tauon.formats
 		self.colours:    ColoursClass = tauon.colours
 		self.window_size              = tauon.window_size
@@ -35925,13 +36001,17 @@ class Over:
 		field_h = round(42 * gui.scale)
 		note_h = round(46 * gui.scale)
 
-		if view in (1, 13):
-			api = self.librefm if view == 13 else self.lastfm
+		if view in (1, 13, 14):
+			api = self.sonosphere if view == 14 else self.librefm if view == 13 else self.lastfm
 			account_subtitle = api.username or _("Account not connected.")
 			card1_h = round(216 * gui.scale)
-			card2_h = round(200 * gui.scale)
+			card2_h = round((212 if view == 14 else 200) * gui.scale)
 			card3_h = round(182 * gui.scale)
-			total_h = card1_h + card_gap + card2_h + card_gap + card3_h
+			total_h = (
+				card1_h + card_gap + card2_h
+				if view == 14
+				else card1_h + card_gap + card2_h + card_gap + card3_h
+			)
 			# Library sync and options stay on the Last.fm page
 			if view == 13:
 				total_h = card1_h
@@ -35967,7 +36047,9 @@ class Over:
 				)
 				inner_y += action_h + row_gap
 				note_text = _("Use Login, finish the browser step, then click Done.")
-				if api.url is not None:
+				if view == 14 and (not prefs.sonosphere_api_key.strip() or not prefs.sonosphere_api_secret.strip()):
+					note_text = _("Enter an API key and shared secret below, then click Login.")
+				elif api.url is not None:
 					note_text = _("Finish authorisation in the browser, then click Done.")
 				self.draw_settings_note((inner_x, inner_y, inner_w, note_h), note_text, accent, _("Authorisation"))
 			else:
@@ -35982,6 +36064,45 @@ class Over:
 				self.draw_settings_note((inner_x, inner_y, inner_w, note_h), api.username, accent, _("Signed in as"))
 
 			if view == 13:
+				return total_h
+
+			if view == 14:
+				card_y += card1_h + card_gap
+				rect = (x, card_y, w, card2_h)
+				inner_x, inner_y, inner_w, inner_h = self.draw_settings_section(
+					rect,
+					_("Credentials"),
+					_("API key and shared secret from sonosphere.fm/settings/applications."),
+					accent,
+				)
+				prefs.sonosphere_api_key = self.settings_text_input(
+					(inner_x, inner_y, inner_w, field_h),
+					_("API key"),
+					tauon.text_sonosphere_key,
+					prefs.sonosphere_api_key,
+					accent,
+				).strip()
+				inner_y += field_h + row_gap
+				prefs.sonosphere_api_secret = self.settings_text_input(
+					(inner_x, inner_y, inner_w, field_h),
+					_("Shared secret"),
+					tauon.text_sonosphere_secret,
+					prefs.sonosphere_api_secret,
+					accent,
+					secret=True,
+				).strip()
+				inner_y += field_h + row_gap
+				self.draw_settings_action_row(
+					(inner_x, inner_y, inner_w, action_h),
+					[
+						(
+							_("Get API key"),
+							lambda: webbrowser.open("https://sonosphere.fm/settings/applications", new=2, autoraise=True),
+							False,
+						),
+					],
+					accent,
+				)
 				return total_h
 
 			card_y += card1_h + card_gap
@@ -37101,7 +37222,7 @@ class Over:
 			_("Clear track ratings"): "rating ratings stars reset delete remove database",
 			_("Clear album ratings"): "rating ratings stars reset delete remove database albums",
 			# Connect
-			_("Keep scrobbles while offline"): "offline queue pending cache retry hold save internet network connection unsent failed lost restart lastfm last.fm librefm listenbrainz maloja",
+			_("Keep scrobbles while offline"): "offline queue pending cache retry hold save internet network connection unsent failed lost restart lastfm last.fm librefm sonosphere listenbrainz maloja",
 			_("Discard waiting scrobbles"): "clear queue delete pending offline unsent scrobbles",
 			# Appearance
 			_("Skin"): "skin look style tauon aqua aero frutiger glass gel glossy skeuomorphic sky",
@@ -38666,6 +38787,7 @@ class Over:
 		return [
 			(1, "Last.fm"),
 			(13, "Libre.fm"),
+			(14, "Sonosphere"),
 			(2, "ListenBrainz"),
 			(9, "Maloja"),
 			(10, "Jellyfin"),
@@ -38680,8 +38802,10 @@ class Over:
 		"""Whether a service is set up, and a short status line for its tile."""
 		prefs = self.prefs
 		tauon = self.tauon
-		if view in (1, 13):
-			api = self.librefm if view == 13 else self.lastfm
+		if view in (1, 13, 14):
+			api = self.sonosphere if view == 14 else self.librefm if view == 13 else self.lastfm
+			if view == 14 and (not api.api_key or not api.api_secret):
+				return False, _("Not connected")
 			if api.token is None:
 				return False, _("Not connected")
 			return bool(api.enabled), _("Scrobbling") if api.enabled else api.username or _("Signed in")
@@ -38767,8 +38891,8 @@ class Over:
 		h = self.render_settings_service_detail(self.account_view, rows.x, rows.y, rows.w, rows.accent, draw=True)
 		rows.gap(h)
 
-	# Last.fm, Libre.fm, ListenBrainz and Maloja
-	SCROBBLE_VIEWS = (1, 13, 2, 9)
+	# Last.fm, Libre.fm, Sonosphere, ListenBrainz and Maloja
+	SCROBBLE_VIEWS = (1, 13, 14, 2, 9)
 
 	def show_scrobble_service(self) -> None:
 		"""Open a scrobbling service, preferring one that is switched on."""
@@ -40947,7 +41071,7 @@ class BottomBarType1:
 		# Scrobble marker
 
 		if prefs.scrobble_mark \
-		and (prefs.auto_lfm or prefs.auto_libre_fm or self.tauon.lb.enable or prefs.maloja_enable) and not prefs.scrobble_hold \
+		and (prefs.auto_lfm or prefs.auto_libre_fm or prefs.auto_sonosphere or self.tauon.lb.enable or prefs.maloja_enable) and not prefs.scrobble_hold \
 		and pctl.playing_length > 0 and (self.pctl.playing_state in (PlayingState.PLAYING, PlayingState.PAUSED)):
 			if pctl.master_library[pctl.track_queue[pctl.queue_step]].length > 240 * 2:
 				l_target = 240
@@ -61537,6 +61661,12 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("maloja-url", prefs.maloja_url)
 	cf.update_value("maloja-enable", prefs.maloja_enable)
 
+	cf.update_value("sonosphere-api-key", prefs.sonosphere_api_key)
+	cf.update_value("sonosphere-api-secret", prefs.sonosphere_api_secret)
+	cf.update_value("sonosphere-session-key", prefs.sonosphere_token or "")
+	cf.update_value("sonosphere-username", prefs.sonosphere_username)
+	cf.update_value("sonosphere-enable", prefs.auto_sonosphere)
+
 	cf.update_value("tau-url", prefs.sat_url)
 
 	cf.update_value("lastfm-pull-love", prefs.lastfm_pull_love)
@@ -62125,6 +62255,18 @@ def load_prefs(bag: Bag) -> None:
 		"A Maloja server URL, e.g. http://localhost:32400")
 	prefs.maloja_key = cf.sync_add("string", "maloja-key", prefs.maloja_key, "One of your Maloja API keys")
 	prefs.maloja_enable = cf.sync_add("bool", "maloja-enable", prefs.maloja_enable)
+
+	cf.br()
+	cf.add_text("[sonosphere_account]")
+	prefs.sonosphere_api_key = cf.sync_add(
+		"string", "sonosphere-api-key", prefs.sonosphere_api_key,
+		"API key from https://sonosphere.fm/settings/applications")
+	prefs.sonosphere_api_secret = cf.sync_add(
+		"string", "sonosphere-api-secret", prefs.sonosphere_api_secret,
+		"Shared secret from https://sonosphere.fm/settings/applications")
+	prefs.sonosphere_token = cf.sync_add("string", "sonosphere-session-key", prefs.sonosphere_token or "") or None
+	prefs.sonosphere_username = cf.sync_add("string", "sonosphere-username", prefs.sonosphere_username)
+	prefs.auto_sonosphere = cf.sync_add("bool", "sonosphere-enable", prefs.auto_sonosphere)
 
 	cf.br()
 	cf.add_text("[plex_account]")

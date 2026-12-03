@@ -171,6 +171,11 @@ class Prefs:
 	libre_fm_token = None
 	libre_fm_username = ""
 	auto_libre_fm: bool = False
+	sonosphere_token: str | None = None
+	sonosphere_username: str = ""
+	auto_sonosphere: bool = False
+	sonosphere_api_key: str = ""
+	sonosphere_api_secret: str = ""
 
 	use_card_style: bool = True
 

@@ -27,6 +27,7 @@ QUEUE_VERSION = 1
 # Service tags
 LASTFM = "lfm"
 LIBREFM = "libre"
+SONOSPHERE = "sonosphere"
 LISTENBRAINZ = "lb"
 MALOJA = "maloja"
 SUBSONIC = "air"
@@ -36,8 +37,8 @@ PLEX = "plex"
 SERVER_PLAYS = {SUBSONIC: "SUB", JELLYFIN: "JELY", PLEX: "PLEX"}
 
 SERVICE_NAMES = {
-	LASTFM: "Last.fm", LIBREFM: "Libre.fm", LISTENBRAINZ: "ListenBrainz", MALOJA: "Maloja", SUBSONIC: "Subsonic",
-	JELLYFIN: "Jellyfin", PLEX: "Plex"}
+	LASTFM: "Last.fm", LIBREFM: "Libre.fm", SONOSPHERE: "Sonosphere", LISTENBRAINZ: "ListenBrainz",
+	MALOJA: "Maloja", SUBSONIC: "Subsonic", JELLYFIN: "Jellyfin", PLEX: "Plex"}
 
 
 class Outcome(Enum):
