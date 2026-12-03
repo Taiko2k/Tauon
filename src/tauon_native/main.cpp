@@ -68,6 +68,8 @@ struct WindowState {
 	std::optional<std::pair<int, int>> position;
 	// Show the Candy Factory skin's painted loading screen instead of the star field
 	bool aqua_splash = false;
+	// Use SDL's software renderer instead of OpenGL (#2471)
+	bool software_renderer = false;
 	// False when there was no valid saved state, i.e. the first launch
 	bool from_file = false;
 };
@@ -560,6 +562,7 @@ void migrate_to_split_directories(const UserDirectories& directories) {
 		{"tauon.conf", &directories.config},
 		{"input.txt", &directories.config},
 		{"x11", &directories.config},
+		{"software", &directories.config},
 		{"debug", &directories.config},
 		{"window-state.json", &directories.state},
 		{"aqua-splash.bmp", &directories.state},
@@ -811,6 +814,7 @@ WindowState load_window_state(const std::filesystem::path& path) {
 		parse_json_bool(document, "maximized", state.maximized) &&
 		parse_json_position(document, state.position) &&
 		parse_json_bool(document, "aqua_splash", state.aqua_splash) &&
+		parse_json_bool(document, "software_renderer", state.software_renderer) &&
 		state.width > 100 && state.width < 10000 &&
 		state.height > 100 && state.height < 5000 &&
 		state.scale >= 0.5 && state.scale <= 4.0 &&
@@ -1289,8 +1293,18 @@ bool initialise_native_app(NativeState& state, int argc, char** argv) {
 		SDL_MaximizeWindow(state.window.get());
 	}
 
+	std::error_code software_error;
+	const bool software = state.window_state.software_renderer ||
+		std::filesystem::exists(state.config_directory / "software", software_error);
 	const char* preferred_driver = nullptr;
-	for (int index = 0;; ++index) {
+	if (software) {
+		std::cerr << "Tauon: using the software renderer\n";
+		preferred_driver = "software";
+		// Popup and tooltip windows ask SDL for its default renderer
+		SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+	}
+	// SDL_RENDER_DRIVER only applies when no driver is named
+	for (int index = 0; preferred_driver == nullptr && std::getenv("SDL_RENDER_DRIVER") == nullptr; ++index) {
 		const char* driver = SDL_GetRenderDriver(index);
 		if (driver == nullptr) {
 			break;

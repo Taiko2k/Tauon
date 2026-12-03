@@ -19,6 +19,8 @@ class WindowState:
 	position: tuple[int, int] | None = None
 	# Show the Candy Factory skin's painted loading screen (t_aqua_splash) instead of the stars
 	aqua_splash: bool = False
+	# Ask the launcher for SDL's software renderer instead of OpenGL (#2471)
+	software_renderer: bool = False
 
 
 def parse_window_state(text: str, defaults: WindowState) -> WindowState:
@@ -64,7 +66,9 @@ def parse_window_state(text: str, defaults: WindowState) -> WindowState:
 	borderless = values.get("borderless", defaults.borderless)
 	maximized = values.get("maximized", defaults.maximized)
 	aqua_splash = values.get("aqua_splash", defaults.aqua_splash)
-	if not isinstance(borderless, bool) or not isinstance(maximized, bool) or not isinstance(aqua_splash, bool):
+	software_renderer = values.get("software_renderer", defaults.software_renderer)
+	flags = (borderless, maximized, aqua_splash, software_renderer)
+	if not all(isinstance(flag, bool) for flag in flags):
 		raise ValueError("Window flags must be booleans")
 
 	return replace(
@@ -77,6 +81,7 @@ def parse_window_state(text: str, defaults: WindowState) -> WindowState:
 		maximized=maximized,
 		position=position,
 		aqua_splash=aqua_splash,
+		software_renderer=software_renderer,
 	)
 
 
@@ -98,6 +103,7 @@ def serialize_window_state(state: WindowState) -> str:
 			"maximized": state.maximized,
 			"position": state.position,
 			"aqua_splash": state.aqua_splash,
+			"software_renderer": state.software_renderer,
 		},
 		indent=2,
 	) + "\n"

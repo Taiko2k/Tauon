@@ -46,4 +46,5 @@ class Holder:
 	log:                    LogHistoryHandler
 	native_bootstrap:       bool # The C++ launcher owns SDL shutdown and the main window/renderer lifetime
 	portable_mode:          bool # The native launcher found a portable marker beside itself
+	software_renderer:      bool = False # Saved choice in window-state.json; the launcher reads it
 	# fmt:on

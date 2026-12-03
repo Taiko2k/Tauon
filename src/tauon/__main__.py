@@ -222,14 +222,24 @@ if phone:
 maximized = False
 old_window_position: tuple[int, int] | None = None
 window_state_loaded = False
+software_renderer = False
 
 window_state_path = state_directory / WINDOW_STATE_FILENAME
-if window_state_path.is_file() and not fs_mode:
+window_state: WindowState | None = None
+if window_state_path.is_file():
 	try:
 		window_state = load_window_state(
 			window_state_path,
 			WindowState(width=w, height=h, scale=scale),
 		)
+	except (OSError, ValueError):
+		logging.exception("Ignoring invalid window state file: %s", window_state_path)
+else:
+	logging.info("No window state file")
+if window_state is not None:
+	# The launcher reads this in full screen mode too
+	software_renderer = window_state.software_renderer
+	if not fs_mode:
 		draw_border = window_state.borderless
 		window_size = [window_state.width, window_state.height]
 		logical_size = [window_state.width, window_state.height]
@@ -238,10 +248,6 @@ if window_state_path.is_file() and not fs_mode:
 		maximized = window_state.maximized
 		old_window_position = window_state.position
 		window_state_loaded = True
-	except (OSError, ValueError):
-		logging.exception("Ignoring invalid window state file: %s", window_state_path)
-else:
-	logging.info("No window state file")
 
 
 window_title = t_title
@@ -298,6 +304,7 @@ holder = Holder(
 	log=log,
 	native_bootstrap=native_bootstrap,
 	portable_mode=portable_mode,
+	software_renderer=software_renderer,
 )
 
 if __name__ == "__main__":

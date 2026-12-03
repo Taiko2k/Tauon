@@ -524,6 +524,8 @@ class Prefs:
 	lyrics_font_size = 15
 
 	use_gamepad: bool = True
+	# Saved in window-state.json, as the launcher picks the renderer before tauon.conf loads
+	software_renderer: bool = False
 	avoid_resampling: bool = False
 	# Keep PCM bit for bit on its way out: overrides volume, ReplayGain, the
 	# EQ, crossfeed, playback speed and crossfades

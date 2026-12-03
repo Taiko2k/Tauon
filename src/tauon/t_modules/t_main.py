@@ -23688,6 +23688,7 @@ class Tauon:
 					maximized=gui.maximized,
 					position=old_position,
 					aqua_splash=bool(prefs.aero) and splash_ready(self.state_directory),
+					software_renderer=prefs.software_renderer,
 				)
 				with atomic_save(self.state_directory / WINDOW_STATE_FILENAME, "w") as file:
 					file.write(serialize_window_state(window_state))
@@ -37201,6 +37202,7 @@ class Over:
 			_("Save lyrics edits to tags"): "lyrics tags metadata id3 save edits write",
 			_("Enable debug mode"): "debug logging log developer verbose troubleshoot",
 			_("Toggle Console"): "console log debug fps developer terminal",
+			_("Software rendering"): "opengl gpu graphics driver renderer cpu crash glitch black screen milkdrop",
 			# Main menu › About
 			_("About"): "version website homepage source code github repository contributors credits authors license licence gpl copyright",
 		}
@@ -38956,6 +38958,13 @@ class Over:
 		elif debug_state and not new_debug_state:
 			for path in debug_paths:
 				path.unlink(missing_ok=True)
+		# A "software" file in the config folder forces it on, for when OpenGL won't start
+		if (tauon.config_directory / "software").exists():
+			rows.switch(True, _("Software rendering"), _("Forced on by the software file in the config folder."), disabled=True)
+		else:
+			self.prefs.software_renderer = rows.switch(
+				self.prefs.software_renderer, _("Software rendering"),
+				_("Draw without the GPU. Disables the MilkDrop visualiser."), restart=True)
 		console_show = rows.switch(tauon.console.show, _("Toggle Console"))
 		if console_show != tauon.console.show:
 			tauon.console.show = console_show
@@ -55320,9 +55329,25 @@ def renderer_name_supports_milkdrop(renderer_name: str | None) -> bool:
 	return renderer_name.casefold() == "opengl"
 
 
+def renderer_is_software() -> bool:
+	"""Whether the launcher made SDL's software renderer (#2471)"""
+	try:
+		name = sdl3.get_renderer_name(None)
+	except Exception:
+		return False
+	return isinstance(name, str) and name.casefold() == "software"
+
+
+class SoftwareRendererError(Exception):
+	pass
+
+
 milky_ready = True
 milky_error = ""
 try:
+	# Don't load the system's GL library at all when rendering in software
+	if renderer_is_software():
+		raise SoftwareRendererError
 	import OpenGL
 	# Disable error checking as SDL can generate errors we do not otherwise catch, crashing PyOpenGL
 	OpenGL.ERROR_CHECKING = False
@@ -55408,6 +55433,10 @@ try:
 		glUseProgram,
 		glViewport,
 	)
+except SoftwareRendererError:
+	logging.info("Software rendering, Milkdrop visualizer will be disabled")
+	milky_ready = False
+	milky_error = "Software rendering is enabled"
 except ModuleNotFoundError:
 	logging.warning("PyOpenGL not found, Milkdrop visualizer will be disabled")
 	milky_ready = False
@@ -64488,6 +64517,7 @@ def main(holder: Holder) -> None:
 		window_opacity=window_opacity,
 		ui_scale=scale,
 	)
+	prefs.software_renderer = holder.software_renderer
 	prefs.theme = get_theme_number(dirs, prefs.theme_name)
 
 	bag = Bag(

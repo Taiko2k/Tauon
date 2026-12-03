@@ -13,6 +13,7 @@ def test_window_state_round_trip() -> None:
 		maximized=True,
 		position=(-120, 48),
 		aqua_splash=True,
+		software_renderer=True,
 	)
 	assert parse_window_state(serialize_window_state(state), WindowState(1120, 600, 1.0)) == state
 
