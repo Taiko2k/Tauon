@@ -276,7 +276,6 @@ from tauon.t_modules.t_lyric_variants import (  # noqa: E402
 	scan_sidecar_variants,
 )
 from tauon.t_modules.t_lyrics import (  # noqa: E402
-	genius,
 	get_lrclib_challenge,
 	lyric_sources,
 	provides_synced,
@@ -19042,17 +19041,10 @@ class Tauon:
 		if s_title in self.prefs.lyrics_subs:
 			s_title = self.prefs.lyrics_subs[s_title]
 
-		line = genius(s_artist, s_title, return_url=True)
-
-		r = requests.head(line, timeout=10)
-
-		if r.status_code != 404:
-			webbrowser.open(line, new=2, autoraise=True)
-			self.gui.message_box = False
-		else:
-			line = "https://genius.com/search?q=" + urllib.parse.quote(f"{s_artist} {s_title}")
-			webbrowser.open(line, new=2, autoraise=True)
-			self.gui.message_box = False
+		# Genius blocks scripted requests, so the song page can't be checked first
+		line = "https://genius.com/search?q=" + urllib.parse.quote(f"{s_artist} {s_title}")
+		webbrowser.open(line, new=2, autoraise=True)
+		self.gui.message_box = False
 
 	def ser_gen(self, ref: MenuTrackRef, get_lyrics: bool = False) -> None:
 		tr = self.pctl.get_track(ref.track_id)
@@ -38882,10 +38874,7 @@ class Over:
 		if search_lyrics != prefs.search_lyrics:
 			prefs.search_lyrics = search_lyrics
 			self.tauon.search_lyrics_cache.clear()
-		source_names = [name for name in lyric_sources if name != "Genius"]
-		if "Genius" in lyric_sources:
-			source_names.append("Genius")
-		for name in source_names:
+		for name in lyric_sources:
 			enabled = name in prefs.lyrics_enables
 			subtitle = _("Scraping source") if name in uses_scraping else _("API source")
 			new = rows.switch(enabled, name, subtitle, keywords="lyrics source")

@@ -32,8 +32,6 @@ import urllib.parse
 from http import HTTPStatus
 
 import requests
-from bs4 import BeautifulSoup
-from unidecode import unidecode
 
 from tauon.t_modules.t_romaji import has_japanese_kana, romanize_japanese
 
@@ -49,191 +47,6 @@ def ovh(
 		j = r.json()
 		return j["lyrics"], ""
 	return "", ""
-
-
-def _genius_search(artist: str, title: str) -> str:
-
-	query = f"{artist} {title}"
-	url = "https://genius.com/api/search/song"
-	params = {"page": 1, "q": query}
-	try:
-		r = requests.get(url, params=params, timeout=10)
-		if r.status_code != HTTPStatus.OK:
-			return ""
-		data = r.json()
-		hits = []
-		for section in data.get("response", {}).get("sections", []):
-			if section.get("type") == "song":
-				hits.extend(section.get("hits", []))
-		if not hits:
-			return ""
-		artist_lower = artist.strip().lower()
-		title_lower = title.strip().lower()
-		for hit in hits:
-			result = hit.get("result", {})
-			song_artist = result.get("artist_names", "").lower()
-			song_title = result.get("title", "").lower()
-			if (artist_lower in song_artist or song_artist in artist_lower) \
-				and (title_lower in song_title or song_title in title_lower):
-				return result.get("url", "")
-		return hits[0].get("result", {}).get("url", "")
-	except Exception:
-		logging.exception("Genius search failed")
-		return ""
-
-
-def _genius_scrape(url: str) -> tuple[str, str]:
-
-	try:
-		page = requests.get(url, timeout=10)
-		if page.status_code != HTTPStatus.OK:
-			return "", ""
-	except Exception:
-		return "", ""
-
-	html = BeautifulSoup(page.text, "html.parser")
-
-	result = html.find("div", class_="lyrics")
-	if result is not None:
-		lyrics = result.get_text()
-		lyrics2: list[str] = []
-		for line in lyrics.splitlines():
-			if line.startswith("["):
-				pass
-			else:
-				lyrics2.append(line)
-
-		lyrics = "\n".join(lyrics2)
-		lyrics = lyrics.strip("\n")
-		return lyrics, ""
-
-	results = html.find_all("div", {"class": lambda l: l and "Lyrics__Container" in l})
-	if not results:
-		return "", ""
-
-	lyrics = "".join([r.get_text("\n") for r in results])
-
-	level = 0
-	new = ""
-	for cha in lyrics:
-		if level <= 0:
-			new += cha
-		if cha == "[":
-			level += 1
-		if cha == "]":
-			level -= 1
-	lyrics = new
-
-	lines = lyrics.splitlines()
-	new_lines: list[str] = []
-	# fmt:off
-	skip_patterns = [
-		r"^\d+\s+Contributors?$",   # "3 Contributors"
-		r"^[^a-zA-Z]*Lyrics$",      # "[Song Name] Lyrics"
-		r"^\s*$",                   # Empty lines
-		r"^Embed$",                 # "Embed" button text
-		r"^\d+$",                   # Standalone numbers
-		r"^See .* Live$",           # "See Artist Live"
-		r"^Get tickets as low as",  # Ticket advertisements
-		r"^You might also like",    # Related content
-		r"^\w+ on Apple Music",     # Apple Music links
-	]
-	# fmt:on
-
-	for line in lines:
-		line = line.strip()
-
-		if not line:
-			continue
-
-		should_skip = False
-		for pattern in skip_patterns:
-			if re.match(pattern, line, re.IGNORECASE):
-				should_skip = True
-				break
-
-		if should_skip:
-			continue
-
-		if "[" in line:
-			line = line.split("[", 1)[0].strip()
-			if not line:
-				continue
-
-		if line.lower() in ["lyrics", "embed", "more on genius"] or line.isdigit() or len(line) < 2:
-			continue
-
-		new_lines.append(line.rstrip() + "\n")
-
-	lyrics = "".join(new_lines)
-	lyrics = lyrics.replace("(\n", "(")
-	lyrics = lyrics.replace("\n)", ")")
-	lyrics = lyrics.lstrip("\n")
-	lyrics = lyrics.lstrip()
-
-	lyrics_lines = lyrics.split("\n")
-
-	while lyrics_lines:
-		first_line = lyrics_lines[0].strip()
-		if (
-			re.match(r"^\d+\s+Contributors?$", first_line, re.IGNORECASE)
-			or re.match(r"^.*Lyrics$", first_line, re.IGNORECASE)
-			or first_line.lower() in ["embed", "lyrics"]
-			or len(first_line) < 3
-		):
-			lyrics_lines.pop(0)
-		else:
-			break
-
-	while lyrics_lines:
-		last_line = lyrics_lines[-1].strip()
-		if last_line.lower() in ["embed", "more on genius"] or len(last_line) < 3:
-			lyrics_lines.pop()
-		else:
-			break
-
-	final_lyrics = "\n".join(lyrics_lines).strip()
-
-	if len(final_lyrics) > 10:
-		return final_lyrics, ""
-
-	return "", ""
-
-
-def genius(
-	artist: str,
-	title: str,
-	return_url: bool = False,
-	user_agent: str = "unused here but it needs to exist in every lyrics function",
-) -> tuple[str, str] | str:
-	"""Scrape lyrics from genius.com"""
-	artist = artist.split("feat.", maxsplit=1)[0].strip()
-	title = title.split("(feat.", maxsplit=1)[0].strip()
-	line = f"{artist}-{title}"
-	line = re.sub("[,._@!#%^*+:;'()]", "", line)
-	line = line.replace("]", "")
-	line = line.replace("[", "")
-	line = line.replace("?", "")
-	line = line.replace(" ", "-")
-	line = line.replace("/", "-")
-	line = line.replace("-&-", "-and-")
-	line = line.replace("&", "-and-")
-	line = unidecode(line)
-	line = urllib.parse.quote(line)
-	line = f"https://genius.com/{line}-lyrics"
-
-	if return_url:
-		return line
-
-	lyrics, synced = _genius_scrape(line)
-	if lyrics:
-		return lyrics, synced
-
-	line = _genius_search(artist, title)
-	if not line:
-		return "", ""
-
-	return _genius_scrape(line)
 
 
 def _yaml_scalar(value: str) -> str:
@@ -466,14 +279,11 @@ def get_lrclib_challenge(user_agent: str = "TauonMusicBox/Devel") -> tuple[str, 
 
 
 lyric_sources = {
-	"Genius": genius,
 	"lyrics.ovh": ovh,
 	"LRCLIB": lrclib,
 }
 
-uses_scraping = {
-	"Genius",
-}
+uses_scraping: set[str] = set()
 
 provides_synced = {
 	"LRCLIB",
