@@ -1713,6 +1713,9 @@ def player4(tauon: Tauon) -> None:
 		aud.bs2b_set_enable(1 if prefs.use_bs2b and not prefs.bit_perfect else 0)
 
 	def run_vis() -> None:
+		# Nothing can be seen while the window is out of sight, so skip the FFTs
+		if gui.lowered:
+			return
 		if gui.turbo:  # and pctl.playing_time > 0.5:
 			if gui.vis == 2:
 				p_spec: list[float] = []
@@ -1770,7 +1773,8 @@ def player4(tauon: Tauon) -> None:
 		if replaygain_live_controls:
 			pctl.output_compression_active = bool(aud.replaygain_get_compressor_active())
 			pctl.output_compression_reduction_db = aud.replaygain_get_compressor_reduction_db()
-		if (tauon.player4_state in (PlayerState.PLAYING, PlayerState.URL_STREAM)) and gui.vis == 1:
+		if (tauon.player4_state in (PlayerState.PLAYING, PlayerState.URL_STREAM)) and gui.vis == 1 \
+				and not gui.lowered:
 			l = meter_level(aud.get_level_peak_l())
 			r = meter_level(aud.get_level_peak_r())
 
