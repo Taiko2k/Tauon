@@ -103,6 +103,16 @@
 
   <releases>
 
+    <release version="15.1.0" date="2026-12-04">
+      <description>
+        <ul>
+          <li>Added software rendering option</li>
+          <li>Removed Genius lyrics source</li>
+          <li>Fixed missing waveforms for streamed Ogg and FFmpeg formats</li>
+        </ul>
+      </description>
+    </release>
+
     <release version="15.0.0" date="2026-12-03">
       <description>
         <ul>
