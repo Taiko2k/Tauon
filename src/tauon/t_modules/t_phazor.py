@@ -337,6 +337,12 @@ class StreamFeeder:
 		self._read_lock = threading.Lock()
 		self._reading: tuple[requests.Response, int, int, float] | None = None
 		self._interrupted = False
+		# Set while a read may be blocked, so the watchdog only wakes then
+		self._read_active = threading.Event()
+		# Whether the next track given to PHAzOR is a network stream, and a wake
+		# for the feeder, which otherwise waits idle while no stream is open
+		self._net_expected = False
+		self._net_wake = threading.Event()
 		# Absent on PHAzOR builds that don't take the download rate
 		self._set_rate = getattr(aud, "net_set_rate", None)
 		self._speed_bytes = 0
@@ -414,12 +420,15 @@ class StreamFeeder:
 		# Never set: an Event wait, unlike time.sleep, isn't swapped out by tests that patch it
 		tick = threading.Event()
 		while True:
+			self._read_active.wait()
 			tick.wait(0.1)
 			try:
 				with self._read_lock:
 					reading = self._reading
-				if reading is None:
-					continue
+					if reading is None:
+						# Cleared under the lock, so a read starting now still sets it
+						self._read_active.clear()
+						continue
 				resp, gen, offset, since = reading
 				if time.monotonic() - since < self.READ_ABANDON_S:
 					continue
@@ -441,11 +450,18 @@ class StreamFeeder:
 			except Exception:
 				logging.exception("Stream watchdog error")
 
+	def expect_net(self, net: bool) -> None:
+		"""Note whether the next track given to PHAzOR is a network stream."""
+		self._net_expected = net
+		if net:
+			self._net_wake.set()
+
 	def _read_some(self, resp: requests.Response, gen: int, offset: int, n: int) -> bytes:
 		"""Read what has arrived of the body, up to n bytes, without waiting for all n."""
 		with self._read_lock:
 			self._reading = (resp, gen, offset, time.monotonic())
 			self._interrupted = False
+			self._read_active.set()
 		try:
 			read1 = getattr(resp.raw, "read1", None)
 			return read1(n) if read1 is not None else resp.raw.read(n)
@@ -839,7 +855,12 @@ class StreamFeeder:
 					close_sink()
 					gen = -1
 					self._speed_idle()
-					time.sleep(0.04)
+					if self._net_expected:
+						time.sleep(0.04)
+					else:
+						# A stream only opens after expect_net(True); the timeout is a backstop
+						self._net_wake.wait(1.0)
+						self._net_wake.clear()
 					continue
 				if g != gen:
 					# A new stream was opened
@@ -2068,6 +2089,7 @@ def player4(tauon: Tauon) -> None:
 		downloading. Returns whether PHAzOR will treat it as still downloading."""
 		if feeder.enabled:
 			aud.set_load_net(n)
+			feeder.expect_net(bool(n))
 		if set_kbps is not None:
 			set_kbps(int(kbps or 0) if n else 0)
 		if set_growing is None:
