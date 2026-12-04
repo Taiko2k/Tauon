@@ -27,6 +27,8 @@ Finally add provider name and function reference to lyric_sources dict below
 import json
 import logging
 import re
+import threading
+import time
 import unicodedata
 import urllib.parse
 from http import HTTPStatus
@@ -118,17 +120,26 @@ def lyricsfile_to_lrc(lyricsfile: str) -> str:
 
 	if not any(line["words"] for line in lines):
 		return ""
+	return _timed_lines_to_lrc(lines)
+
+
+def _timed_lines_to_lrc(lines: list[dict]) -> str:
+	"""LRC from lines of text/start_ms/end_ms, enhanced where a line has words of the same keys."""
 	out: list[str] = []
 	for line in lines:
-		words = [w for w in line["words"] if "start_ms" in w]
-		start = line.get("start_ms", words[0]["start_ms"] if words else None)
+		words = [w for w in line.get("words") or () if w.get("start_ms") is not None]
+		start = line.get("start_ms")
+		if start is None and words:
+			start = words[0]["start_ms"]
 		if start is None:
 			continue
 		if not words:
 			out.append(f"[{_lrc_stamp(start)}]{line.get('text', '')}")
 			continue
 		text = "".join(f"<{_lrc_stamp(w['start_ms'])}>{w.get('text', '')}" for w in words)
-		end = line.get("end_ms", words[-1].get("end_ms"))
+		end = line.get("end_ms")
+		if end is None:
+			end = words[-1].get("end_ms")
 		if end is not None:
 			text += f"<{_lrc_stamp(end)}>"
 		out.append(f"[{_lrc_stamp(start)}]{text}")
@@ -278,13 +289,123 @@ def get_lrclib_challenge(user_agent: str = "TauonMusicBox/Devel") -> tuple[str, 
 	return "", ""
 
 
+class SourceUnavailable(requests.RequestException):
+	"""A source is backing off after failures. Searches count it as failed, not as no lyrics."""
+
+
+class SourceBackoff:
+	"""Service-wide backoff: wait after each failure, give up for the session after too many in a row."""
+
+	def __init__(self, name: str, max_failures: int = 5, base_delay: float = 30) -> None:
+		self.name = name
+		self.max_failures = max_failures
+		self.base_delay = base_delay
+		self.failures = 0
+		self.until = 0.0
+		self.lock = threading.Lock()
+
+	def check(self) -> None:
+		with self.lock:
+			if self.failures >= self.max_failures:
+				raise SourceUnavailable(f"{self.name} gave up after {self.failures} failures in a row")
+			if time.monotonic() < self.until:
+				raise SourceUnavailable(f"{self.name} is backing off")
+
+	def failed(self, retry_after: float | None = None) -> None:
+		with self.lock:
+			self.failures += 1
+			delay = retry_after if retry_after is not None else self.base_delay * 2 ** (self.failures - 1)
+			self.until = time.monotonic() + delay
+			if self.failures >= self.max_failures:
+				logging.warning(f"{self.name} failed {self.failures} times in a row, not using it again this session")
+			else:
+				logging.warning(f"{self.name} failed, backing off for {delay:.0f} s")
+
+	def succeeded(self) -> None:
+		with self.lock:
+			self.failures = 0
+			self.until = 0.0
+
+
+def _retry_after(response: requests.Response) -> float | None:
+	try:
+		return max(0.0, float(response.headers.get("Retry-After", "")))
+	except (TypeError, ValueError):
+		return None
+
+
+LRCMUX_API = "https://api.lrcmux.dev"
+lrcmux_backoff = SourceBackoff("lrcmux")
+
+
+def _lrcmux_query(artist: str, title: str, headers: dict) -> tuple[str, str]:
+	lrcmux_backoff.check()
+	try:
+		r = requests.get(
+			f"{LRCMUX_API}/get", headers=headers, params={"artist": artist, "title": title, "format": "json"},
+			timeout=15)
+	except requests.RequestException:
+		lrcmux_backoff.failed()
+		raise
+	if r.status_code == HTTPStatus.NOT_FOUND:
+		lrcmux_backoff.succeeded()
+		return "", ""
+	if r.status_code != HTTPStatus.OK:
+		# Rate limits and outages: back off, and let the search retry the track later
+		lrcmux_backoff.failed(_retry_after(r) if r.status_code == HTTPStatus.TOO_MANY_REQUESTS else None)
+		raise requests.HTTPError(f"lrcmux returned {r.status_code}", response=r)
+	lrcmux_backoff.succeeded()
+	record = r.json()
+	meta = record.get("meta") or {}
+	lines = record.get("lines") or []
+	if meta.get("instrumental") or not lines:
+		return "", ""
+	plain = "\n".join(line.get("text") or "" for line in lines)
+	if meta.get("level") not in ("word", "line"):
+		return plain, ""
+	def ms(value: object) -> int | None:
+		return int(value) if isinstance(value, (int, float)) else None
+
+	timed = [
+		{
+			"text": line.get("text") or "",
+			"start_ms": ms(line.get("start")),
+			"end_ms": ms(line.get("end")),
+			"words": [
+				{"text": w.get("text") or "", "start_ms": ms(w.get("start")), "end_ms": ms(w.get("end"))}
+				for w in line.get("words") or ()],
+		}
+		for line in lines]
+	return plain, _timed_lines_to_lrc(timed)
+
+
+def lrcmux(artist: str, title: str, user_agent: str = "TauonMusicBox/Devel") -> tuple[str, str]:
+	"""Lyrics from the lrcmux aggregator, word-synced when it has them (#2238)"""
+	h = {
+		"User-Agent": user_agent,
+	}
+	plain, synced = _lrcmux_query(artist, title, h)
+	if plain or synced:
+		return plain, synced
+
+	# Same fallback as LRCLIB: try the romanized names once
+	if has_japanese_kana(title) or has_japanese_kana(artist):
+		rom_title = (romanize_japanese(title) if has_japanese_kana(title) else None) or title
+		rom_artist = (romanize_japanese(artist) if has_japanese_kana(artist) else None) or artist
+		if (rom_artist, rom_title) != (artist, title):
+			return _lrcmux_query(rom_artist, rom_title, h)
+	return "", ""
+
+
 lyric_sources = {
 	"lyrics.ovh": ovh,
 	"LRCLIB": lrclib,
+	"lrcmux": lrcmux,
 }
 
 uses_scraping: set[str] = set()
 
 provides_synced = {
 	"LRCLIB",
+	"lrcmux",
 }

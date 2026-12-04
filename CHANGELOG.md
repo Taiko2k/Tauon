@@ -5,6 +5,7 @@ Changelog
 ### v15.1.0
 
  - Added software rendering option
+ - Added lrcmux lyrics source
  - Removed Genius lyrics source, as Genius now blocks automated requests
  - Fixed missing waveforms for streamed Ogg and FFmpeg formats
  - Fixed a possible crash on macOS

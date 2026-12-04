@@ -354,3 +354,142 @@ def test_lrclib_skips_romaji_search_without_kana(monkeypatch: pytest.MonkeyPatch
 
 	assert t_lyrics.lrclib("Artist", "Song") == ("", "")
 	assert calls == ["https://lrclib.net/api/get"]
+
+
+LRCMUX_GET = "https://api.lrcmux.dev/get"
+
+
+@pytest.fixture(autouse=True)
+def fresh_lrcmux_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_lyrics, "lrcmux_backoff", t_lyrics.SourceBackoff("lrcmux"))
+
+
+def fake_lrcmux(
+		monkeypatch: pytest.MonkeyPatch, bodies: dict[str, object], status: int = 200,
+		headers: dict[str, str] | None = None) -> list[dict]:
+	"""Answer lrcmux /get by title; returns the query params sent."""
+	calls: list[dict] = []
+
+	def get(url: str, params: dict, **_kwargs: object) -> Mock:
+		assert url == LRCMUX_GET
+		calls.append(params)
+		body = bodies.get(params["title"])
+		code = status if body is not None else 404
+		return Mock(status_code=code, headers=headers or {}, json=Mock(return_value=body))
+
+	monkeypatch.setattr(t_lyrics.requests, "get", get)
+	return calls
+
+
+def test_lrcmux_word_sync_becomes_enhanced_lrc(monkeypatch: pytest.MonkeyPatch) -> None:
+	calls = fake_lrcmux(monkeypatch, {"Song": {"meta": {"level": "word"}, "lines": [
+		{"text": "One more", "start": 30438, "end": 31578, "words": [
+			{"text": "One ", "start": 30438, "end": 31046}, {"text": "more", "start": 31046, "end": 31578}]},
+		{"text": "", "start": 40000, "end": 41000, "words": []},
+	]}})
+
+	assert t_lyrics.lrcmux("Artist", "Song") == (
+		"One more\n",
+		"[00:30.43]<00:30.43>One <00:31.04>more<00:31.57>\n[00:40.00]",
+	)
+	assert calls == [{"artist": "Artist", "title": "Song", "format": "json"}]
+
+
+def test_lrcmux_line_and_plain_levels(monkeypatch: pytest.MonkeyPatch) -> None:
+	fake_lrcmux(monkeypatch, {
+		"Lined": {"meta": {"level": "line"}, "lines": [{"text": "Hi", "start": 1000, "end": 2000}]},
+		"Plain": {"meta": {"level": "none"}, "lines": [{"text": "Hi"}, {"text": "there"}]},
+		"Quiet": {"meta": {"level": "none", "instrumental": True}, "lines": []},
+	})
+
+	assert t_lyrics.lrcmux("Artist", "Lined") == ("Hi", "[00:01.00]Hi")
+	assert t_lyrics.lrcmux("Artist", "Plain") == ("Hi\nthere", "")
+	assert t_lyrics.lrcmux("Artist", "Quiet") == ("", "")
+
+
+def test_lrcmux_not_found_and_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+	fake_lrcmux(monkeypatch, {})
+	assert t_lyrics.lrcmux("Artist", "Song") == ("", "")
+
+	# A 429 raises, so the search backs off and retries later
+	fake_lrcmux(monkeypatch, {"Song": {}}, status=429)
+	with pytest.raises(requests.HTTPError):
+		t_lyrics.lrcmux("Artist", "Song")
+
+
+def test_lrcmux_retries_romanized_names(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_lyrics, "romanize_japanese", {"ロキ": "roki", "みきとP": "miki to P"}.get)
+	calls = fake_lrcmux(monkeypatch, {"roki": {"meta": {"level": "line"}, "lines": [
+		{"text": "Hi", "start": 1000}]}})
+
+	assert t_lyrics.lrcmux("みきとP", "ロキ") == ("Hi", "[00:01.00]Hi")
+	assert [c["title"] for c in calls] == ["ロキ", "roki"]
+	assert calls[1]["artist"] == "miki to P"
+
+
+def test_lrcmux_is_a_synced_api_source() -> None:
+	assert t_lyrics.lyric_sources["lrcmux"] is t_lyrics.lrcmux
+	assert "lrcmux" in t_lyrics.provides_synced
+	assert "lrcmux" not in t_lyrics.uses_scraping
+
+
+def test_lrcmux_backs_off_service_wide_then_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
+	now = [1000.0]
+	monkeypatch.setattr(t_lyrics.time, "monotonic", lambda: now[0])
+	calls = fake_lrcmux(monkeypatch, {"Song": {}, "Other": {}}, status=503)
+
+	with pytest.raises(requests.HTTPError):
+		t_lyrics.lrcmux("Artist", "Song")
+	# Another track during the backoff fails without a request
+	with pytest.raises(t_lyrics.SourceUnavailable):
+		t_lyrics.lrcmux("Artist", "Other")
+	assert len(calls) == 1
+
+	for fails in range(2, 6):
+		now[0] += 30 * 2 ** (fails - 2)
+		with pytest.raises(requests.HTTPError):
+			t_lyrics.lrcmux("Artist", "Song")
+	assert len(calls) == 5
+	now[0] += 10_000
+	with pytest.raises(t_lyrics.SourceUnavailable):
+		t_lyrics.lrcmux("Artist", "Song")
+	assert len(calls) == 5
+
+
+def test_lrcmux_waits_for_retry_after_and_recovers(monkeypatch: pytest.MonkeyPatch) -> None:
+	now = [1000.0]
+	monkeypatch.setattr(t_lyrics.time, "monotonic", lambda: now[0])
+	fake_lrcmux(monkeypatch, {"Song": {}}, status=429, headers={"Retry-After": "5"})
+	with pytest.raises(requests.HTTPError):
+		t_lyrics.lrcmux("Artist", "Song")
+
+	fake_lrcmux(monkeypatch, {})
+	now[0] += 4
+	with pytest.raises(t_lyrics.SourceUnavailable):
+		t_lyrics.lrcmux("Artist", "Song")
+	now[0] += 1
+	assert t_lyrics.lrcmux("Artist", "Song") == ("", "")
+	assert t_lyrics.lrcmux_backoff.failures == 0
+
+
+def test_lrcmux_connection_errors_count_as_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_lyrics.requests, "get", Mock(side_effect=requests.ConnectionError))
+	with pytest.raises(requests.ConnectionError):
+		t_lyrics.lrcmux("Artist", "Song")
+	assert t_lyrics.lrcmux_backoff.failures == 1
+
+
+def test_unavailable_source_marks_search_failed_not_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(t_main, "lyric_sources", {
+		"lrcmux": Mock(side_effect=t_lyrics.SourceUnavailable("lrcmux is backing off"))})
+	monkeypatch.setattr(t_main, "provides_synced", {"lrcmux"})
+	monkeypatch.setattr(t_main, "uses_scraping", set())
+	monkeypatch.setattr(t_main.time, "monotonic", lambda: 1000.0)
+	track = SimpleNamespace(index=1, artist="Artist", title="Title", lyrics="", synced="")
+	tauon = make_tauon(["lrcmux"])
+
+	t_main.Tauon.get_lyric_fire(tauon, track, True)
+
+	# Not saved as checked, so the track is searched again once lrcmux is back
+	assert tauon.prefs.auto_lyrics_checked == []
+	assert tauon.auto_lyrics_retry[1][0] == 1
