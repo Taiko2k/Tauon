@@ -34057,6 +34057,7 @@ class AboutBox:
 		# Set by the main loop when a left click lands inside the box
 		self.click = False
 		self.rect = (0, 0, 0, 0)
+		self.icon_rect = (0, 0, 0, 0)
 		self.opened = 0.0
 		self.copied = -10.0
 		self._icon_tex = None
@@ -34076,6 +34077,18 @@ class AboutBox:
 
 	def inside(self) -> bool:
 		return self.active and self.coll(self.rect)
+
+	def on_icon(self) -> bool:
+		return self.active and self.coll(self.icon_rect)
+
+	def easter_egg(self) -> None:
+		"""Called before the frame starts, so it is drawn whole for the scene
+		(not layered under Candy Factory) and the box isn't cut short."""
+		if self.tauon.prefs.aero:
+			self.tauon.dream_room.toggle_aero()
+		else:
+			self.tauon.dream_room.toggle()
+		self.gui.request_frame()
 
 	@staticmethod
 	def links() -> tuple[tuple[str, str], ...]:
@@ -34179,13 +34192,8 @@ class AboutBox:
 				icon = tauon.pref_box.app_icon
 				d = round(icon.w)
 				icon.render(cx - d // 2, yy + (icon_h - d) // 2)
-		icon_rect = (cx - d // 2, yy + (icon_h - d) // 2, d, d)
-		if self.click and self.coll(icon_rect):
-			if tauon.prefs.aero:
-				tauon.dream_room.toggle_aero()
-			else:
-				tauon.dream_room.toggle()
-			return
+		# Clicks here start the easter egg from the main loop's routing
+		self.icon_rect = (cx - d // 2, yy + (icon_h - d) // 2, d, d)
 		yy += icon_h + round(12 * s)
 
 		ddt.text((cx, yy, 2), "Tauon", text, 219, bg=bg)
@@ -70621,7 +70629,10 @@ def main(holder: Holder) -> None:
 			if about_box.active:
 				if about_box.inside():
 					if inp.mouse_click:
-						about_box.click = True
+						if about_box.on_icon():
+							about_box.easter_egg()
+						else:
+							about_box.click = True
 						inp.mouse_click = False
 					inp.right_click = False
 					inp.mouse_wheel = 0
