@@ -719,6 +719,23 @@ class WhiteModImageAsset:
 		self.rect.y = round(y)
 		sdl3.render_texture(renderer or self.bag.renderer, texture, None, self.rect)
 
+	def render_run(self, x: float, y: float, count: int, colour: ColourRGBA) -> None:
+		"""Render count copies side by side from x, on the main renderer."""
+		if count <= 0:
+			return
+		texture = self.texture
+		if colour != self.colour:
+			sdl3.set_texture_color_mod(texture, colour.r, colour.g, colour.b)
+			sdl3.set_texture_alpha_mod(texture, colour.a)
+			self.colour = colour
+		rect = self.rect
+		rect.y = round(y)
+		renderer = self.bag.renderer
+		w = self.w
+		for i in range(count):
+			rect.x = round(x + i * w)
+			sdl3.render_texture(renderer, texture, None, rect)
+
 class DConsole:
 	"""GUI console with logs"""
 
@@ -21269,24 +21286,19 @@ class Tauon:
 			elif not self.gui.tracklist_bg_is_light:
 				fg2 = ColourRGBA(255, 255, 255, 80)
 
-		for ss in range(5):
-			xx = x + ss * self.gui.star_row_icon.w
-
-			if playtime_stars:
-				if playtime_stars - 1 < ss * 2:
-					self.gui.star_row_icon.render(xx, y, bg)
-				elif playtime_stars - 1 == ss * 2:
-					self.gui.star_row_icon.render(xx, y, bg)
-					self.gui.star_half_row_icon.render(xx, y, fg2)
-				else:
-					self.gui.star_row_icon.render(xx, y, fg2)
-			elif display_rat - 1 < ss * 2:
-				self.gui.star_row_icon.render(xx, y, bg)
-			elif display_rat - 1 == ss * 2:
-				self.gui.star_row_icon.render(xx, y, bg)
-				self.gui.star_half_row_icon.render(xx, y, fg)
-			else:
-				self.gui.star_row_icon.render(xx, y, fg)
+		# Stars don't overlap, so draw them in runs: full, empty, then the half
+		# star over its empty one. Fewer calls and colour changes than per star.
+		if playtime_stars:
+			value, fill = playtime_stars, fg2
+		else:
+			value, fill = display_rat, fg
+		value = min(max(int(value), 0), 10)
+		full = value // 2
+		star = self.gui.star_row_icon
+		star.render_run(x, y, full, fill)
+		star.render_run(x + full * star.w, y, 5 - full, bg)
+		if value % 2:
+			self.gui.star_half_row_icon.render(x + full * star.w, y, fill)
 
 	def standard_view_deco(self) -> Decorator:
 		if self.prefs.album_mode or self.gui.combo_mode or not self.gui.rsp:
