@@ -1,10 +1,10 @@
 # Copyright © 2015-2026, Taiko2k captain(dot)gxj(at)gmail.com
 
-"""Upload album art to litterbox.catbox.moe for use as Discord rich presence art.
+"""Upload album art to an image host for use as Discord rich presence art.
 
 Discord has no client-side upload API, so local art has to live on a public URL
-its media proxy can fetch. Litterbox is used over catbox proper because uploads
-expire on their own, so nothing we publish outlives the cache tracking it.
+its media proxy can fetch. Litterbox (litterbox.catbox.moe, 3 day expiry) is the
+default host, with kappa.gay available as an alternative.
 
 Embedded art is always allowed. A file on disk is only published if its name
 looks like cover art and it isn't loose in the user's home, Documents,
@@ -30,7 +30,15 @@ import requests
 if TYPE_CHECKING:
 	from tauon.t_modules.t_main import Tauon, TrackClass
 
+HOST_LITTERBOX = "litterbox"
+HOST_KAPPA = "kappa"
+HOST_LABELS = {
+	HOST_LITTERBOX: "Litterbox",
+	HOST_KAPPA: "kappa.gay",
+}
+
 API_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
+KAPPA_API_URL = "https://kappa.gay/api/upload"
 
 # Litterbox accepts 1h, 12h, 24h and 72h
 RETENTION = "72h"
@@ -136,17 +144,18 @@ class LitterboxCache:
 	def __init__(self, user_directory: Path) -> None:
 		self.path: Path = Path(user_directory) / CACHE_FILENAME
 		self.lock = threading.Lock()
-		# image hash -> (url, upload time as epoch seconds)
+		# "<host>:<image hash>" -> (url, upload time as epoch seconds)
 		self.entries: dict[str, tuple[str, float]] = {}
 		# Upload timestamps inside the rate limit window
 		self.uploads: deque[float] = deque()
-		# (track index, art cycle position) -> time we last refused to upload
-		# for it. Keyed on the position too, so cycling the art re-evaluates
-		# instead of inheriting the refusal of the image that was showing before
-		self.negative: dict[tuple[int, int], float] = {}
+		# (host, track index, art cycle position) -> time we last refused to
+		# upload for it. Keyed on the host and position too, so switching hosts
+		# or cycling the art re-evaluates instead of inheriting a prior refusal
+		self.negative: dict[tuple[str, int, int], float] = {}
 		self.loaded: bool = False
-		# Set by a failed upload; cached art still works, nothing new is sent
-		self.upload_disabled: bool = False
+		# Hosts that failed an upload this session; cached art still works,
+		# nothing new is sent to that host, while other hosts remain usable
+		self.disabled_hosts: set[str] = set()
 
 	# --- persistence ---
 
@@ -170,14 +179,19 @@ class LitterboxCache:
 			if not isinstance(entries, dict):
 				return
 
-			for digest, record in entries.items():
+			for raw_key, record in entries.items():
 				try:
 					url = record["url"]
 					uploaded_at = float(record["time"])
 				except Exception:
 					continue
 				if isinstance(url, str) and url.startswith("https://"):
-					self.entries[digest] = (url, uploaded_at)
+					if ":" in raw_key:
+						cache_key = raw_key
+					else:
+						inferred_host = HOST_KAPPA if url.startswith("https://kappa.gay/") else HOST_LITTERBOX
+						cache_key = f"{inferred_host}:{raw_key}"
+					self.entries[cache_key] = (url, uploaded_at)
 
 			removed = self._prune_locked()
 			logging.info(
@@ -221,21 +235,22 @@ class LitterboxCache:
 
 		return len(expired)
 
-	def get(self, digest: str) -> str | None:
+	def get(self, digest: str, host: str = HOST_LITTERBOX) -> str | None:
+		key = f"{host}:{digest}"
 		with self.lock:
-			record = self.entries.get(digest)
+			record = self.entries.get(key)
 			if record is None:
 				return None
 			url, uploaded_at = record
 			if uploaded_at <= time.time() - (RETENTION_S - EXPIRY_MARGIN_S):
-				# Gone at litterbox's end, so let the caller upload again
-				del self.entries[digest]
+				# Gone at host's end, so let the caller upload again
+				del self.entries[key]
 				return None
 			return url
 
-	def put(self, digest: str, url: str) -> None:
+	def put(self, digest: str, url: str, host: str = HOST_LITTERBOX) -> None:
 		with self.lock:
-			self.entries[digest] = (url, time.time())
+			self.entries[f"{host}:{digest}"] = (url, time.time())
 
 	# --- rate limiting ---
 
@@ -253,23 +268,27 @@ class LitterboxCache:
 
 	# --- session kill switch ---
 
-	def disable_uploads(self) -> None:
-		"""Stop uploading for the rest of the session after a failure."""
-		if not self.upload_disabled:
-			self.upload_disabled = True
+	def is_upload_disabled(self, host: str = HOST_LITTERBOX) -> bool:
+		return host in self.disabled_hosts
+
+	def disable_uploads(self, host: str = HOST_LITTERBOX) -> None:
+		"""Stop uploading to a host for the rest of the session after a failure."""
+		if host not in self.disabled_hosts:
+			self.disabled_hosts.add(host)
+			label = HOST_LABELS.get(host, host)
 			logging.warning(
-				"Litterbox: upload failed, no further art will be uploaded this "
-				"session. Already uploaded art still works, and new art falls "
-				"back to Cover Art Archive.")
+				f"{label}: upload failed, no further art will be uploaded to "
+				f"{label} this session. Already uploaded art still works, and "
+				f"new art falls back to Cover Art Archive.")
 
 	# --- per-track refusal memo ---
 
-	def recently_refused(self, index: int, offset: int) -> bool:
-		at = self.negative.get((index, offset))
+	def recently_refused(self, index: int, offset: int, host: str = HOST_LITTERBOX) -> bool:
+		at = self.negative.get((host, index, offset))
 		return at is not None and time.time() - at < NEGATIVE_MEMO_S
 
-	def refuse(self, index: int, offset: int) -> None:
-		self.negative[(index, offset)] = time.time()
+	def refuse(self, index: int, offset: int, host: str = HOST_LITTERBOX) -> None:
+		self.negative[(host, index, offset)] = time.time()
 		if len(self.negative) > 512:
 			self.negative.clear()
 
@@ -358,14 +377,14 @@ def _prepare_upload(raw: bytes) -> bytes | None:
 	return out.getvalue()
 
 
-def _upload(data: bytes, agent: str) -> str | None:
+def _upload_litterbox(data: bytes, agent: str, filename: str) -> str | None:
 	"POST the art to litterbox, returning the public URL or None."
 	try:
 		response = requests.post(
 			API_URL,
 			data={"reqtype": "fileupload", "time": RETENTION},
 			# Litterbox rejects uploads named cover.jpg with 412 "No file!"
-			files={"fileToUpload": (hashlib.sha256(data).hexdigest()[:16] + ".jpg", data, "image/jpeg")},
+			files={"fileToUpload": (filename, data, "image/jpeg")},
 			headers={"User-Agent": agent},
 			timeout=30,
 		)
@@ -384,7 +403,48 @@ def _upload(data: bytes, agent: str) -> str | None:
 	return body
 
 
-def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
+def _upload_kappa(data: bytes, agent: str, filename: str) -> str | None:
+	"POST the art to kappa.gay, returning the public URL or None."
+	try:
+		response = requests.post(
+			KAPPA_API_URL,
+			files={"file": (filename, data, "image/jpeg")},
+			headers={"User-Agent": agent},
+			timeout=30,
+		)
+	except Exception:
+		logging.exception("kappa.gay: upload request failed")
+		return None
+
+	if response.status_code != 200:
+		body = (response.text or "").strip()
+		logging.warning(
+			f"kappa.gay: upload rejected (HTTP {response.status_code}): {body[:200]!r}")
+		return None
+
+	try:
+		payload = response.json()
+	except Exception:
+		body = (response.text or "").strip()
+		logging.warning(f"kappa.gay: invalid JSON response: {body[:200]!r}")
+		return None
+
+	link = payload.get("link") if isinstance(payload, dict) else None
+	if not isinstance(link, str) or not link.startswith("https://"):
+		logging.warning(f"kappa.gay: unexpected response payload: {str(payload)[:200]!r}")
+		return None
+	return link
+
+
+def _upload(data: bytes, agent: str, host: str = HOST_LITTERBOX) -> str | None:
+	"POST the art to the selected host, returning the public URL or None."
+	filename = hashlib.sha256(data).hexdigest()[:16] + ".jpg"
+	if host == HOST_KAPPA:
+		return _upload_kappa(data, agent, filename)
+	return _upload_litterbox(data, agent, filename)
+
+
+def get_uploaded_art_url(tauon: Tauon, tr: TrackClass, host: str | None = None) -> str | None:
 	"""Return a public URL for this track's art, uploading it if needed.
 
 	The art published is whichever image the folder's cycle position currently
@@ -394,6 +454,12 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 	art, art we won't publish, the rate limit hit, or an upload having failed
 	earlier this session.
 	"""
+	if host is None:
+		host = getattr(tauon.prefs, "discord_art_upload_host", HOST_LITTERBOX)
+	if host not in HOST_LABELS:
+		host = HOST_LITTERBOX
+	label = HOST_LABELS[host]
+
 	cache: LitterboxCache = tauon.litterbox
 	if not cache.loaded:
 		cache.load()
@@ -401,56 +467,56 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
 		return None
 
-	# Cheap dict read, so the refusal memo below can be per cycle position
+	# Cheap dict read, so the refusal memo below can be per host & cycle position
 	# without paying for a source list and a re-hash on every refresh
 	offset = current_art_offset(tauon, tr)
-	if cache.recently_refused(tr.index, offset):
+	if cache.recently_refused(tr.index, offset, host):
 		return None
 
 	found = _read_art_bytes(tauon, tr, offset)
 	if found is None:
-		cache.refuse(tr.index, offset)
+		cache.refuse(tr.index, offset, host)
 		return None
 	raw, source_type, source_path = found
 
 	# Hash first, so identical art already up is reused whichever source it came
 	# from, without touching the network or the safety checks
 	digest = hashlib.sha256(raw).hexdigest()
-	cached_url = cache.get(digest)
+	cached_url = cache.get(digest, host)
 	if cached_url:
 		return cached_url
 
 	# Checked after the cache lookup, so already published art keeps showing
-	if cache.upload_disabled:
-		cache.refuse(tr.index, offset)
+	if cache.is_upload_disabled(host):
+		cache.refuse(tr.index, offset, host)
 		return None
 
 	if source_type == 0:
 		allowed, reason = file_is_safe_to_upload(source_path, tr)
 		if not allowed:
-			logging.info(f"Litterbox: not uploading {source_path!r} - {reason}")
-			cache.refuse(tr.index, offset)
+			logging.info(f"{label}: not uploading {source_path!r} - {reason}")
+			cache.refuse(tr.index, offset, host)
 			return None
 
 	if not cache.rate_limit_ok():
 		logging.info(
-			f"Litterbox: self rate limit reached "
+			f"{label}: self rate limit reached "
 			f"({RATE_LIMIT_COUNT} per {RATE_LIMIT_WINDOW_S // 60} minutes), "
 			f"using MusicBrainz art for this track")
 		return None
 
 	data = _prepare_upload(raw)
 	if data is None:
-		cache.refuse(tr.index, offset)
+		cache.refuse(tr.index, offset, host)
 		return None
 
 	cache.record_upload()
-	url = _upload(data, tauon.t_agent)
+	url = _upload(data, tauon.t_agent, host=host)
 	if url is None:
-		cache.disable_uploads()
-		cache.refuse(tr.index, offset)
+		cache.disable_uploads(host)
+		cache.refuse(tr.index, offset, host)
 		return None
 
-	cache.put(digest, url)
-	logging.info(f"Litterbox: uploaded art for {tr.album or tr.title!r}")
+	cache.put(digest, url, host)
+	logging.info(f"{label}: uploaded art for {tr.album or tr.title!r}")
 	return url

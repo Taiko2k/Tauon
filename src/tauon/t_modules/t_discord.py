@@ -252,6 +252,7 @@ def discord_loop_entrypoint(main) -> None:
                 prefs.discord_show_tauon_button,
                 prefs.discord_keep_idle,
                 prefs.discord_litterbox_upload,
+                getattr(prefs, "discord_art_upload_host",     "litterbox"),
             )
             force_update = prefs_sig != last_prefs_sig
             if force_update:
