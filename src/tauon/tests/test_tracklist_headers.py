@@ -6,7 +6,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from tauon.t_modules.t_main import StandardPlaylist, Tauon, album_disc_split, disc_folder_split
+from tauon.t_modules.t_main import (
+	StandardPlaylist,
+	Tauon,
+	album_disc_split,
+	album_folder_label,
+	colliding_album_starts,
+	disc_folder_split,
+)
 
 ROW = 20
 
@@ -445,3 +452,39 @@ def test_server_album_ids_keep_same_named_albums_apart() -> None:
 	]
 	assert make_view(tracks)._tracklist_title_rows == [1, 1]
 	assert gallery_starts(tracks, combine_discs=True) == [0, 1]
+
+
+EDITIONS = [
+	("m/Adele/19", "1", {"album": "19", "album_artist": "Adele"}),
+	("m/Adele/19", "1", {"album": "19", "album_artist": "Adele"}),
+	("m/Adele/Adele - 19 (Deluxe Edition)", "1", {"album": "19", "album_artist": "Adele"}),
+	("m/Adele/21", "1", {"album": "21", "album_artist": "Adele"}),
+]
+
+
+def test_same_titled_albums_in_other_folders_are_marked() -> None:
+	view = make_view(EDITIONS)
+	assert view._colliding_titles == {0, 2}
+	track = view.pctl.get_track
+	assert album_folder_label(track(0)) == "19"
+	assert album_folder_label(track(2)) == "19 (Deluxe Edition)"
+
+
+def test_repeated_album_and_disc_sets_are_not_marked() -> None:
+	library = make_library([
+		("m/X", "1", {"album": "X", "album_artist": "A"}),
+		("m/Y", "1", {"album": "Y", "album_artist": "A"}),
+		("m/X", "1", {"album": "X", "album_artist": "A"}),
+	])
+	assert colliding_album_starts(list(library), [0, 1, 2], library.__getitem__) == set()
+	# Discs of one set shown as separate gallery tiles
+	library = make_library(DISC_NAME_FOLDERS)
+	assert colliding_album_starts(list(library), [0, 2, 3], library.__getitem__) == {0, 2}
+	library = make_library(CD_FOLDERS)
+	assert colliding_album_starts(list(library), [0, 2, 4], library.__getitem__) == set()
+
+
+def test_folder_label_keeps_names_that_are_only_the_artist() -> None:
+	track = SimpleNamespace(
+		parent_folder_path="m/Adele - ", parent_folder_name="Adele - ", album_artist="Adele", artist="")
+	assert album_folder_label(track) == "Adele - "

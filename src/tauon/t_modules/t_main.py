@@ -8673,6 +8673,8 @@ class Tauon:
 		self.added:             list[int] = []
 		self.album_dex:         list[int] = []
 		self.album_dex_pl_uuid:       int = -1  # uuid_int of the playlist album_dex was built for
+		# album_dex starts whose title another album shares; they show the folder name
+		self.album_dex_colliding: set[int] = set()
 		self.to_scan:           list[int] = []
 		self.after_scan: list[TrackClass] = []
 		# Import batches waiting for their tag scan before the full sort: (playlist uuid, track ids)
@@ -22121,6 +22123,8 @@ class Tauon:
 		# purge_track clears it through that name to invalidate the index)
 		self.album_dex[:] = dex
 		self.album_dex_pl_uuid = self.pctl.multi_playlist[target_pl_no].uuid_int
+		self.album_dex_colliding = colliding_album_starts(
+			playlist, dex, self.pctl.master_library.__getitem__)
 		self.album_info_cache.clear()
 		self.gui.album_year_dict.clear()
 		self.gui.request_frame()
@@ -43315,8 +43319,33 @@ def same_album(a: TrackClass, b: TrackClass) -> bool:
 	id_a, id_b = _server_album_ids(a, b)
 	if id_a is not None or id_b is not None:
 		return id_a == id_b
-	# Another folder only joins as a disc of the same set, so same-named editions stay apart (#816)
+	# Another folder only joins as a disc of the same set, so same-named editions stay apart
 	return same_disc_set(a, b)
+
+
+def colliding_album_starts(playlist: list[int], starts: list[int], get_track: Callable[[int], TrackClass]) -> set[int]:
+	"""Album starts whose artist and album name another album in a different folder shares."""
+	folders: dict[tuple[str, str], set[str]] = {}
+	keys: list[tuple[str, str] | None] = []
+	for start in starts:
+		track = get_track(playlist[start])
+		key = None
+		if track.album:
+			key = (album_artist_key(track).casefold(), album_disc_split(track.album)[0].casefold())
+			folders.setdefault(key, set()).add(album_folder(track))
+		keys.append(key)
+	return {start for start, key in zip(starts, keys, strict=True) if key is not None and len(folders[key]) > 1}
+
+
+def album_folder_label(track: TrackClass) -> str:
+	"""Folder name that tells same-named albums apart, without a leading "Artist - "."""
+	name = StandardPlaylist.album_folder_name(track)
+	artist = album_artist_key(track)
+	if artist:
+		match = re.match(re.escape(artist) + r"\s*[-\u2012\u2013\u2014]\s*", name, re.IGNORECASE)
+		if match and match.end() < len(name):
+			name = name[match.end():]
+	return name
 
 
 @dataclass
@@ -43368,6 +43397,8 @@ class StandardPlaylist:
 		self._title_reclick: tuple[int, tuple] | None = None
 		self._album_art_block_starts: list[int] = []
 		self._album_group_starts: list[int] = []
+		# Group starts whose title another album shares; they show the folder name
+		self._colliding_titles: set[int] = set()
 		# Tracklist widget whose settings apply to the last render; None = preset
 		self.album_only_owner: object | None = None
 		self._album_start_seen: int | None = None
@@ -43606,6 +43637,7 @@ class StandardPlaylist:
 		self._tracklist_prefix_rows = prefix_rows
 		self._album_art_block_starts = block_starts
 		self._album_group_starts = group_starts
+		self._colliding_titles = colliding_album_starts(playlist, group_starts, pctl.get_track)
 		# Key last, so a matching key never pairs with old arrays
 		self._tracklist_layout_key = layout_key
 
@@ -43874,6 +43906,8 @@ class StandardPlaylist:
 			and following.parent_folder_path == tr.parent_folder_path)
 		if mixed or not album:
 			album = self.album_folder_name(tr)
+		elif track_position in self._colliding_titles:
+			album = album_folder_label(tr)
 		artist = tr.album_artist or tr.artist
 		text_need = max(ddt.get_text_w(artist, 313) if artist else 0, ddt.get_text_w(album, 316))
 
@@ -45108,7 +45142,8 @@ class StandardPlaylist:
 						line = self.album_folder_name(tr)
 					else:
 						if tr.album_artist and tr.album:
-							line = tr.album_artist + separator + tr.album
+							album = album_folder_label(tr) if track_position in self._colliding_titles else tr.album
+							line = tr.album_artist + separator + album
 
 							if prefs.left_align_album_artist_title and not True:
 								album_artist_mode = True
@@ -68114,6 +68149,8 @@ def main(holder: Holder) -> None:
 								].parent_folder_name
 								if artists > 1:
 									line = _("Various Artists")
+							elif tauon.album_dex[album_on] in tauon.album_dex_colliding:
+								line2 = album_folder_label(pctl.master_library[c_index])
 
 							year = ""
 							if prefs.gallery_show_year:
