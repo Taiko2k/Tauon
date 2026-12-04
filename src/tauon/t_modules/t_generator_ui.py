@@ -54,6 +54,8 @@ class GeneratorEditBox:
 		self.name_box = TextBox2(tauon)
 		self.code_box = TextBox2(tauon)
 		self.value_box = TextBox2(tauon)
+		for box in (self.name_box, self.code_box, self.value_box):
+			box.tap_to_type = True  # code is focused on open: no on-screen keyboard until tapped
 		# "name", "code" or "value" (the step editor field)
 		self.focus = "code"
 

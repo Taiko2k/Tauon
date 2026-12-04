@@ -65,6 +65,8 @@ class TransEditBox:
 		self.session: TagEditSession | None = None
 		self.tracks = []
 		self.boxes = {field: (TagTextBox(tauon) if field in VALUE_FIELDS else TextBox2(tauon)) for field in MAIN_FIELDS}
+		for box in self.boxes.values():
+			box.tap_to_type = True  # title is focused on open: no on-screen keyboard until tapped
 		self.auto_slashes = getattr(getattr(tauon, "prefs", None), "tag_editor_auto_slashes", True)
 		for field in VALUE_FIELDS:
 			self.boxes[field].auto_slash_conversion = self.auto_slashes

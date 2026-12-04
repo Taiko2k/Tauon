@@ -153,6 +153,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 from tauon.t_modules.t_draw import QuickThumbnail, TDraw  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
+from tauon.t_modules.t_text_input import TextInputFocus, key_text  # noqa: E402
 from tauon.t_modules.t_folder_watch import FolderWatcher, place_new_tracks, settled_folder  # noqa: E402
 from tauon.t_modules.t_generator import rename_playlist_references  # noqa: E402
 from tauon.t_modules.t_generator_ui import GeneratorEditBox  # noqa: E402
@@ -8848,6 +8849,8 @@ class Tauon:
 		self.lfm_scrobbler:                        LastScrob = self.pctl.lfm_scrobbler
 		self.artist_list_box:                     ArtistList = self.pctl.artist_list_box
 		self.touch_input_tracker:          TouchInputTracker = TouchInputTracker(tauon=self)
+		self.text_input:                      TextInputFocus = TextInputFocus(
+			start=lambda: sdl3.start_text_input(self.t_window), stop=lambda: sdl3.stop_text_input(self.t_window))
 		self.guitar_chords:                     GuitarChords = GuitarChords(tauon=self, mouse_wheel=self.inp.mouse_wheel, mouse_position=self.inp.mouse_position, window_size=self.window_size)
 		self.search_over:                      SearchOverlay = SearchOverlay(tauon=self)
 		self.stats_gen:                               GStats = GStats(tauon=self)
@@ -10139,8 +10142,15 @@ class Tauon:
 	def pixel_to_logical(self, x: int) -> int:
 		return round((x / self.window_size[0]) * self.logical_size[0])
 
-	def set_text_input_area(self, x: float, y: float, w: float, h: float, cursor: float) -> None:
-		"""Place the IME candidate window. Arguments are in pixels; cursor is relative to x."""
+	def set_text_input_area(
+		self, x: float, y: float, w: float, h: float, cursor: float,
+		field: object | None = None, field_rect: tuple[float, float, float, float] | None = None,
+	) -> None:
+		"""Place the IME candidate window. Arguments are in pixels; cursor is relative to x.
+		field is the text box with focus and field_rect where it takes clicks, if not
+		this area; they keep text input on (see TextInputFocus)."""
+		if field is not None:
+			self.text_input.field_drawn(field, field_rect or (x, y, w, h))
 		win_w, win_h = self.window_size
 		cursor_x = max(0, min(x + cursor, win_w - 1))
 		x = max(0, min(x, cursor_x))
@@ -28500,7 +28510,7 @@ class MultiLineTextBox:
 					ColourRGBA(245, 245, 245, 255)
 				)
 
-			self.tauon.set_text_input_area(x, self.y + line_y - scroll, width, line_height, space)
+			self.tauon.set_text_input_area(x, self.y + line_y - scroll, width, line_height, space, field=self, field_rect=rect)
 
 		self.tauon.animate_monitor_timer.set()
 		sdl3.set_render_draw_blend_mode(self.renderer, sdl3.SDL_BLENDMODE_BLEND)
@@ -28859,7 +28869,7 @@ class TextBox2:
 				ex = self.ddt.text((space + round(4 * self.gui.scale), headroom), self.gui.editline, ColourRGBA(240, 230, 230, 255), font)
 				self.ddt.rect((space + round(4 * self.gui.scale), th + round(2 * self.gui.scale), ex, round(1 * self.gui.scale)), ColourRGBA(245, 245, 245, 255))
 
-			self.tauon.set_text_input_area(x, y, max(tw, width), max(th, selection_height), space)
+			self.tauon.set_text_input_area(x, y, max(tw, width), max(th, selection_height), space, field=self, field_rect=rect)
 
 		self.tauon.animate_monitor_timer.set()
 
@@ -29231,9 +29241,11 @@ class TextBox:
 					ColourRGBA(245, 245, 245, 255))
 
 			if big:
-				self.tauon.set_text_input_area(x, y - 15 * gui.scale, view_w, 30 * gui.scale, dx + space - x)
+				self.tauon.set_text_input_area(x, y - 15 * gui.scale, view_w, 30 * gui.scale, dx + space - x, field=self,
+					field_rect=select_rect if width > 0 else None)
 			else:
-				self.tauon.set_text_input_area(x, y, view_w, max(th, selection_height), dx + space - x)
+				self.tauon.set_text_input_area(x, y, view_w, max(th, selection_height), dx + space - x, field=self,
+					field_rect=select_rect if width > 0 else None)
 
 		if old_clip is not False:
 			sdl3.set_render_clip_rect(self.renderer, old_clip)
@@ -34613,6 +34625,7 @@ class Over:
 		self.settings_search_cache: tuple[str, int, list[tuple[str, SettingsEntry]]] | None = None
 		self.settings_group_key = "audio"
 		self.settings_search_box = TextBox2(tauon=tauon)
+		self.settings_search_box.tap_to_type = True  # focused on open: no on-screen keyboard until tapped
 		self.settings_close_icon = asset_loader(self.bag, self.bag.loaded_asset_dc, "ex.png", True)
 		# Where the window was dragged to, as an offset from centre; kept for the session
 		self.settings_window_offset: tuple[int, int] = (0, 0)
@@ -67098,7 +67111,7 @@ def main(holder: Holder) -> None:
 
 	# time.sleep(3)
 
-	sdl3.start_text_input(t_window)
+	tauon.text_input.launch()
 	tauon.reset_text_input_area()
 	active_touch = tauon.touch_input_tracker
 
@@ -69243,6 +69256,10 @@ def main(holder: Holder) -> None:
 					continue
 				inp.k_input = True
 				gui.request_frame()
+				# Text input was off after a touch: this key's text won't come as text input
+				if tauon.text_input.key_pressed() and not (
+					inp.key_ctrl_down or inp.key_rctrl_down or inp.key_lalt or inp.key_ralt or inp.key_meta):
+					inp.input_text += key_text(event.key.key)
 				if prefs.use_scancodes:
 					keymaps.hits.append(event.key.scancode)
 				else:
@@ -69389,6 +69406,7 @@ def main(holder: Holder) -> None:
 			# this is where tap and scroll and rightclick and dragndrop happens
 			# use active_touch to track because i cant be bothered figuring out the systems we already have lol
 			elif event.type == sdl3.SDL_EVENT_FINGER_DOWN:
+				tauon.text_input.touched(event.tfinger.x * window_size[0], event.tfinger.y * window_size[1])
 				if inp.active_touch_id is None:
 					inp.active_touch_id = event.tfinger.fingerID
 				if event.tfinger.fingerID == inp.active_touch_id:
@@ -73720,6 +73738,7 @@ def main(holder: Holder) -> None:
 			# No text box took the IME this frame: park it where global search starts
 			if not gui.text_input_area_set and not gui.text_input_area_default:
 				tauon.reset_text_input_area()
+			tauon.text_input.end_frame()
 
 			# logging.info("FRAME " + str(tauon.core_timer.get()))
 			gui.present = True
