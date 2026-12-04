@@ -262,7 +262,7 @@ from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
 from tauon.t_modules.t_litterbox import LitterboxCache, get_uploaded_art_url  # noqa: E402
 from tauon.t_modules.t_locale import get_translation_languages  # noqa: E402
-from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, locate_scroll, reanchor_scroll  # noqa: E402
+from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, anchor_scroll, layout_usable, locate_scroll, scroll_anchor  # noqa: E402
 from tauon.t_modules.t_net_art import PENDING, NetArtFetcher, read_body, wants_net_art  # noqa: E402
 from tauon.t_modules.t_lyric_variants import (  # noqa: E402
 	LRC_WORD_STAMP_RE,
@@ -954,6 +954,8 @@ class GuiVar:
 		self.text_input_area_default: bool = False
 		self.rename_index:        int = 0
 		self.gallery_layout: tuple[int, float] = (0, 0.0)  # (row length, row pitch) the scroll is in
+		# (scroll, album, part of its row) the last reflow kept at the top; reused while the scroll holds
+		self.gallery_anchor: tuple[float, int, float] | None = None
 		self.album_v_gap:       float = 66
 		self.album_h_gap:       float = 30
 		self.album_v_slide_value: int = 50
@@ -67347,13 +67349,18 @@ def main(holder: Holder) -> None:
 				* (tauon.album_mode_art_size + gui.album_v_gap)
 			) - round(50 * gui.scale)
 
-			# A resize or art size change reflows the rows: keep the album at the top in view (#2443)
+			# A resize or art size change reflows the rows: keep the album at the top in view (#2443).
+			# Until the view scrolls, later reflows reuse that album, so resizing back returns to it.
 			layout = (row_len, tauon.album_mode_art_size + gui.album_v_gap)
 			if gui.gallery_layout != layout:
-				if gui.gallery_layout[0]:
-					gui.album_scroll_px = max(
-						min(reanchor_scroll(gui.album_scroll_px, gui.album_v_slide_value, gui.gallery_layout, layout), max_scroll),
-						-gui.album_v_slide_value)
+				if layout_usable(gui.gallery_layout):
+					slide = gui.album_v_slide_value
+					if gui.gallery_anchor is not None and abs(gui.gallery_anchor[0] - gui.album_scroll_px) < 1:
+						anchor = gui.gallery_anchor[1:]
+					else:
+						anchor = scroll_anchor(gui.album_scroll_px, slide, gui.gallery_layout)
+					gui.album_scroll_px = max(min(anchor_scroll(anchor, slide, layout), max_scroll), -slide)
+					gui.gallery_anchor = (gui.album_scroll_px, *anchor)
 				gui.gallery_layout = layout
 
 			# Mouse wheel scrolling. The momentum channel key is per Gallery:
