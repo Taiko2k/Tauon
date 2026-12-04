@@ -37342,7 +37342,7 @@ class Over:
 			_("Last.fm link button"): "discord rich presence lastfm last.fm button link",
 			_("Tauon website button"): "discord rich presence website button link",
 			_("Keep idle"): "discord rich presence idle paused status",
-			_("Upload to catbox.moe"): "discord rich presence cover art image upload catbox litterbox",
+			_("Upload album art"): "discord rich presence cover art image upload catbox litterbox kappa.gay kappa",
 			_("Auto-search lyrics"): "lyrics search fetch automatic download words karaoke",
 			_("Search within lyrics"): "lyrics global search find words slow lag performance",
 			_("Enable scrobbling"): "scrobble scrobbling lastfm last.fm listenbrainz maloja history",
@@ -39031,7 +39031,21 @@ class Over:
 		prefs.discord_lastfm_button = rows.switch(prefs.discord_lastfm_button, _("Last.fm link button"), _("Show a button linking to Last.fm"))
 		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"), _("Show a button linking to Tauon's website"))
 		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"), _("Show the paused track or \"Idle\" instead of clearing after 30s"))
-		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"), _("Upload track album art to catbox.moe"))
+		def set_art_upload_host(host: str) -> None:
+			prefs.discord_litterbox_upload = host != "off"
+			if host != "off":
+				prefs.discord_art_upload_host = host
+
+		art_upload_host = prefs.discord_art_upload_host if prefs.discord_litterbox_upload else "off"
+		rows.segmented(
+			_("Upload album art"),
+			(
+				(_("Off"), art_upload_host == "off", lambda: set_art_upload_host("off")),
+				("catbox.moe", art_upload_host == "litterbox", lambda: set_art_upload_host("litterbox")),
+				("kappa.gay", art_upload_host == "kappa", lambda: set_art_upload_host("kappa")),
+			),
+			hint=_("Upload track album art for Discord Rich Presence"),
+		)
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
@@ -61759,6 +61773,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("discord-show-tauon-button",    prefs.discord_show_tauon_button)
 	cf.update_value("discord-keep-idle",            prefs.discord_keep_idle)
 	cf.update_value("discord-litterbox-upload",     prefs.discord_litterbox_upload)
+	cf.update_value("discord-art-upload-host",      prefs.discord_art_upload_host)
 	cf.update_value("auto-search-lyrics", prefs.auto_lyrics)
 	cf.update_value("search-lyrics", prefs.search_lyrics)
 	cf.update_value("shortcuts-ignore-keymap", prefs.use_scancodes)
@@ -62290,7 +62305,12 @@ def load_prefs(bag: Bag) -> None:
 		"Keep Discord rich presence visible while playback is idle")
 	prefs.discord_litterbox_upload = cf.sync_add(
 		"bool", "discord-litterbox-upload", prefs.discord_litterbox_upload,
-		"Upload local album art to litterbox.catbox.moe (3 day expiry) for Discord rich presence")
+		"Upload local album art for Discord rich presence")
+	prefs.discord_art_upload_host = cf.sync_add(
+		"string", "discord-art-upload-host", prefs.discord_art_upload_host,
+		"Image host for Discord rich presence album art ('litterbox' or 'kappa')")
+	if prefs.discord_art_upload_host not in ("litterbox", "kappa"):
+		prefs.discord_art_upload_host = "litterbox"
 	if prefs.discord_card_layout not in ("title_artist", "artist_title"):
 		prefs.discord_card_layout = "title_artist"
 	if prefs.discord_member_list_display not in ("song", "artist"):
