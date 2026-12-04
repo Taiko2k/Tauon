@@ -6,16 +6,26 @@ from unittest.mock import Mock
 
 import pytest
 
-from tauon.t_modules.t_main import StandardPlaylist, disc_folder_split
+from tauon.t_modules.t_main import StandardPlaylist, Tauon, album_disc_split, disc_folder_split
 
 ROW = 20
 
 
-def make_view(tracks: list[tuple[str, str]], style: str = "compact") -> StandardPlaylist:
-	"""tracks: (folder, disc_number) per playlist entry."""
-	library = {
-		i: SimpleNamespace(index=i, parent_folder_path=folder, album=folder, album_artist="", disc_number=disc)
-		for i, (folder, disc) in enumerate(tracks)}
+def make_library(tracks: list[tuple]) -> dict[int, SimpleNamespace]:
+	"""tracks: (folder, disc_number) or (folder, disc_number, {field: value}) per playlist entry."""
+	library = {}
+	for i, (folder, disc, *extra) in enumerate(tracks):
+		fields = {
+			"index": i, "parent_folder_path": folder, "parent_folder_name": folder.rsplit("/", 1)[-1],
+			"album": folder, "album_artist": "", "artist": "", "date": "", "disc_number": disc, "length": 60}
+		if extra:
+			fields.update(extra[0])
+		library[i] = SimpleNamespace(**fields)
+	return library
+
+
+def make_view(tracks: list[tuple], style: str = "compact") -> StandardPlaylist:
+	library = make_library(tracks)
 	view = object.__new__(StandardPlaylist)
 	view.pctl = SimpleNamespace(
 		default_playlist=list(library),
@@ -40,8 +50,6 @@ def make_view(tracks: list[tuple[str, str]], style: str = "compact") -> Standard
 	view._tracklist_layout_key = None
 	view._tracklist_layout_snapshot = []
 	view._tracklist_layout_gen = 0
-	view._album_bounds_key = None
-	view._album_bounds = None
 	view._album_start_seen = None
 	view._visible_rows = 0
 	view._ensure_tracklist_layout()
@@ -331,3 +339,111 @@ def test_album_only_bounds_span_cd_folders() -> None:
 	view.prefs.tracklist_album_only = True
 	view.pctl.selected_in_playlist = 3
 	assert view._current_album_bounds() == (0, 4)
+
+
+def gallery_starts(tracks: list[tuple], combine_discs: bool) -> list[int]:
+	library = make_library(tracks)
+	tauon = SimpleNamespace(
+		cm_clean_db=False,
+		prefs=SimpleNamespace(gallery_combine_disc=combine_discs),
+		pctl=SimpleNamespace(master_library=library))
+	return Tauon.reload_albums(tauon, custom_list=list(library))
+
+
+@pytest.mark.parametrize(
+	("album", "expected"),
+	[
+		("Album (Disc 2)", ("Album", "2")),
+		("Album - CD02", ("Album", "02")),
+		("Album [Disk 1]", ("Album", "1")),
+		("Album CD3", ("Album", "3")),
+		("AlbumCD3", ("AlbumCD3", "")),
+		("Disc 2", ("Disc 2", "")),
+		("Album (Disc 0)", ("Album (Disc 0)", "")),
+		("7", ("7", "")),
+	],
+)
+def test_album_disc_split(album: str, expected: tuple[str, str]) -> None:
+	assert album_disc_split(album) == expected
+
+
+# Same album name, different artists and folders (#1148)
+SAME_NAME_ALBUMS = [
+	("music/deadmau5/7", "", {"album": "7", "artist": "deadmau5"}),
+	("music/deadmau5/7", "", {"album": "7", "artist": "deadmau5"}),
+	("music/Paul Kalkbrenner/7", "", {"album": "7", "artist": "Paul Kalkbrenner"}),
+	("music/Paul Kalkbrenner/7", "", {"album": "7", "artist": "Paul Kalkbrenner"}),
+]
+
+
+def test_same_named_albums_by_different_artists_stay_apart() -> None:
+	assert make_view(SAME_NAME_ALBUMS)._tracklist_title_rows == [1, 0, 1, 0]
+	assert gallery_starts(SAME_NAME_ALBUMS, combine_discs=True) == [0, 2]
+	assert gallery_starts(SAME_NAME_ALBUMS, combine_discs=False) == [0, 2]
+
+
+DISC_NAME_FOLDERS = [
+	("m/X (Disc 1)", "", {"album": "X (Disc 1)", "album_artist": "A"}),
+	("m/X (Disc 1)", "", {"album": "X (Disc 1)", "album_artist": "A"}),
+	("m/X (Disc 2)", "", {"album": "X (Disc 2)", "album_artist": "A"}),
+	("m/Y", "", {"album": "Y", "album_artist": "A"}),
+]
+
+
+def test_disc_set_in_separate_folders_shows_disc_rows() -> None:
+	view = make_view(DISC_NAME_FOLDERS)
+	sub = view.disc_row_height() / ROW
+	assert view._tracklist_title_rows == [1, 0, 0, 1]
+	assert view._tracklist_sub_rows == [sub, 0, sub, 0]
+	assert StandardPlaylist.disc_label(view.pctl.get_track(2)) == "Disc 2"
+	assert view.album_group_bounds(1) == (0, 3)
+
+
+def test_gallery_setting_picks_one_tile_or_one_per_disc() -> None:
+	assert gallery_starts(DISC_NAME_FOLDERS, combine_discs=True) == [0, 3]
+	assert gallery_starts(DISC_NAME_FOLDERS, combine_discs=False) == [0, 2, 3]
+	assert gallery_starts(CD_FOLDERS, combine_discs=True) == [0, 4]
+	assert gallery_starts(CD_FOLDERS, combine_discs=False) == [0, 2, 4]
+
+
+def test_disc_tags_make_a_set_of_same_named_folders() -> None:
+	tracks = [
+		("m/X a", "1", {"album": "X", "album_artist": "A"}),
+		("m/X b", "2", {"album": "X", "album_artist": "A"}),
+	]
+	view = make_view(tracks)
+	sub = view.disc_row_height() / ROW
+	assert view._tracklist_title_rows == [1, 0]
+	assert view._tracklist_sub_rows == [sub, sub]
+	assert gallery_starts(tracks, combine_discs=False) == [0, 1]
+
+
+def test_same_album_across_folders_without_discs_is_one_album() -> None:
+	tracks = [
+		("m/X a", "", {"album": "X", "album_artist": "A", "date": "2001"}),
+		("m/X b", "", {"album": "X", "album_artist": "A", "date": "2001"}),
+	]
+	view = make_view(tracks)
+	assert view._tracklist_title_rows == [1, 0]
+	assert view._tracklist_sub_rows == [0, 0]
+	assert gallery_starts(tracks, combine_discs=False) == [0]
+
+
+def test_different_date_or_untagged_album_splits_folders() -> None:
+	dated = [
+		("m/X a", "", {"album": "X", "date": "2001"}),
+		("m/X b", "", {"album": "X", "date": "2002"}),
+	]
+	untagged = [("m/a", "", {"album": ""}), ("m/b", "", {"album": ""})]
+	for tracks in (dated, untagged):
+		assert make_view(tracks)._tracklist_title_rows == [1, 1]
+		assert gallery_starts(tracks, combine_discs=True) == [0, 1]
+
+
+def test_server_album_ids_keep_same_named_albums_apart() -> None:
+	tracks = [
+		("Adele/19", "1", {"album": "19", "album_artist": "Adele", "jellyfin_album_id": "al1"}),
+		("Adele/19 (2)", "1", {"album": "19", "album_artist": "Adele", "jellyfin_album_id": "al2"}),
+	]
+	assert make_view(tracks)._tracklist_title_rows == [1, 1]
+	assert gallery_starts(tracks, combine_discs=True) == [0, 1]

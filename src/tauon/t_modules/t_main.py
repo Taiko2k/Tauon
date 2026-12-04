@@ -12824,15 +12824,6 @@ class Tauon:
 		self.queue_transcode(folders)
 		return None
 
-	def get_folder_tracks_local(self, pl_in: int) -> list[int]:
-		selection: list[int] = []
-		parent = os.path.normpath(album_folder(self.pctl.master_library[self.pctl.default_playlist[pl_in]]))
-		while pl_in < len(self.pctl.default_playlist) and parent == os.path.normpath(
-				album_folder(self.pctl.master_library[self.pctl.default_playlist[pl_in]])):
-			selection.append(pl_in)
-			pl_in += 1
-		return selection
-
 	def test_pl_tab_locked(self, pl: int) -> bool:
 		if self.gui.radio_view:
 			return False
@@ -22105,11 +22096,7 @@ class Tauon:
 			return []
 
 		dex = []
-		current_folder = ""
-		current_album = ""
-		current_artist = ""
-		current_date = ""
-		current_title = ""
+		split_discs = not self.prefs.gallery_combine_disc
 
 		if custom_list is not None:
 			playlist = custom_list
@@ -22120,32 +22107,12 @@ class Tauon:
 
 			playlist = self.pctl.multi_playlist[target_pl_no].playlist_ids
 
+		previous = None
 		for i in range(len(playlist)):
 			tr = self.pctl.master_library[playlist[i]]
-
-			split = False
-			if i == 0:
-				split = True
-			elif tr.parent_folder_path != current_folder and tr.date and tr.date != current_date:
-				split = True
-			elif self.prefs.gallery_combine_disc and "Disc" in tr.album and "Disc" in current_album and tr.album.split("Disc")[0].rstrip(" ") == current_album.split("Disc")[0].rstrip(" "):
-				split = False
-			elif self.prefs.gallery_combine_disc and "CD" in tr.album and "CD" in current_album and tr.album.split("CD")[0].rstrip() == current_album.split("CD")[0].rstrip():
-				split = False
-			elif self.prefs.gallery_combine_disc and "cd" in tr.album and "cd" in current_album and tr.album.split("cd")[0].rstrip() == current_album.split("cd")[0].rstrip():
-				split = False
-			elif tr.album and tr.album == current_album and self.prefs.gallery_combine_disc:
-				split = False
-			elif tr.parent_folder_path != current_folder or current_title != tr.parent_folder_name:
-				split = True
-
-			if split:
+			if previous is None or not same_album(tr, previous) or (split_discs and same_disc_set(tr, previous)):
 				dex.append(i)
-				current_folder = tr.parent_folder_path
-				current_title = tr.parent_folder_name
-				current_album = tr.album
-				current_date = tr.date
-				current_artist = tr.artist
+			previous = tr
 
 		if return_playlist > -1 or custom_list is not None:
 			return dex
@@ -43280,6 +43247,84 @@ def album_folder(track: TrackClass) -> str:
 	return disc_folder_split(track.parent_folder_path)[0]
 
 
+# "Album (Disc 2)", "Album - CD2", "Album [Disk 2]"
+_album_disc_pattern = re.compile(r"[\s\-_:,.(\[]+(?:CD|Disc|Disk)\s?(\d{1,2})[)\]]?\s*$", re.IGNORECASE)
+
+
+@functools.lru_cache(maxsize=4096)
+def album_disc_split(album: str) -> tuple[str, str]:
+	"""(album name, disc number) for an album name like "Album (Disc 2)", otherwise (album, "")."""
+	match = _album_disc_pattern.search(album)
+	if match is None or match.start() == 0 or match.group(1).strip("0") == "":
+		return album, ""
+	return album[:match.start()], match.group(1)
+
+
+def track_disc(track: TrackClass) -> str:
+	"""Disc number tag, falling back to a CD1-style folder name, then an "Album (Disc 2)" album name."""
+	# Some sources store the disc number as an int
+	number = str(track.disc_number)
+	if number not in ("", "0"):
+		return number
+	return disc_folder_split(track.parent_folder_path)[1] or album_disc_split(track.album)[1]
+
+
+def disc_key(track: TrackClass) -> str:
+	"""Disc number without a /total or leading zeros, so "01", "1" and "1/2" match."""
+	number = track_disc(track).split("/")[0].strip()
+	return number.lstrip("0") or number
+
+
+def album_artist_key(track: TrackClass) -> str:
+	return track.album_artist or track.artist
+
+
+def _server_album_ids(a: TrackClass, b: TrackClass) -> tuple[str | None, str | None]:
+	# Jellyfin's album id beats name, date and folder heuristics (#1678)
+	return getattr(a, "jellyfin_album_id", None), getattr(b, "jellyfin_album_id", None)
+
+
+def same_disc_set(a: TrackClass, b: TrackClass) -> bool:
+	"""a and b sit in different folders that hold discs of one multi-disc release."""
+	if a.parent_folder_path == b.parent_folder_path:
+		return False
+	id_a, id_b = _server_album_ids(a, b)
+	if id_a is not None or id_b is not None:
+		return id_a == id_b and disc_key(a) != disc_key(b)
+	if album_folder(a) == album_folder(b):
+		# Sibling CD1, CD2... folders
+		return True
+	if not a.album or album_artist_key(a) != album_artist_key(b):
+		return False
+	name_a, disc_a = album_disc_split(a.album)
+	name_b, disc_b = album_disc_split(b.album)
+	if name_a != name_b:
+		return False
+	if disc_a or disc_b:
+		return disc_a.lstrip("0") != disc_b.lstrip("0")
+	# Same album name: disc numbers must tell the folders apart
+	key_a = disc_key(a)
+	key_b = disc_key(b)
+	return bool(key_a) and bool(key_b) and key_a != key_b
+
+
+def same_album(a: TrackClass, b: TrackClass) -> bool:
+	"""a and b, next to each other in a playlist, belong to one album. A whole disc set counts as one."""
+	if a.parent_folder_path == b.parent_folder_path:
+		return True
+	id_a, id_b = _server_album_ids(a, b)
+	if id_a is not None or id_b is not None:
+		return id_a == id_b
+	if same_disc_set(a, b):
+		return True
+	# Another folder is only the same album if name, date and artist all match
+	return (
+		bool(a.album)
+		and a.album == b.album
+		and a.date == b.date
+		and album_artist_key(a) == album_artist_key(b))
+
+
 @dataclass
 class FullTitleLayout:
 	"""Where a full album title's parts go; shared by drawing and the rating hit test."""
@@ -43328,10 +43373,9 @@ class StandardPlaylist:
 		# (title position, press location) when a press landed on an already selected folder title
 		self._title_reclick: tuple[int, tuple] | None = None
 		self._album_art_block_starts: list[int] = []
+		self._album_group_starts: list[int] = []
 		# Tracklist widget whose settings apply to the last render; None = preset
 		self.album_only_owner: object | None = None
-		self._album_bounds_key: tuple | None = None
-		self._album_bounds: tuple[int, int] | None = None
 		self._album_start_seen: int | None = None
 		self._visible_rows: float = 0
 		# Set off the main thread to run settle_on_full_title on the next render
@@ -43411,28 +43455,17 @@ class StandardPlaylist:
 		if anchor < 0:
 			anchor = min(max(pctl.selected_in_playlist, 0), length - 1)
 
-		folder = album_folder(pctl.get_track(playlist[anchor]))
-		key = (self._tracklist_layout_gen, id(playlist), length, anchor, playlist[anchor])
-		cached = self._album_bounds
-		if key == self._album_bounds_key and cached is not None:
-			# Still valid if the group's edges haven't moved
-			start, end = cached
-			if (
-				album_folder(pctl.get_track(playlist[start])) == folder
-				and album_folder(pctl.get_track(playlist[end - 1])) == folder
-				and (start == 0 or album_folder(pctl.get_track(playlist[start - 1])) != folder)
-				and (end == length or album_folder(pctl.get_track(playlist[end])) != folder)
-			):
-				return cached
-		start = anchor
-		while start > 0 and album_folder(pctl.get_track(playlist[start - 1])) == folder:
-			start -= 1
-		end = anchor + 1
-		while end < length and album_folder(pctl.get_track(playlist[end])) == folder:
-			end += 1
-		self._album_bounds_key = key
-		self._album_bounds = (start, end)
-		return self._album_bounds
+		return self.album_group_bounds(anchor)
+
+	def album_group_bounds(self, track_position: int) -> tuple[int, int]:
+		"""[start, end) of the album group holding track_position, as the headers split it."""
+		self._ensure_tracklist_layout()
+		starts = self._album_group_starts
+		index = bisect.bisect_right(starts, track_position) - 1
+		if index < 0:
+			return track_position, track_position + 1
+		end = starts[index + 1] if index + 1 < len(starts) else len(self.pctl.default_playlist)
+		return starts[index], end
 
 	def _tracklist_row_bounds(self) -> tuple[float, float]:
 		"""Scrollable row range: the whole playlist, or the current album."""
@@ -43517,6 +43550,7 @@ class StandardPlaylist:
 		title_rows = [0.0] * playlist_length
 		sub_rows = [0.0] * playlist_length
 		block_starts: list[int] = []
+		group_starts: list[int] = []
 		group_start = 0
 		group_has_discs = False
 		previous_track = None
@@ -43526,9 +43560,12 @@ class StandardPlaylist:
 				block_starts.append(position)
 			elif not self._same_album_art_block(track, previous_track):
 				block_starts.append(position)
+			new_album = position == 0 or not same_album(track, previous_track)
+			if new_album:
+				group_starts.append(position)
 
 			if show_titles:
-				if position == 0 or album_folder(track) != album_folder(previous_track):
+				if new_album:
 					if group_has_discs and self._disc_label_valid(pctl.get_track(playlist[group_start])):
 						sub_rows[group_start] = sub_units
 					title_rows[position] = title_units
@@ -43574,6 +43611,7 @@ class StandardPlaylist:
 		self._tracklist_spacer_rows = spacer_rows
 		self._tracklist_prefix_rows = prefix_rows
 		self._album_art_block_starts = block_starts
+		self._album_group_starts = group_starts
 		# Key last, so a matching key never pairs with old arrays
 		self._tracklist_layout_key = layout_key
 
@@ -43683,35 +43721,28 @@ class StandardPlaylist:
 
 	@staticmethod
 	def track_disc(track: TrackClass) -> str:
-		"""Disc number tag, falling back to a CD1-style folder name."""
-		# Some sources store the disc number as an int
-		number = str(track.disc_number)
-		if number not in ("", "0"):
-			return number
-		return disc_folder_split(track.parent_folder_path)[1]
+		return track_disc(track)
 
 	@staticmethod
 	def _disc_label_valid(track: TrackClass) -> bool:
-		return StandardPlaylist.track_disc(track) != ""
+		return track_disc(track) != ""
 
 	def _disc_changes(self, track: TrackClass, previous: TrackClass) -> bool:
 		"""A new disc starts within the same album group."""
-		if not self._disc_label_valid(track) or album_folder(track) != album_folder(previous):
+		if not self._disc_label_valid(track):
 			return False
 		if track.parent_folder_path != previous.parent_folder_path:
-			# Moved into the next sibling disc folder
-			return True
+			# Moved into the next folder of a disc set
+			return same_disc_set(track, previous)
 		return (
 			bool(track.album)
-			and track.album == previous.album
-			and self.disc_key(track) != self.disc_key(previous)
+			and album_disc_split(track.album)[0] == album_disc_split(previous.album)[0]
+			and disc_key(track) != disc_key(previous)
 		)
 
 	@staticmethod
 	def disc_key(track: TrackClass) -> str:
-		"""Disc number without a /total or leading zeros, so "01", "1" and "1/2" match."""
-		number = StandardPlaylist.track_disc(track).split("/")[0].strip()
-		return number.lstrip("0") or number
+		return disc_key(track)
 
 	@staticmethod
 	def album_folder_name(track: TrackClass) -> str:
@@ -43806,17 +43837,9 @@ class StandardPlaylist:
 		prefs = self.prefs
 		scale = self.gui.scale
 		playlist = pctl.default_playlist
-		total_time = 0
-		count = 0
-		group = album_folder(tr)
-		q = track_position
-		while q < len(playlist):
-			track = pctl.get_track(playlist[q])
-			if album_folder(track) != group:
-				break
-			total_time += track.length
-			count += 1
-			q += 1
+		end = self.album_group_bounds(track_position)[1]
+		total_time = sum(pctl.get_track(track_id).length for track_id in playlist[track_position:end])
+		count = end - track_position
 
 		meta: list[tuple[str, int, int, bool]] = []
 		if prefs.append_date and year_search.search(tr.date):
@@ -44018,8 +44041,7 @@ class StandardPlaylist:
 
 	def _same_album_art_block(self, track_a: TrackClass, track_b: TrackClass) -> bool:
 		if track_a.parent_folder_path != track_b.parent_folder_path:
-			# Sibling disc folders share one block
-			return album_folder(track_a) == album_folder(track_b)
+			return same_album(track_a, track_b)
 		return track_a.album == track_b.album and track_a.album_artist == track_b.album_artist
 
 	def _album_art_block_bounds(self, track_position: int) -> tuple[int, int]:
@@ -44699,13 +44721,9 @@ class StandardPlaylist:
 						# Add folder to queue if middle click
 						if self.inp.middle_click and self.tauon.is_level_zero(allow_quick_find=True):
 							if self.inp.key_ctrl_down:  # Add as ungrouped tracks
-								i = track_position
-								parent = album_folder(pctl.get_track(pctl.default_playlist[i]))
-								while i < len(pctl.default_playlist) and parent == album_folder(pctl.get_track(
-										pctl.default_playlist[i])):
+								for i in range(track_position, self.album_group_bounds(track_position)[1]):
 									pctl.add_to_queue(queue_item_gen(pctl.default_playlist[i], i, pctl.pl_to_id(
 										pctl.active_playlist_viewing)))
-									i += 1
 								self.tauon.queue_timer_set(plural=True)
 								if prefs.stop_end_queue:
 									pctl.stop_mode = StopMode.OFF
@@ -44738,11 +44756,8 @@ class StandardPlaylist:
 							if track_position not in self.gui.shift_selection:
 								self.gui.shift_selection = []
 								pctl.selected_in_playlist = track_position
-								u = track_position
-								while u < len(pctl.default_playlist) and album_folder(track_object) == \
-										album_folder(pctl.master_library[pctl.default_playlist[u]]):
-									self.gui.shift_selection.append(u)
-									u += 1
+								self.gui.shift_selection.extend(
+									range(track_position, self.album_group_bounds(track_position)[1]))
 
 						# Add folder to selection if clicked
 						if (
@@ -44757,7 +44772,7 @@ class StandardPlaylist:
 								self.gui.playlist_hold = True
 
 							gui.selection_stage = 1
-							temp = tauon.get_folder_tracks_local(track_position)
+							temp = list(range(track_position, self.album_group_bounds(track_position)[1]))
 							pctl.selected_in_playlist = track_position
 
 							# Re-clicking a selected folder deselects it on release, unless it gets dragged
@@ -45146,24 +45161,15 @@ class StandardPlaylist:
 
 					line = line.replace(" - ", separator)
 
-					qq = 0
 					d_date = date
 					title_line = line
 
 					# Calculate folder duration
 
-					q = track_position
-
-					total_time = 0
-					group = album_folder(tr)
-					while q < len(pctl.default_playlist):
-						if album_folder(pctl.get_track(pctl.default_playlist[q])) != group:
-							break
-
-						total_time += pctl.get_track(pctl.default_playlist[q]).length
-
-						q += 1
-						qq += 1
+					group_end = self.album_group_bounds(track_position)[1]
+					total_time = sum(
+						pctl.get_track(track_id).length for track_id in pctl.default_playlist[track_position:group_end])
+					qq = group_end - track_position
 
 					if qq > 1:
 						duration = " [ " + get_display_time(total_time) + " ]" # Hair space inside brackets for better visual spacing
