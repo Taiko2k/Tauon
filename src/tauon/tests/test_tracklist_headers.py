@@ -418,15 +418,13 @@ def test_disc_tags_make_a_set_of_same_named_folders() -> None:
 	assert gallery_starts(tracks, combine_discs=False) == [0, 1]
 
 
-def test_same_album_across_folders_without_discs_is_one_album() -> None:
+def test_same_named_editions_in_other_folders_stay_apart() -> None:
 	tracks = [
-		("m/X a", "", {"album": "X", "album_artist": "A", "date": "2001"}),
-		("m/X b", "", {"album": "X", "album_artist": "A", "date": "2001"}),
+		("m/19", "1", {"album": "19", "album_artist": "Adele", "date": "2008"}),
+		("m/19 (Deluxe)", "1", {"album": "19", "album_artist": "Adele", "date": "2008"}),
 	]
-	view = make_view(tracks)
-	assert view._tracklist_title_rows == [1, 0]
-	assert view._tracklist_sub_rows == [0, 0]
-	assert gallery_starts(tracks, combine_discs=False) == [0]
+	assert make_view(tracks)._tracklist_title_rows == [1, 1]
+	assert gallery_starts(tracks, combine_discs=True) == [0, 1]
 
 
 def test_different_date_or_untagged_album_splits_folders() -> None:

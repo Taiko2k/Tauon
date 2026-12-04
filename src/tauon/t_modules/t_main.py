@@ -43315,14 +43315,8 @@ def same_album(a: TrackClass, b: TrackClass) -> bool:
 	id_a, id_b = _server_album_ids(a, b)
 	if id_a is not None or id_b is not None:
 		return id_a == id_b
-	if same_disc_set(a, b):
-		return True
-	# Another folder is only the same album if name, date and artist all match
-	return (
-		bool(a.album)
-		and a.album == b.album
-		and a.date == b.date
-		and album_artist_key(a) == album_artist_key(b))
+	# Another folder only joins as a disc of the same set, so same-named editions stay apart (#816)
+	return same_disc_set(a, b)
 
 
 @dataclass
