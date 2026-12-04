@@ -7123,8 +7123,13 @@ class CustomLayout:
 		self._sync_aero_gap()
 		aero = tauon.aero if tauon.aero.active else None
 		if aero is not None:
-			# Candy Factory: the sky again (over anything the standard layout drew)
-			aero.draw_sky()
+			# Candy Factory: the sky again (over anything the standard layout drew).
+			# Layered, the sky and panels are on the backdrop: clear the content
+			# instead, or it would hide them
+			if aero.layered:
+				ddt.clear_rect((0, 0, ww, wh))
+			else:
+				aero.draw_sky()
 			aero.panel_index = 0
 		elif gui.have_art_bg:
 			tauon.style_overlay.display(background=True)
