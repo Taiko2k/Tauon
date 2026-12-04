@@ -21,6 +21,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+import re
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,14 @@ import gi
 gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo
+
+# Characters Pango starts a new paragraph at
+_PARAGRAPH_BREAK = re.compile("[\n\r\u2029]")
+
+# Font options a layout was set up for
+_TEXT_DEFAULT = 0
+_TEXT_SUBPIXEL = 1
+_TEXT_GRAY = 2
 
 
 class QuickThumbnail:
@@ -137,11 +146,19 @@ class TDraw:
 		self.surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 0, 0)
 		self.context = cairo.Context(self.surf)
 		# self.layout is used for measurement (get_text_wh); self.draw_layout is a
-		# persistent layout for the render path, re-targeted per draw with
-		# PangoCairo.update_layout instead of allocating a fresh layout on every
-		# cache miss (avoids GObject alloc + GC churn while scrolling).
+		# persistent layout for the render path (and single-line measurement),
+		# reused instead of allocating a fresh layout on every cache miss
+		# (avoids GObject alloc + GC churn while scrolling).
 		self.layout = PangoCairo.create_layout(self.context)
 		self.draw_layout = PangoCairo.create_layout(self.context)
+		# Text draw_layout holds, and the font options it was last targeted with
+		# (_TEXT_DEFAULT, _TEXT_SUBPIXEL or _TEXT_GRAY). PangoCairo.update_layout
+		# lays the text out again even when nothing changed, so a draw straight
+		# after measuring skips it when the options match.
+		self._draw_layout_text: str | None = None
+		self._draw_layout_options: int | None = None
+		# Measures with the draw path's subpixel font options (metrics are the same)
+		self._subpixel_context: cairo.Context | None = None
 
 		self.text_background_colour = ColourRGBA(0, 0, 0, 255)
 		# When set, text is drawn twice: first in this colour one pixel lower
@@ -361,6 +378,17 @@ class TDraw:
 		self.font_desc_cache[font] = font_description
 		return font_description
 
+	def _measure_context(self) -> cairo.Context:
+		if not self.force_subpixel_text:
+			return self.context
+		if self._subpixel_context is None:
+			context = cairo.Context(self.surf)
+			options = context.get_font_options()
+			options.set_antialias(cairo.ANTIALIAS_SUBPIXEL)
+			context.set_font_options(options)
+			self._subpixel_context = context
+		return self._subpixel_context
+
 	def get_text_wh(self, text: str, font: int, max_x: int, wrap: bool = False, line_gap: int = 0) -> tuple[int, int] | None:
 		"""line_gap: extra pixels between wrapped rows (room for furigana)."""
 		cache_key = (text, font, max_x, wrap, line_gap)
@@ -368,6 +396,35 @@ class TDraw:
 		if cached is not None:
 			self.text_wh_cache.move_to_end(cache_key)
 			return cached
+
+		if not wrap and not line_gap and not _PARAGRAPH_BREAK.search(text):
+			# Measure on draw_layout set up as the draw path will use it, so a cache
+			# miss draw reuses this layout. Paragraph breaks are excluded: there the
+			# draw path's height of -1 measures differently from the height of 0 here.
+			layout = self.draw_layout
+			options = _TEXT_SUBPIXEL if self.force_subpixel_text else _TEXT_DEFAULT
+			if self._draw_layout_options != options:
+				PangoCairo.update_layout(self._measure_context(), layout)
+				self._draw_layout_options = options
+			layout.set_auto_dir(False)
+			layout.set_spacing(0)
+			layout.set_alignment(Pango.Alignment.LEFT)
+			layout.set_ellipsize(Pango.EllipsizeMode.END)
+			layout.set_width(max_x * Pango.SCALE)
+			layout.set_height(-1)
+			layout.set_font_description(self._font_description(font))
+			try:
+				layout.set_text(text, -1)
+				self._draw_layout_text = text
+			except Exception:
+				logging.exception(f"Exception in get_text_wh for: {text}")
+				layout.set_text(text.encode("utf-8", "replace").decode("utf-8"), -1)
+				self._draw_layout_text = None
+			result = layout.get_pixel_size()
+			self.text_wh_cache[cache_key] = result
+			if len(self.text_wh_cache) > self.max_text_wh_cache_items:
+				self.text_wh_cache.popitem(last=False)
+			return result
 
 		self.layout.set_font_description(self._font_description(font))
 		self.layout.set_ellipsize(Pango.EllipsizeMode.END)
@@ -589,15 +646,21 @@ class TDraw:
 				options.set_antialias(cairo.ANTIALIAS_GRAY)
 				options.set_hint_style(cairo.HINT_STYLE_SLIGHT)
 				context.set_font_options(options)
+				layout_options = _TEXT_GRAY
 			elif self.force_subpixel_text:
 				options = context.get_font_options()
 				# options.set_antialias(cairo.ANTIALIAS_NONE)
 				# options.set_antialias(cairo.ANTIALIAS_GRAY)
 				options.set_antialias(cairo.ANTIALIAS_SUBPIXEL)
 				context.set_font_options(options)
+				layout_options = _TEXT_SUBPIXEL
+			else:
+				layout_options = _TEXT_DEFAULT
 
 			layout = self.draw_layout
-			PangoCairo.update_layout(context, layout)
+			if self._draw_layout_options != layout_options:
+				PangoCairo.update_layout(context, layout)
+				self._draw_layout_options = layout_options
 			layout.set_auto_dir(False)
 			layout.set_spacing(round(line_gap) * Pango.SCALE)
 			if wrap:
@@ -613,14 +676,11 @@ class TDraw:
 				layout.set_ellipsize(Pango.EllipsizeMode.END)
 				layout.set_width(max_x * Pango.SCALE)
 
-				extra = 0
+				# Set the height once: any change discards the measured layout
 				if wrap:  # Compensate for height measurement being 1-2 lines too short. Pango bug?
-					extra = round(400000 * self.scale)
-
-				layout.set_height(h * Pango.SCALE + extra)
-
-			if not wrap and max_y is None:
-				layout.set_height(-1)
+					layout.set_height(h * Pango.SCALE + round(400000 * self.scale))
+				else:
+					layout.set_height(-1)
 
 			# Attributes don't seem to be implemented in gi?
 			# attrs = Pango.AttrList()
@@ -641,11 +701,15 @@ class TDraw:
 
 			layout.set_font_description(self._font_description(font))
 
-			try:
-				layout.set_text(text, -1)
-			except Exception:
-				logging.exception(f"Text error on text: {text}")
-				layout.set_text(text.encode("utf-8", "replace").decode(), -1)
+			# Pango re-lays out on every set_text, even with the same text
+			if self._draw_layout_text != text:
+				try:
+					layout.set_text(text, -1)
+					self._draw_layout_text = text
+				except Exception:
+					logging.exception(f"Text error on text: {text}")
+					layout.set_text(text.encode("utf-8", "replace").decode(), -1)
+					self._draw_layout_text = None
 
 			# logging.info(layout.get_direction(0))
 
