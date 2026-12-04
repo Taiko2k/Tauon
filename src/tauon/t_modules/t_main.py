@@ -262,7 +262,7 @@ from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
 from tauon.t_modules.t_litterbox import LitterboxCache, get_uploaded_art_url  # noqa: E402
 from tauon.t_modules.t_locale import get_translation_languages  # noqa: E402
-from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, locate_scroll  # noqa: E402
+from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, locate_scroll, reanchor_scroll  # noqa: E402
 from tauon.t_modules.t_net_art import PENDING, NetArtFetcher, read_body, wants_net_art  # noqa: E402
 from tauon.t_modules.t_lyric_variants import (  # noqa: E402
 	LRC_WORD_STAMP_RE,
@@ -953,7 +953,7 @@ class GuiVar:
 		self.text_input_area_set:     bool = False
 		self.text_input_area_default: bool = False
 		self.rename_index:        int = 0
-		self.last_row:            int = 0
+		self.gallery_layout: tuple[int, float] = (0, 0.0)  # (row length, row pitch) the scroll is in
 		self.album_v_gap:       float = 66
 		self.album_h_gap:       float = 30
 		self.album_v_slide_value: int = 50
@@ -1187,7 +1187,8 @@ class GuiVar:
 		self.gallery_scroll_field_left = 1
 		self.combo_was_album: bool = False
 
-		self.gallery_positions: dict[int, float] = {}
+		# Playlist id to scroll, or (scroll, *gallery_layout) to re-fit it to the layout drawn
+		self.gallery_positions: dict[int, float | tuple[float, int, float]] = {}
 
 		self.remember_library_mode: bool = False
 
@@ -3200,7 +3201,7 @@ class PlayerCtl:
 			self.gui.gallery_positions.clear()
 		self.tauon.gall_pl_switch_timer.set()
 
-		self.gui.gallery_positions[self.gui.previous_playlist_id] = self.gui.album_scroll_px
+		self.gui.gallery_positions[self.gui.previous_playlist_id] = self.tauon.gallery_position()
 
 		if cycle:
 			self.active_playlist_viewing += number
@@ -3237,7 +3238,7 @@ class PlayerCtl:
 		if self.prefs.album_mode:
 			self.tauon.reload_albums(True)
 			if id in self.gui.gallery_positions:
-				self.gui.album_scroll_px = self.gui.gallery_positions[id]
+				self.tauon.restore_gallery_position(self.gui.gallery_positions[id])
 			else:
 				self.tauon.goto_album(self.playlist_view_position)
 
@@ -21872,7 +21873,7 @@ class Tauon:
 		# the row length (set around this call by CustomLayout.gallery_locate).
 		if self.gui.gallery_forced_row_len:
 			row_len = self.gui.gallery_forced_row_len
-		self.gui.last_row = row_len
+		self.gui.gallery_layout = (row_len, self.album_mode_art_size + self.gui.album_v_gap)
 		# ----
 
 		# Shared with the gallery prefetch, which predicts where this would scroll
@@ -21886,6 +21887,20 @@ class Tauon:
 
 		self.gui.request_frame() # TODO(Martin): WTF Unreachable??
 		return None
+
+	def gallery_position(self) -> float | tuple[float, int, float]:
+		"""The gallery scroll to remember, with the layout it was in when there is one"""
+		if self.gui.gallery_layout[0]:
+			return (self.gui.album_scroll_px, *self.gui.gallery_layout)
+		return self.gui.album_scroll_px
+
+	def restore_gallery_position(self, saved: float | tuple[float, int, float]) -> None:
+		"""Restores a gallery_position(); the next draw re-fits it to the current layout"""
+		if isinstance(saved, tuple):
+			self.gui.album_scroll_px = saved[0]
+			self.gui.gallery_layout = (saved[1], saved[2])
+		else:
+			self.gui.album_scroll_px = saved
 
 	def toggle_album_mode(self, force_on: bool = False) -> None:
 		self.gui.gall_tab_enter = False
@@ -67100,7 +67115,7 @@ def main(holder: Holder) -> None:
 	prefs.theme = get_theme_number(dirs, prefs.theme_name)
 
 	if pctl.pl_to_id(pctl.active_playlist_viewing) in gui.gallery_positions:
-		gui.album_scroll_px = gui.gallery_positions[pctl.pl_to_id(pctl.active_playlist_viewing)]
+		tauon.restore_gallery_position(gui.gallery_positions[pctl.pl_to_id(pctl.active_playlist_viewing)])
 
 	for playlist in pctl.multi_playlist:
 		pctl.try_reload_playlist_from_file(playlist, False)
@@ -67332,6 +67347,15 @@ def main(holder: Holder) -> None:
 				* (tauon.album_mode_art_size + gui.album_v_gap)
 			) - round(50 * gui.scale)
 
+			# A resize or art size change reflows the rows: keep the album at the top in view (#2443)
+			layout = (row_len, tauon.album_mode_art_size + gui.album_v_gap)
+			if gui.gallery_layout != layout:
+				if gui.gallery_layout[0]:
+					gui.album_scroll_px = max(
+						min(reanchor_scroll(gui.album_scroll_px, gui.album_v_slide_value, gui.gallery_layout, layout), max_scroll),
+						-gui.album_v_slide_value)
+				gui.gallery_layout = layout
+
 			# Mouse wheel scrolling. The momentum channel key is per Gallery:
 			# Compact instance (swapped in around this call) so several
 			# galleries scroll independently; the preset key in gallery_scroll_key
@@ -67476,14 +67500,6 @@ def main(holder: Holder) -> None:
 						)
 						- gui.album_v_slide_value
 					)
-
-			if gui.last_row != row_len:
-				gui.last_row = row_len
-
-				if pctl.selected_in_playlist < len(pctl.playing_playlist()):
-					tauon.goto_album(pctl.selected_in_playlist)
-				# else:
-				# 	tauon.goto_album(pctl.playlist_playing_position)
 
 			extend = 0
 			if card_mode:  # gui.gallery_show_text:
@@ -71150,7 +71166,7 @@ def main(holder: Holder) -> None:
 					# In custom mode the Album Gallery widget calls render_gallery()
 					# itself (with the geometry vars pointed at its segment); running
 					# the preset path too would fight it — each call recomputes
-					# row_len from different geometry, so gui.last_row ping-pongs and
+					# row_len from different geometry, so gui.gallery_layout ping-pongs and
 					# goto_album() re-locates (and resets the scroll) every frame.
 					render_gallery()
 
@@ -74211,7 +74227,7 @@ def main(holder: Holder) -> None:
 		with atomic_save(user_directory / "album-star.p") as file:
 			pickle.dump(tauon.album_star_store.db, file, protocol=pickle.HIGHEST_PROTOCOL)
 
-	gui.gallery_positions[pctl.pl_to_id(pctl.active_playlist_viewing)] = gui.album_scroll_px
+	gui.gallery_positions[pctl.pl_to_id(pctl.active_playlist_viewing)] = tauon.gallery_position()
 	tauon.save_state()
 
 	date = datetime.date.today()

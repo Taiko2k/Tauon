@@ -3014,7 +3014,7 @@ class GalleryWidget(Widget):
 			saved_grid = (tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,
 				tauon.gall_ren.size, gui.gallery_forced_row_len, gui.gallery_grid_margin,
 				gui.gallery_show_text, gui.gallery_scroll_key, gui.album_scroll_px,
-				gui.last_row, tauon.gallery_scroll)
+				gui.gallery_layout, tauon.gallery_scroll)
 			tauon.album_mode_art_size = art
 			gui.album_h_gap = h_gap
 			gui.album_v_gap = v_gap
@@ -3030,7 +3030,7 @@ class GalleryWidget(Widget):
 			# (the Classic widget keeps using the globals).
 			gui.gallery_scroll_key = self._scroll_key
 			gui.album_scroll_px = self.scroll_px
-			gui.last_row = self.last_row
+			gui.gallery_layout = self.gallery_layout
 			if self._scroll_box is None:
 				self._scroll_box = type(tauon.gallery_scroll)(tauon=tauon, pctl=tauon.pctl)
 			tauon.gallery_scroll = self._scroll_box
@@ -3047,11 +3047,11 @@ class GalleryWidget(Widget):
 			if saved_grid is not None:
 				GalleryWidget._rendering = None
 				self.scroll_px = gui.album_scroll_px
-				self.last_row = gui.last_row
+				self.gallery_layout = gui.gallery_layout
 				(tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,
 					tauon.gall_ren.size, gui.gallery_forced_row_len,
 					gui.gallery_grid_margin, gui.gallery_show_text,
-					gui.gallery_scroll_key, gui.album_scroll_px, gui.last_row,
+					gui.gallery_scroll_key, gui.album_scroll_px, gui.gallery_layout,
 					tauon.gallery_scroll) = saved_grid
 			inp.mouse_wheel = saved_wheel
 			ddt.text_background_colour = saved_text_bg
@@ -3115,7 +3115,7 @@ class GridGalleryWidget(GalleryWidget):
 		# Per-instance gallery state, swapped into the shared gui vars around
 		# the render (and by gallery_locate).
 		self.scroll_px: float = 0.0
-		self.last_row: int = 0
+		self.gallery_layout: tuple[int, float] = (0, 0.0)
 		GridGalleryWidget._instance_counter += 1
 		self._scroll_key: str = f"gallery_grid_{GridGalleryWidget._instance_counter}"
 		self._scroll_box = None  # lazily-made private ScrollBox (thumb drag state)
@@ -7035,7 +7035,7 @@ class CustomLayout:
 			# within this widget's own render (gallery click → show_current),
 			# where its state is already live and the draw saves it back.
 			own_scroll = grid is not None and widget is not GalleryWidget._rendering
-			saved_scroll = (gui.album_scroll_px, gui.last_row)
+			saved_scroll = (gui.album_scroll_px, gui.gallery_layout)
 			if grid is not None:
 				art, h_gap, v_gap, n, margin = grid
 				tauon.album_mode_art_size = art
@@ -7045,14 +7045,14 @@ class CustomLayout:
 				gui.album_v_slide_value = margin
 				if own_scroll:
 					gui.album_scroll_px = widget.scroll_px
-					gui.last_row = widget.last_row
+					gui.gallery_layout = widget.gallery_layout
 			try:
 				result = tauon.goto_album(playlist_no, force=force)
 			finally:
 				if own_scroll:
 					widget.scroll_px = gui.album_scroll_px
-					widget.last_row = gui.last_row
-					gui.album_scroll_px, gui.last_row = saved_scroll
+					widget.gallery_layout = gui.gallery_layout
+					gui.album_scroll_px, gui.gallery_layout = saved_scroll
 				tauon.window_size[0], tauon.window_size[1] = saved_win
 				(gui.rspw, gui.lsp, gui.album_v_slide_value,
 					tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,

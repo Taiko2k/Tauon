@@ -48,6 +48,21 @@ def locate_scroll(
 	return scroll, index
 
 
+def reanchor_scroll(
+	scroll: float, slide: float, old_layout: tuple[int, float], new_layout: tuple[int, float],
+) -> float:
+	"""The scroll that keeps the top row's first album in place, and the same part of
+	its row in view, when the gallery's row length or row pitch changes"""
+	old_len, old_pitch = old_layout
+	new_len, new_pitch = new_layout
+	if old_len < 1 or new_len < 1 or old_pitch <= 0 or new_pitch <= 0:
+		return scroll
+	top = max(scroll + slide, 0)
+	row = int(top // old_pitch)
+	part = (top - row * old_pitch) / old_pitch
+	return ((row * old_len) // new_len + part) * new_pitch - slide
+
+
 def visible_albums(row_len: int, pitch: float, scroll: float, view_h: float, count: int) -> range:
 	"""Album indexes the gallery draws at scroll, including the part rows at the edges"""
 	first_row = max(0, math.ceil((scroll - pitch) / pitch))
