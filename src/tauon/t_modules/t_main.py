@@ -23869,48 +23869,36 @@ class Tauon:
 	def sort_album_tracks(self, playlist: list[int], pause: bool = False) -> None:
 		"""Sort each album's run of tracks by disc and track number, in place.
 		With pause, yields to other threads now and then, for use off the main thread."""
-		current_folder = ""
-		current_album = ""
-		current_date = ""
-		albums: list[int] = []
+		library = self.pctl.master_library
+		index_key = self.pctl.index_key
 
-		for i in range(len(playlist)):
+		def album_track_key(index: int) -> tuple[int, list[int | str], list[int | str] | Literal["a"]]:
+			# Disc, then folder, then track: discs tagged alike keep their folders together (#1063)
+			track = library[index]
+			disc = disc_key(track)
+			return (
+				max(int(disc), 1) if disc.isdigit() else 1,
+				[tryint(c) for c in re.split(r"(\d+)", track.parent_folder_path.lower())],
+				index_key(index),
+			)
+
+		albums: list[int] = []
+		previous = None
+		for i, track_id in enumerate(playlist):
 			if pause and i % 500 == 499:
 				time.sleep(0.001)
-			tr = self.pctl.master_library[playlist[i]]
-			track_date = (tr.rdat if tr.rdat is not None else tr.date)
-			if i == 0:
+			track = library[track_id]
+			if previous is None or not same_album(track, previous):
 				albums.append(i)
-				current_folder = tr.parent_folder_path
-				current_album = tr.album
-				current_date = track_date
-				current_artist = tr.album_artist
-				current_album_id = getattr(tr, "jellyfin_album_id", None)
-			elif tr.parent_folder_path != current_folder:
-				album_id = getattr(tr, "jellyfin_album_id", None)
-				if album_id is not None or current_album_id is not None:
-					# Jellyfin tracks compare by album id: names and dates can collide
-					if album_id is not None and album_id == current_album_id:
-						continue
-				elif tr.album == current_album and tr.album and track_date == current_date and tr.disc_number \
-						and tr.album_artist == current_artist \
-						and os.path.dirname(tr.parent_folder_path) == os.path.dirname(current_folder):
-					continue
-				current_folder = tr.parent_folder_path
-				current_album = tr.album
-				current_date = track_date
-				current_artist = tr.album_artist
-				current_album_id = album_id
-				albums.append(i)
+			previous = track
+		albums.append(len(playlist))
 
-		i = 0
-		while i < len(albums) - 1:
-			if pause and i % 100 == 99:
+		for n in range(len(albums) - 1):
+			if pause and n % 100 == 99:
 				time.sleep(0.001)
-			playlist[albums[i]:albums[i + 1]] = sorted(playlist[albums[i]:albums[i + 1]], key=self.pctl.index_key)
-			i += 1
-		if len(albums) > 0:
-			playlist[albums[i]:] = sorted(playlist[albums[i]:], key=self.pctl.index_key)
+			start, end = albums[n], albums[n + 1]
+			if end - start > 1:
+				playlist[start:end] = sorted(playlist[start:end], key=album_track_key)
 
 	def key_filepath(self, index: int) -> tuple[str, str]:
 		track = self.pctl.master_library[index]
@@ -63141,17 +63129,18 @@ def worker1(tauon: Tauon) -> None:
 					if not track.composer:
 						track.composer = end_track.composer
 
+					# One audio file per sheet: fall back to that file's disc tags (#1063)
 					if cue_disc:
 						track.disc_number = cue_disc
 					elif len(cds) <= 1:
-						track.disc_number = ""
+						track.disc_number = end_track.disc_number
 					else:
 						track.disc_number = str(cdn + 1)
 
 					if cue_disc_total:
 						track.disc_total = cue_disc_total
 					elif len(cds) <= 1:
-						track.disc_total = ""
+						track.disc_total = end_track.disc_total
 					else:
 						track.disc_total = str(len(cds))
 
