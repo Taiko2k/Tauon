@@ -325,6 +325,12 @@ def discord_loop_entrypoint(main) -> None:
                 tr        = None
                 state_now = None
 
+            # A private play shows nothing, as if stopped
+            private = tr is not None and pctl.is_private(tr)
+            if private:
+                tr        = None
+                state_now = None
+
             is_playing = (
                 state_now in (PlayingState.PLAYING, PlayingState.URL_STREAM)
                 if PlayingState is not None and state_now is not None
@@ -353,10 +359,12 @@ def discord_loop_entrypoint(main) -> None:
 
             if (
                 is_inactive
-                and not prefs.discord_keep_idle
                 and not activity_hidden
                 and idle_started_at is not None
-                and now - idle_started_at >= _IDLE_CLEAR_DELAY_S
+                and (
+                    private
+                    or (not prefs.discord_keep_idle and now - idle_started_at >= _IDLE_CLEAR_DELAY_S)
+                )
             ):
                 try:
                     _try_clear()

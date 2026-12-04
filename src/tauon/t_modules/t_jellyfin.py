@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 import requests
 
 from tauon.t_modules.t_db_state import allocate_track_id
-from tauon.t_modules.t_extra import StarRecord, Timer, describe_error, describe_http_status, with_url_scheme
+from tauon.t_modules.t_extra import StarRecord, Timer, describe_error, describe_http_status, keep_private, with_url_scheme
 from tauon.t_modules.t_net_art import read_body
 from tauon.t_modules.t_remote_playlists import RemotePlaylist, RemotePlaylistSource
 from tauon.t_modules.t_scrobble_queue import Outcome, http_outcome
@@ -725,6 +725,7 @@ class Jellyfin(RemotePlaylistSource):
 		if user_data:
 			nt.server_plays = int(user_data.get("PlayCount") or 0)
 
+		keep_private(self.pctl.master_library, nt)
 		self.pctl.master_library[track_id] = nt
 		return nt
 

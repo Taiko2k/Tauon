@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 import requests
 
 from tauon.t_modules.t_db_state import allocate_track_id
-from tauon.t_modules.t_extra import StarRecord, short_text, with_url_scheme
+from tauon.t_modules.t_extra import StarRecord, keep_private, short_text, with_url_scheme
 from tauon.t_modules.t_lyric_variants import LyricVariant, structured_lyric_variants
 from tauon.t_modules.t_net_art import read_body
 from tauon.t_modules.t_remote_playlists import RemotePlaylist, RemotePlaylistSource
@@ -1400,6 +1400,7 @@ class SubsonicService(RemotePlaylistSource):
 					id = allocate_track_id(self.pctl)
 
 				nt.index = id
+				keep_private(self.pctl.master_library, nt)
 				self.pctl.master_library[id] = nt
 
 				playlist.append(nt.index)

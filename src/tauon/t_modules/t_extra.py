@@ -181,6 +181,7 @@ class TauonPlaylist:
 	# Layout shown on entering the playlist: {"pos", "kind", "ref", "title"} as captured from the layout order
 	default_layout: dict | None = None
 	auto_scan: bool = False  # Rescan last_folder on startup and when files change
+	private: bool = False  # Plays from here are never scrobbled or shown on Discord
 
 
 def restore_track_order(saved: list[int], current: list[int]) -> list[int]:
@@ -842,6 +843,13 @@ def alpha_blend(colour: ColourRGBA, base: ColourRGBA) -> ColourRGBA:
 		int(alpha * colour.b + (1 - alpha) * base.b),
 		base.a,
 	)
+
+
+def keep_private(library: dict[int, TrackClass], nt: TrackClass) -> None:
+	"""Carry the private flag over when a refresh rebuilds a track under the same id."""
+	old = library.get(nt.index)
+	if old is not None and old is not nt:
+		nt.private = old.private
 
 
 def alpha_mod(colour: ColourRGBA, alpha: int) -> ColourRGBA:

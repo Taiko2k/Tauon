@@ -3,7 +3,7 @@
 import json
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest.mock import Mock
 from xml.dom import minidom
 
@@ -12,9 +12,9 @@ import requests
 
 from tauon.t_modules import t_main
 from tauon.t_modules.t_config import Config
-from tauon.t_modules.t_extra import Timer
+from tauon.t_modules.t_extra import Timer, keep_private
 from tauon.t_modules.t_prefs import Prefs
-from tauon.t_modules.t_scrobble_queue import QUEUE_FILENAME, Outcome, PendingScrobble, ScrobbleQueue
+from tauon.t_modules.t_scrobble_queue import QUEUE_FILENAME, SUBSONIC, Outcome, PendingScrobble, ScrobbleQueue
 from tauon.t_modules.t_subsonic import SubsonicService
 
 SENT, RETRY, DROP = Outcome.SENT, Outcome.RETRY, Outcome.DROP
@@ -48,7 +48,9 @@ def make_scrobbler(directory: Path, prefs: Prefs | None = None) -> t_main.LastSc
 		maloja_scrobble=Mock(return_value=SENT), subsonic=SimpleNamespace(submit_scrobble=Mock(return_value=SENT)),
 		gui=SimpleNamespace(request_tracklist_redraw=Mock(), request_frame=Mock()), scrobble_warning_timer=Timer(1000),
 	)
-	return t_main.LastScrob(tauon, SimpleNamespace(lastfm=lastfm))
+	pctl = SimpleNamespace(lastfm=lastfm, master_library={}, multi_playlist=[], active_playlist_playing=0)
+	pctl.is_private = MethodType(t_main.PlayerCtl.is_private, pctl)
+	return t_main.LastScrob(tauon, pctl)
 
 
 def make_track(title: str = "Song", index: int = 7) -> t_main.TrackClass:
@@ -516,3 +518,63 @@ def test_search_result_opens_a_scrobble_service(enabled: tuple[int, ...], opened
 	over.select_account_view.reset_mock()
 	t_main.Over.settings_go_to(over, "key", entry)
 	over.select_account_view.assert_not_called()
+
+
+def test_private_track_is_not_scrobbled(tmp_path: Path) -> None:
+	scrobbler = make_scrobbler(tmp_path)
+	track = make_track()
+	track.private = True
+	scrobbler.listen_track(track)
+	scrobbler.scrob_full_track(track)
+	assert not scrobbler.queue
+	assert track.lfm_scrobbles == 0
+	scrobbler.tauon.lastfm.update.assert_not_called()
+	scrobbler.tauon.librefm.update.assert_not_called()
+
+
+def test_private_playlist_is_not_scrobbled(tmp_path: Path) -> None:
+	scrobbler = make_scrobbler(tmp_path)
+	pctl = scrobbler.pctl
+	track = make_track()
+	pctl.master_library[track.index] = track
+	pctl.multi_playlist = [
+		SimpleNamespace(private=True, playlist_ids=[track.index]),
+		SimpleNamespace(private=False, playlist_ids=[track.index]),
+	]
+	scrobbler.scrob_full_track(track)
+	assert not scrobbler.queue
+
+	# The same track played from a playlist that isn't private
+	pctl.active_playlist_playing = 1
+	scrobbler.scrob_full_track(track)
+	assert [item.service for item in scrobbler.queue] == ["lfm", "libre", "lb", "maloja"]
+
+
+def test_radio_stand_in_is_not_private(tmp_path: Path) -> None:
+	scrobbler = make_scrobbler(tmp_path)
+	pctl = scrobbler.pctl
+	pctl.master_library[7] = make_track()
+	pctl.multi_playlist = [SimpleNamespace(private=True, playlist_ids=[7])]
+	# Shares the index of a track in the private playlist, but isn't that track
+	assert not pctl.is_private(make_track(index=7))
+
+
+def test_private_play_still_counts_on_the_server(tmp_path: Path) -> None:
+	scrobbler = make_scrobbler(tmp_path)
+	track = make_track()
+	track.is_network = True
+	track.file_ext = "SUB"
+	track.private = True
+	scrobbler.scrob_full_track(track)
+	assert [item.service for item in scrobbler.queue] == [SUBSONIC]
+	assert track.server_plays == 1
+
+
+def test_refresh_keeps_private_flag(tmp_path: Path) -> None:
+	pctl = make_scrobbler(tmp_path).pctl
+	old = make_track()
+	old.private = True
+	pctl.master_library[old.index] = old
+	refreshed = make_track()
+	keep_private(pctl.master_library, refreshed)
+	assert refreshed.private

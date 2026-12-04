@@ -232,6 +232,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	is_light,
 	is_stream_url,
 	j_chars,
+	keep_private,
 	lastfm_artist_names,
 	mac_styles,
 	neutral_ink,
@@ -1336,12 +1337,14 @@ class GuiVar:
 		self.heart_notify_icon       = asset_loader(self.bag, self.bag.loaded_asset_dc, "heart-notify.png", True)
 		self.heart_notify_break_icon = asset_loader(self.bag, self.bag.loaded_asset_dc, "heart-notify-break.png", True)
 		self.ban_row_icon            = asset_loader(self.bag, self.bag.loaded_asset_dc, "ban-track.png", True)
+		self.private_row_icon        = asset_loader(self.bag, self.bag.loaded_asset_dc, "private-track.png", True)
 		self.star_pc_icon            = asset_loader(self.bag, self.bag.loaded_asset_dc, "star-pc.png", True)
 		self.star_row_icon           = asset_loader(self.bag, self.bag.loaded_asset_dc, "star.png", True)
 		self.star_half_row_icon      = asset_loader(self.bag, self.bag.loaded_asset_dc, "star-half.png", True)
 
 		self.heartx_icon        = MenuIcon(asset_loader(self.bag, self.bag.loaded_asset_dc, "heart-menu.png", True))
 		self.ban_icon           = MenuIcon(asset_loader(self.bag, self.bag.loaded_asset_dc, "ban-menu.png", True))
+		self.private_icon       = MenuIcon(asset_loader(self.bag, self.bag.loaded_asset_dc, "private-menu.png", True))
 		self.speed_slider_icon  = asset_loader(self.bag, self.bag.loaded_asset_dc, "playback-speed.png", True)
 		self.tempo_slider_icon  = asset_loader(self.bag, self.bag.loaded_asset_dc, "playback-tempo.png", True)
 		self.ban_folder_icon    = MenuIcon(asset_loader(self.bag, self.bag.loaded_asset_dc, "ban-menu.png", True))
@@ -2508,7 +2511,7 @@ class TrackClass:
 		"musicbrainz_releasegroupid", "musicbrainz_trackid", "parent_length", "parent_size", "POPM",
 		"position", "rdat", "replaygain_album_gain", "replaygain_album_peak",
 		"replaygain_track_gain", "replaygain_track_peak", "subsonic_folder_id", "tidal_album",
-		"jellyfin_album_id",
+		"jellyfin_album_id", "private",
 	]
 
 	def __init__(self) -> None:
@@ -2556,6 +2559,7 @@ class TrackClass:
 		self.lfm_friend_likes   = set()
 		self.lfm_scrobbles: int = 0
 		self.server_plays:  int = 0  # Play count on the Jellyfin/Subsonic/Plex server
+		self.private:      bool = False  # Never scrobbled or shown on Discord
 
 		self.album_artists = None
 		self.artists = None
@@ -3594,6 +3598,20 @@ class PlayerCtl:
 			return False
 		star = self.star_store.db.get(self.star_store.object_key(track))
 		return (star is not None and star.hated) or track.parent_folder_path in self.prefs.banned_folders
+
+	def is_private(self, track: TrackClass | None) -> bool:
+		"""Whether a play of this track is kept from scrobblers and Discord."""
+		if track is None:
+			return False
+		if track.private:
+			return True
+		# Radio's stand-in track isn't in any playlist
+		if self.master_library.get(track.index) is not track:
+			return False
+		if 0 <= self.active_playlist_playing < len(self.multi_playlist):
+			playlist = self.multi_playlist[self.active_playlist_playing]
+			return playlist.private and track.index in playlist.playlist_ids
+		return False
 
 	def skips_banned(self, playlist: list[int], shuffle: bool) -> bool:
 		"""Whether playback avoids bans. A playlist of nothing but bans still plays."""
@@ -6682,6 +6700,8 @@ class LastScrob:
 
 		if track_object.is_network and not self.scrobble_allowed(track_object):
 			return
+		if self.pctl.is_private(track_object):
+			return
 
 		if not self.prefs.scrobble_hold:
 			for api in self.scrobble_services().values():
@@ -6696,7 +6716,6 @@ class LastScrob:
 
 	def scrob_full_track(self, track_object: TrackClass) -> None:
 		# logging.info("SCROBBLE")
-		track_object.lfm_scrobbles += 1
 		self.gui.request_tracklist_redraw()
 		timestamp = int(time.time())
 
@@ -6706,6 +6725,10 @@ class LastScrob:
 					# Shown straight away, the next refresh brings the server's own count
 					track_object.server_plays += 1
 					self.enqueue(track_object, service, timestamp)
+
+		if self.pctl.is_private(track_object):
+			return
+		track_object.lfm_scrobbles += 1
 
 		if not self.scrobble_allowed(track_object):
 			return
@@ -15241,6 +15264,40 @@ class Tauon:
 		self.gui.request_tracklist_redraw()
 		self.gui.request_frame()
 
+	def private_changed(self) -> None:
+		self.pctl.notify_database_changed()
+		self.gui.request_tracklist_redraw()
+		self.gui.request_frame()
+		# Take a now private track off Discord straight away
+		self._signal_discord()
+
+	def private_track_ids(self, ref: MenuTrackRef) -> list[int]:
+		"""The selected tracks, or the right-clicked one if it isn't among them."""
+		ids = self.selection_track_ids()
+		return ids if ref.track_id in ids else [ref.track_id]
+
+	def private_tracks_deco(self, ref: MenuTrackRef) -> Decorator:
+		ids = self.private_track_ids(ref)
+		private = all(self.pctl.get_track(t).private for t in ids)
+		text = _("Un-mark as Private") if private else _("Mark as Private")
+		return Decorator(self.colours.menu_text, self.colours.menu_background, text)
+
+	def toggle_tracks_private(self, ref: MenuTrackRef) -> None:
+		"""Mark every selected track private, or un-mark them all if they all are."""
+		ids = self.private_track_ids(ref)
+		private = not all(self.pctl.get_track(t).private for t in ids)
+		for track_id in ids:
+			self.pctl.get_track(track_id).private = private
+		self.private_changed()
+
+	def private_playlist_deco(self, pl: int) -> Decorator:
+		text = _("Un-mark Playlist as Private") if self.pctl.multi_playlist[pl].private else _("Mark Playlist as Private")
+		return Decorator(self.colours.menu_text, self.colours.menu_background, text)
+
+	def toggle_playlist_private(self, pl: int) -> None:
+		self.pctl.multi_playlist[pl].private ^= True
+		self.private_changed()
+
 	def rate_folder(self, ref: MenuTrackRef, stars: int) -> None:
 		"""Set the album rating of the folder's album."""
 		self.album_star_store.set_rating(self.pctl.get_track(ref.track_id), stars * 2)
@@ -17883,6 +17940,10 @@ class Tauon:
 		# Candy Factory's glass is dark, so use its muted text colour
 		colour = self.colours.artist_text if self.aero.active else ColourRGBA(70, 70, 70, 255)
 		self.gui.ban_row_icon.render(x, yy - 1 * self.gui.scale, colour)
+
+	def display_private_icon(self, x: int, yy: int) -> None:
+		colour = self.colours.artist_text if self.aero.active else ColourRGBA(70, 70, 70, 255)
+		self.gui.private_row_icon.render(x, yy - 1 * self.gui.scale, colour)
 
 	def display_folder_ban_icon(self, x: int, yy: int) -> None:
 		self.gui.ban_row_icon.render(x, yy - 1 * self.gui.scale, self.colours.star_line)
@@ -23247,6 +23308,15 @@ class Tauon:
 				self.f_store.store(self.display_ban_icon, (x, yy))
 				star_x += 19 * self.gui.scale
 
+			if n_track.private:
+				yy = ry + (self.gui.playlist_row_height // 2) - (5 * self.gui.scale)
+				if self.gui.scale == 1.25:
+					yy += 1
+				xxx = star_x + 3 * self.gui.scale if star_x > 0 else 0
+				x = width + start_x - 56 * self.gui.scale - offset_font_extra - xxx
+				self.f_store.store(self.display_private_icon, (x, yy))
+				star_x += 22 * self.gui.scale
+
 			# Draw track number/index
 			display_queue = False
 
@@ -25883,6 +25953,7 @@ class PlexService:
 		nt.date = str(year) if year else ""
 		nt.server_plays = int(getattr(track, "viewCount", 0) or 0)
 
+		keep_private(self.pctl.master_library, nt)
 		self.pctl.master_library[id] = nt
 
 		# Ratings are 0 to 10 on both sides. One made here is kept until it's been sent.
@@ -26099,6 +26170,7 @@ class TauService:
 
 			nt.is_network = True
 			nt.file_ext = "TAU"
+			keep_private(self.pctl.master_library, nt)
 			self.pctl.master_library[id] = nt
 
 			playlist.append(nt.index)
@@ -39856,6 +39928,20 @@ class TopPanel:
 			return f"{folder.title} › {viewing.title}"
 		return folder.title
 
+	def private_eye_space(self) -> int:
+		# Narrower than the gap and eye, trimming the tab's right padding
+		return self.gui.private_row_icon.w + round(5 * self.gui.scale) - round(3 * self.gui.scale)
+
+	def measure_tabs(self) -> None:
+		"""Width of each tab's contents: its title, and the eye of a private playlist."""
+		if self.gui.radio_view:
+			self.tab_text_spaces = [
+				self.ddt.get_text_w(item.name, self.tab_text_font) for item in self.pctl.radio_playlists]
+			return
+		self.tab_text_spaces = [
+			self.ddt.get_text_w(pl.title, self.tab_text_font) + (self.private_eye_space() if pl.private else 0)
+			for pl in self.pctl.multi_playlist]
+
 	def tab_w(self, item: int | PlaylistFolder) -> int:
 		if isinstance(item, PlaylistFolder):
 			text_w = self.ddt.get_text_w(self.folder_tab_text(item), self.tab_text_font)
@@ -40152,16 +40238,7 @@ class TopPanel:
 			self.inp.drag_mode = False
 
 		# Need to test length
-		self.tab_text_spaces = []
-
-		if gui.radio_view:
-			for item in pctl.radio_playlists:
-				le = ddt.get_text_w(item.name, self.tab_text_font)
-				self.tab_text_spaces.append(le)
-		else:
-			for i, item in enumerate(pctl.multi_playlist):
-				le = ddt.get_text_w(pctl.multi_playlist[i].title, self.tab_text_font)
-				self.tab_text_spaces.append(le)
+		self.measure_tabs()
 
 		# Tab strip starts after the occupied corner slots (the base spacing
 		# covers the first, the menu; the slots after it sit 2px tighter)
@@ -40501,16 +40578,7 @@ class TopPanel:
 
 		# Need to test length again
 		# Need to test length
-		self.tab_text_spaces = []
-
-		if gui.radio_view:
-			for item in pctl.radio_playlists:
-				le = ddt.get_text_w(item.name, self.tab_text_font)
-				self.tab_text_spaces.append(le)
-		else:
-			for i, item in enumerate(pctl.multi_playlist):
-				le = ddt.get_text_w(pctl.multi_playlist[i].title, self.tab_text_font)
-				self.tab_text_spaces.append(le)
+		self.measure_tabs()
 
 		# Reset X draw position
 		x = x_start
@@ -40582,6 +40650,11 @@ class TopPanel:
 			# Draw tab text
 			text = tab.name if gui.radio_view else tab.title
 			ddt.text((x + self.tab_text_start_space, y + self.tab_text_y_offset), text, fg, self.tab_text_font, bg=bg)
+			if not gui.radio_view and tab.private:
+				eye = gui.private_row_icon
+				eye.render(
+					x + self.tab_text_start_space + self.tab_text_spaces[i] - eye.w + round(3 * gui.scale),
+					y + (self.height - eye.h) // 2, alpha_mod(fg, 150))
 
 			# Drop pulse
 
@@ -45791,6 +45864,10 @@ class StandardPlaylist:
 								tauon.display_ban_icon(run + u + 1 * gui.scale, yy)
 								u += 18 * gui.scale
 
+							if n_track.private:
+								tauon.display_private_icon(run + u + 1 * gui.scale, yy)
+								u += 21 * gui.scale
+
 							count = 0
 							for name in n_track.lfm_friend_likes:
 								spacing = 6 * gui.scale
@@ -50238,6 +50315,12 @@ class PlaylistBox:
 				row_colour = ensure_contrast(self.colours.tab_text_active, real_bg, floor)
 			else:
 				row_colour = ensure_contrast(tab_title_colour, real_bg)
+			if pl.private:
+				eye = gui.private_row_icon
+				eye.render(
+					tab_start + tab_width - eye.w - round(12 * gui.scale), yy + (self.tab_h - eye.h) // 2 - round(1 * gui.scale),
+					alpha_mod(row_colour, 150))
+				text_max_w -= eye.w + round(6 * gui.scale)
 			self.ddt.text(
 				(tab_start + text_start, yy + self.text_offset), name, row_colour, 211, max_w=text_max_w, bg=real_bg)
 
@@ -66571,6 +66654,8 @@ def main(holder: Holder) -> None:
 	tab_menu.add_to_sub(2, MenuItem(_("Set as Sync Playlist"), tauon.set_sync_playlist, tauon.sync_playlist_deco, pass_ref_deco=True, pass_ref=True))
 	tab_menu.add_to_sub(2, MenuItem(_("Set as Downloads Playlist"), tauon.set_download_playlist, tauon.set_download_deco, pass_ref_deco=True, pass_ref=True))
 	tab_menu.add_to_sub(2, MenuItem(_("Set podcast mode"), tauon.set_podcast_playlist, tauon.set_podcast_deco, pass_ref_deco=True, pass_ref=True))
+	tab_menu.add_to_sub(2, MenuItem(_("Mark Playlist as Private"), tauon.toggle_playlist_private, tauon.private_playlist_deco,
+		pass_ref_deco=True, pass_ref=True, icon=gui.private_icon))
 	tab_menu.add_to_sub(2, MenuItem(_("Remove Duplicates"), tauon.remove_duplicates, pass_ref=True))
 
 	# tab_menu.add_to_sub("Empty Playlist", 0, new_playlist)
@@ -66719,6 +66804,7 @@ def main(holder: Holder) -> None:
 	track_menu.add_to_sub(2, MenuItem(_("Fix Mojibake"), tauon.intel_moji, pass_ref=True))
 	track_menu.add_to_sub(2, MenuItem(_("Locate Missing Files…"), tauon.relocate_box.activate, pass_ref=True, pass_ref_deco=True, disable_test=tauon.relocate_box.disable_test))
 	track_menu.add_to_sub(2, MenuItem(_("Vacuum Playtimes"), tauon.vacuum_playtimes, pass_ref=True, show_test=inp.test_shift))
+	track_menu.add_to_sub(2, MenuItem(_("Mark as Private"), tauon.toggle_tracks_private, tauon.private_tracks_deco, pass_ref=True, pass_ref_deco=True, icon=gui.private_icon))
 
 	track_menu.add_to_sub(3, MenuItem(_("Search Artist on Wikipedia"), tauon.ser_wiki, pass_ref=True))
 	track_menu.add_to_sub(3, MenuItem(_("Search Track on Genius"), tauon.ser_gen, pass_ref=True))
@@ -66764,6 +66850,7 @@ def main(holder: Holder) -> None:
 	folder_menu.add_to_sub(2, MenuItem(_("Fix Mojibake"), tauon.intel_moji, pass_ref=True))
 	folder_menu.add_to_sub(2, MenuItem(_("Locate Missing Files…"), tauon.relocate_box.activate, pass_ref=True, pass_ref_deco=True, disable_test=tauon.relocate_box.disable_test))
 	folder_menu.add_to_sub(2, MenuItem(_("Vacuum Playtimes"), tauon.vacuum_playtimes, pass_ref=True, show_test=inp.test_shift))
+	folder_menu.add_to_sub(2, MenuItem(_("Mark as Private"), tauon.toggle_tracks_private, tauon.private_tracks_deco, pass_ref=True, pass_ref_deco=True, icon=gui.private_icon))
 
 	folder_menu.add_to_sub(3, MenuItem(_("Search Artist on Wikipedia"), tauon.ser_wiki, pass_ref=True))
 	folder_menu.add_to_sub(3, MenuItem(_("Search Track on Genius"), tauon.ser_gen, pass_ref=True, disable_test=lambda: True))  # Needs a single track
@@ -66805,6 +66892,7 @@ def main(holder: Holder) -> None:
 		icon=gui.transcode_icon, disable_test=tauon.transcode_disable_test,
 		show_test=tauon.selection_one_folder))
 	selection_menu.add_to_sub(2, MenuItem(_("Locate Missing Files…"), tauon.relocate_box.activate, pass_ref=True, pass_ref_deco=True, disable_test=tauon.relocate_box.disable_test))
+	selection_menu.add_to_sub(2, MenuItem(_("Mark as Private"), tauon.toggle_tracks_private, tauon.private_tracks_deco, pass_ref=True, pass_ref_deco=True, icon=gui.private_icon))
 
 	# Gallery album menu: the folder heading layout with the gallery's own items
 	# after Open Folder. The reference is the album's first track, and the
@@ -66858,6 +66946,7 @@ def main(holder: Holder) -> None:
 	gallery_menu.add_to_sub(3, MenuItem(_("Fix Mojibake"), tauon.intel_moji, pass_ref=True))
 	gallery_menu.add_to_sub(3, MenuItem(_("Locate Missing Files…"), tauon.relocate_box.activate, pass_ref=True, pass_ref_deco=True, disable_test=tauon.relocate_box.disable_test))
 	gallery_menu.add_to_sub(3, MenuItem(_("Vacuum Playtimes"), tauon.vacuum_playtimes, pass_ref=True, show_test=inp.test_shift))
+	gallery_menu.add_to_sub(3, MenuItem(_("Mark as Private"), tauon.toggle_tracks_private, tauon.private_tracks_deco, pass_ref=True, pass_ref_deco=True, icon=gui.private_icon))
 
 	gallery_menu.add_to_sub(4, MenuItem(_("Search Artist on Wikipedia"), tauon.ser_wiki, pass_ref=True))
 	gallery_menu.add_to_sub(4, MenuItem(_("Search Track on Genius"), tauon.ser_gen, pass_ref=True, disable_test=lambda: True))  # Needs a single track
