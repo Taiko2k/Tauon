@@ -109,7 +109,8 @@ class TextInputFocus:
 
 
 def key_text(key: int) -> str:
-	"""The text a key's keycode stands for, or "" for keys that type nothing"""
+	"""The text a keycode stands for, or "" for keys that type nothing. Give it the
+	key event's text_key: its key has Latin letters on non-Latin layouts."""
 	if key < 32 or key == 127 or key & SDLK_SCANCODE_MASK:
 		return ""
 	try:

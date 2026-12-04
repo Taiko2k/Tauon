@@ -1594,8 +1594,11 @@ PyObject* event_to_dictionary(const SDL_Event& event) {
 		break;
 	case SDL_EVENT_KEY_DOWN:
 	case SDL_EVENT_KEY_UP:
+		// text_key: the key's character on the current layout with this event's modifiers.
+		// key gives Latin letters on non-Latin layouts (SDL_HINT_KEYCODE_OPTIONS).
 		valid = dict_set_unsigned(result, "key", event.key.key) &&
-			dict_set_unsigned(result, "scancode", event.key.scancode);
+			dict_set_unsigned(result, "scancode", event.key.scancode) &&
+			dict_set_unsigned(result, "text_key", SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false));
 		break;
 	case SDL_EVENT_MOUSE_WHEEL:
 		valid = dict_set_float(result, "y", event.wheel.y) &&

@@ -69259,7 +69259,7 @@ def main(holder: Holder) -> None:
 				# Text input was off after a touch: this key's text won't come as text input
 				if tauon.text_input.key_pressed() and not (
 					inp.key_ctrl_down or inp.key_rctrl_down or inp.key_lalt or inp.key_ralt or inp.key_meta):
-					inp.input_text += key_text(event.key.key)
+					inp.input_text += key_text(event.key.text_key)
 				if prefs.use_scancodes:
 					keymaps.hits.append(event.key.scancode)
 				else:

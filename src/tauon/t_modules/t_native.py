@@ -119,7 +119,7 @@ class _EventData:
 	_DEFAULTS = {
 		"axis": 0, "button": 0, "data": b"", "data1": 0, "data2": 0,
 		"dx": 0.0, "dy": 0.0, "finger_id": 0, "integer_y": 0, "key": 0,
-		"scancode": 0, "text": b"", "value": 0, "which": 0,
+		"scancode": 0, "text": b"", "text_key": 0, "value": 0, "which": 0,
 		"window_id": 0, "x": 0.0, "y": 0.0,
 	}
 
