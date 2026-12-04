@@ -1,4 +1,4 @@
-"""Tauon Music Box - Two-way sync of playlists, loves and ratings with Jellyfin, Subsonic and Plex"""
+"""Tauon Music Box - Two-way sync of playlists, loves and ratings with Jellyfin, Subsonic, Plex and TIDAL"""
 
 # Copyright © 2026, Taiko2k captain(dot)gxj(at)gmail.com
 
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 	from tauon.t_modules.t_jellyfin import Jellyfin
 	from tauon.t_modules.t_main import PlexService, Tauon, TrackClass
 	from tauon.t_modules.t_subsonic import SubsonicService
+	from tauon.t_modules.t_tidal import Tidal
 
 SYNC_FILENAME = "server_sync.json"
 # Library listings live apart, so saving a love doesn't rewrite them
@@ -48,15 +49,18 @@ SYNC_VERSION = 1
 JELLYFIN = "JELY"
 SUBSONIC = "SUB"
 PLEX = "PLEX"
-SERVICE_NAMES = {JELLYFIN: "Jellyfin", SUBSONIC: "Subsonic", PLEX: "Plex"}
+TIDAL = "TIDAL"
+SERVICE_NAMES = {JELLYFIN: "Jellyfin", SUBSONIC: "Subsonic", PLEX: "Plex", TIDAL: "TIDAL"}
 
 # Generator code of a server playlist is prefix"<id>"
-PLAYLIST_CODES = {JELLYFIN: "jelly", SUBSONIC: "air", PLEX: "plexpl"}
-# Generator commands that fetch from a server
+PLAYLIST_CODES = {JELLYFIN: "jelly", SUBSONIC: "air", PLEX: "plexpl", TIDAL: "tpl"}
 # What a scan is doing once it's past its first listing, for the activity row
 SCAN_CHANGES = "changes"
 SCAN_PROCESSING = "processing"
-SERVER_COMMANDS = ("jelly", "air", "plex")
+# Generator commands that fetch from a server, and the server. TIDAL's artist and
+# liked albums imports take a request per album, so they're left out of the startup refresh.
+COMMAND_SERVICES = {"jelly": JELLYFIN, "air": SUBSONIC, "plex": PLEX, "tpl": TIDAL, "tft": TIDAL, "tmix": TIDAL}
+SERVER_COMMANDS = tuple(COMMAND_SERVICES)
 
 # Edit kinds
 LOVE = "love"
@@ -223,8 +227,8 @@ class ServerSync:
 		# Set when a background scan is cancelled, so the startup refresh doesn't carry on with the next playlist
 		self.refresh_cancelled = False
 
-	def service(self, name: str) -> Jellyfin | SubsonicService | PlexService | None:
-		attribute = {JELLYFIN: "jellyfin", SUBSONIC: "subsonic", PLEX: "plex"}.get(name)
+	def service(self, name: str) -> Jellyfin | SubsonicService | PlexService | Tidal | None:
+		attribute = {JELLYFIN: "jellyfin", SUBSONIC: "subsonic", PLEX: "plex", TIDAL: "tidal"}.get(name)
 		return getattr(self.tauon, attribute) if attribute else None
 
 	# Storage
@@ -327,8 +331,8 @@ class ServerSync:
 			service = track.file_ext
 			if service not in SERVICE_NAMES or not track.is_network or not track.url_key:
 				continue
-			# Jellyfin has no ratings, Plex has no loves
-			if (kind == RATING and service == JELLYFIN) or (kind == LOVE and service == PLEX):
+			# Jellyfin and TIDAL have no ratings, Plex has no loves
+			if (kind == RATING and service in (JELLYFIN, TIDAL)) or (kind == LOVE and service == PLEX):
 				continue
 			new.append(ServerEdit(service, track.url_key, kind, int(value)))
 		if not new:
@@ -714,9 +718,9 @@ class ServerSync:
 			if playlist.locked and not (link and link.readonly):
 				continue
 			parts = code.split()
-			wanted = [
-				service for command, service in zip(SERVER_COMMANDS, (JELLYFIN, SUBSONIC, PLEX), strict=True)
-				if any(part.startswith(command) for part in parts)]
+			wanted = list(dict.fromkeys(
+				service for command, service in COMMAND_SERVICES.items()
+				if any(part.startswith(command) for part in parts)))
 			ok = True
 			for service in wanted:
 				if service not in reachable:

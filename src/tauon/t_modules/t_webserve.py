@@ -41,6 +41,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 from tauon.t_modules.t_cast_audio import audio_mime_type
 from tauon.t_modules.t_enums import Backend, PlayingState, StopMode
 from tauon.t_modules.t_extra import Timer
+from tauon.t_modules.t_tidal import is_manifest
 
 try:
 	from zeroconf import ServiceInfo, Zeroconf
@@ -384,6 +385,8 @@ def stage_network_track(track: TrackClass, tauon: Tauon) -> tuple[str | None, bo
 		logging.exception("Could not resolve remote audio")
 		return None, False
 
+	if is_manifest(url):
+		return None, True
 	if isinstance(url, (list, tuple)):
 		if len(url) > 1:
 			return None, True
@@ -461,8 +464,8 @@ def send_network_audio(
 	if current_only and pctl.playing_object() is not track:
 		server.send_error(403)
 		return
-	if transcode is not None or (isinstance(url, (list, tuple)) and len(url) > 1):
-		# The playback cache downloads network audio and remuxes multipart streams.
+	if transcode is not None or is_manifest(url) or (isinstance(url, (list, tuple)) and len(url) > 1):
+		# The playback cache downloads network audio and remuxes segmented streams.
 		status, path = cache.get_file(track)
 		deadline = time.monotonic() + 120
 		while status == 1 and time.monotonic() < deadline:

@@ -377,7 +377,7 @@ from tauon.t_modules.t_tagscan import (  # noqa: E402
 	split_artist_text,
 )
 from tauon.t_modules.t_themeload import Deco, load_theme, save_theme  # noqa: E402
-from tauon.t_modules.t_tidal import Tidal  # noqa: E402
+from tauon.t_modules.t_tidal import SEARCH_ALBUM, SEARCH_ARTIST, SEARCH_KINDS, SEARCH_PLAYLIST, SEARCH_TRACK, Tidal  # noqa: E402
 from tauon.t_modules.t_ratings import (  # noqa: E402
 	RatingJob,
 	read_file_rating,
@@ -16682,6 +16682,7 @@ class Tauon:
 		self.search_over.delay_enter = False
 		self.search_over.search_text.selection = 0
 		self.search_over.search_text.cursor_position = 0
+		self.search_over.tidal_mode = False
 
 	def goto_playing_extra(self) -> None:
 		self.pctl.show_current(highlight=True)
@@ -19813,19 +19814,20 @@ class Tauon:
 				pass
 
 			elif cm.startswith("tpl\""):
-				playlist.extend(self.tidal.playlist(quote, return_list=True))
+				track_ids = self.server_sync.sync_playlist(pl, *link) if link else self.tidal.playlist(quote, return_list=True)
+				fetch_failed |= self.extend_or_fail(playlist, track_ids)
 
 			elif cm == "tfa":
-				playlist.extend(self.tidal.fav_albums(return_list=True))
+				fetch_failed |= self.extend_or_fail(playlist, self.tidal.fav_albums(return_list=True))
 
 			elif cm == "tft":
-				playlist.extend(self.tidal.fav_tracks(return_list=True))
+				fetch_failed |= self.extend_or_fail(playlist, self.tidal.fav_tracks(return_list=True))
 
 			elif cm.startswith("tar\""):
-				playlist.extend(self.tidal.artist(quote, return_list=True))
+				fetch_failed |= self.extend_or_fail(playlist, self.tidal.artist(quote, return_list=True))
 
 			elif cm.startswith("tmix\""):
-				playlist.extend(self.tidal.mix(quote, return_list=True))
+				fetch_failed |= self.extend_or_fail(playlist, self.tidal.mix(quote, return_list=True))
 
 			elif cm == "plex":
 				# Skipped while another scan runs: the playlist keeps what it has rather than emptying
@@ -32089,6 +32091,8 @@ class SearchOverlay:
 		self.animate_timer: Timer = Timer(100)
 		self.input_timer: Timer = Timer(100)
 		self.all_folders: bool = False
+		# Searching TIDAL rather than the library, switched with Tab
+		self.tidal_mode: bool = False
 
 	def clear(self) -> None:
 		self.search_text.text = ""
@@ -32398,6 +32402,13 @@ class SearchOverlay:
 				aero.art_placeholder(art_rect, aero.s(4))
 			if not selected:
 				aero.shape(art_rect, aero.s(4), (0.0, 0.0, 0.0, 0.22))
+		elif n in (SEARCH_ALBUM, SEARCH_TRACK):
+			art_rect = (thumbnail_rx - height, top, height, height)
+			thumb = item[5]
+			if thumb is None or not thumb.draw(art_rect[0], top):
+				aero.art_placeholder(art_rect, aero.s(4))
+			elif not selected:
+				aero.shape(art_rect, aero.s(4), (0.0, 0.0, 0.0, 0.22))
 		elif kind_colour is not None:
 			tag_h = round(18 * s)
 			tag_pad = round(7 * s)
@@ -32407,8 +32418,29 @@ class SearchOverlay:
 			aero.badge(tag, tag_c)
 			ddt.text((tag[0] + tag_pad, text_y(mid, 211)), label, ColourRGBA(14, 18, 26, 235), 211, bg=tag_c)
 
-		if n in (0, 5, 6, 7, 8, 10):
+		if n in (0, 5, 6, 7, 8, 10, SEARCH_ARTIST, SEARCH_PLAYLIST):
 			ddt.text((text_lx, text_y(mid, b_font)), item[1], ink(text_c), b_font, max_w=max_w, bg=bg)
+		elif n == SEARCH_TRACK:
+			title, meta = item[1]
+			gap = round(8 * s)
+			drawn = ddt.text(
+				(text_lx, text_y(mid, s_b_font)), title, ink(text_c), s_b_font, max_w=max(round(40 * s), max_w // 2),
+				bg=bg) or 0
+			if meta:
+				mx = text_lx + drawn + gap
+				mx += (ddt.text((mx, text_y(mid, 212)), "BY", ink(accent_c), 212, bg=bg) or 0) + gap
+				ddt.text(
+					(mx, text_y(mid, s_font)), meta, ink(text_c, 0.8), s_font,
+					max_w=max(round(1 * s), max_w - (mx - text_lx)), bg=bg)
+		elif n == SEARCH_ALBUM:
+			title, artist = item[1]
+			line1 = mid - 10.5 * s
+			line2 = mid + 10.5 * s
+			ddt.text((text_lx, text_y(line1, s_b_font)), title, ink(text_c), s_b_font, max_w=max_w, bg=bg)
+			by_w = ddt.text((text_lx, text_y(line2, 212)), "BY", ink(accent_c), 212, bg=bg) or 0
+			ddt.text(
+				(text_lx + by_w + round(8 * s), text_y(line2, s_font)), artist, ink(text_c, 0.8), s_font,
+				max_w=max(round(1 * s), max_w - by_w - round(8 * s)), bg=bg)
 		elif n == 3:
 			genre = str(item[1])
 			xx = ddt.text((text_lx, text_y(mid, b_font)), genre.rstrip("+"), ink(text_c), b_font, max_w=max_w, bg=bg) or 0
@@ -32452,6 +32484,17 @@ class SearchOverlay:
 				(text_lx + by_w + round(8 * s), text_y(line2, s_font)), artist, ink(text_c, 0.8), s_font,
 				max_w=max(round(1 * s), max_w - by_w - round(8 * s)), bg=bg)
 
+	def trim_thumbnails(self) -> None:
+		"""Free the textures of TIDAL search thumbnails that are no longer shown."""
+		quick = self.tauon.quickthumbnail
+		if len(quick.items) <= 40:
+			return
+		shown = {id(r[5]) for r in self.results if len(r) > 5 and r[5] is not None}
+		for img in list(quick.items):
+			if id(img) not in shown and img not in quick.queue:
+				img.destruct()
+				quick.items.remove(img)
+
 	def render_help_legend(self) -> None:
 		gui = self.gui
 		icon_size = round(26 * gui.scale)
@@ -32492,6 +32535,8 @@ class SearchOverlay:
 			(_("Add to current playlist:"), _("Ctrl+left-click.")),
 			(_("Add to queue:"), _("middle-click (track or album).")),
 		]
+		if self.tauon.tidal.available():
+			lines.append((_("Search TIDAL:"), _("press Tab.")))
 		font = 13
 		label_font = 213
 		pad = round(12 * gui.scale)
@@ -32726,7 +32771,7 @@ class SearchOverlay:
 					a = 100
 					if round(t * 14) % 4 == item:
 						a = 255
-					colour = ColourRGBA(140, 100, 255, a)
+					colour = ColourRGBA(60, 200, 230, a) if self.tidal_mode else ColourRGBA(140, 100, 255, a)
 
 					self.ddt.rect((x, y, s, s), colour)
 					x += g + s
@@ -32751,6 +32796,25 @@ class SearchOverlay:
 			else:
 				self.search_text.draw(input_text_x, 60 * gui.scale, ColourRGBA(230, 230, 230, 255), True, False, 30,
 					self.window_size[0] - 100, big=True, click=gui.level_2_click, selection_height=30)
+
+			tidal_ready = self.tauon.tidal.available()
+			if inp.key_tab_press and (tidal_ready or self.tidal_mode):
+				inp.key_tab_press = False
+				self.tidal_mode ^= True
+				# Search again in the other place
+				self.results.clear()
+				self.searched_text = ""
+				self.force_select = -1
+				self.on = 0
+				gui.request_frame()
+			if tidal_ready or self.tidal_mode:
+				hint = _("Searching TIDAL. Press Tab to search the library.") if self.tidal_mode \
+					else _("Press Tab to search TIDAL.")
+				hint_c = muted_c if glass else ColourRGBA(250, 250, 250, 160)
+				self.ddt.text(
+					(self.window_size[0] // 2, self.window_size[1] - round(30 * gui.scale), 2), hint, hint_c, 212,
+					bg=overlay_background)
+			self.trim_thumbnails()
 
 			if inp.input_text or inp.key_backspace_press:
 				self.input_timer.set()
@@ -32842,6 +32906,10 @@ class SearchOverlay:
 				8: "Playlist",
 				9: "Lyrics",
 				10: _("Label"),
+				SEARCH_ARTIST: _("Artist"),
+				SEARCH_ALBUM: _("Album"),
+				SEARCH_TRACK: _("Track"),
+				SEARCH_PLAYLIST: _("Playlist"),
 			}
 
 			glass_rows = 0
@@ -32855,14 +32923,14 @@ class SearchOverlay:
 				kind_w = round(25 * gui.scale)
 				for k in range(max(self.on, 0), len(self.results)):
 					kind = self.results[k][0]
-					row_h = round((50 if kind == 1 else 25) * gui.scale) + round(4 * gui.scale) * 2
+					row_h = round((50 if kind in (1, SEARCH_ALBUM) else 25) * gui.scale) + round(4 * gui.scale) * 2
 					if glass_rows and (end_y + row_h > bottom or glass_rows > 41):
 						break
 					end_y += row_h
 					glass_rows += 1
-					if kind == 1:
+					if kind in (1, SEARCH_ALBUM):
 						kind_w = max(kind_w, round(50 * gui.scale))
-					elif kind != 2:
+					elif kind not in (2, SEARCH_TRACK):
 						kind_w = max(kind_w, self.ddt.get_text_w(names.get(kind, "NYI"), 211) + round(7 * gui.scale) * 2)
 				thumbnail_rx = row_x + round(10 * gui.scale) + kind_w
 				text_lx = thumbnail_rx + round(14 * gui.scale)
@@ -32902,6 +32970,10 @@ class SearchOverlay:
 					8:  ColourRGBA(100, 210, 250, 255),  # Playlist
 					9:  ColourRGBA(250, 220, 190, 255),  # Track from lyrics
 					10: ColourRGBA(170, 210, 250, 255),  # Label
+					SEARCH_ARTIST: ColourRGBA(90, 220, 240, 255),
+					SEARCH_ALBUM: ColourRGBA(90, 220, 240, 255),
+					SEARCH_TRACK: ColourRGBA(150, 230, 245, 255),
+					SEARCH_PLAYLIST: ColourRGBA(120, 190, 250, 255),
 				}
 				if n not in names:
 					name = "NYI"
@@ -32913,7 +32985,7 @@ class SearchOverlay:
 
 				pad = round(4 * gui.scale)
 				height = round(25 * gui.scale)
-				if n == 1:
+				if n in (1, SEARCH_ALBUM):
 					height = round(50 * gui.scale)
 				album_art_size = height
 
@@ -32935,8 +33007,13 @@ class SearchOverlay:
 							self.ddt.rect((highlight_x + round(5 * gui.scale), yy + pad, 4 * gui.scale, height), track_in_bar_colour)
 
 					# Type text
-					if n in (0, 3, 5, 6, 7, 8, 9, 10):
+					if n in (0, 3, 5, 6, 7, 8, 9, 10, SEARCH_ARTIST, SEARCH_PLAYLIST):
 						self.ddt.text((thumbnail_rx, yy + pad + round(3 * gui.scale), 1), names[n], type_colours[n], 214)
+					if n in (SEARCH_ALBUM, SEARCH_TRACK):
+						thl = thumbnail_rx - album_art_size
+						self.ddt.rect((thl, yy + pad, album_art_size, album_art_size), ColourRGBA(50, 50, 50, 150))
+						if item[5] is not None and item[5].draw(thl, yy + pad) and fade != 1:
+							self.ddt.rect((thl, yy + pad, album_art_size, album_art_size), ColourRGBA(0, 0, 0, 70))
 
 					# Thumbnail
 					if n in (1, 2):
@@ -32946,8 +33023,21 @@ class SearchOverlay:
 						if fade != 1:
 							self.ddt.rect((thl, yy + pad, album_art_size, album_art_size), ColourRGBA(0, 0, 0, 70))
 					# Result text
-					if n in (0, 5, 6, 7, 8, 10):  # Bold
+					if n in (0, 5, 6, 7, 8, 10, SEARCH_ARTIST, SEARCH_PLAYLIST):  # Bold
 						xx = self.ddt.text((text_lx, yy + pad + round(3 * gui.scale)), item[1], ColourRGBA(255, 255, 255, int(255 * fade)), b_font)
+					if n == SEARCH_TRACK:
+						yyy = yy + pad + round(3 * gui.scale)
+						xx = self.ddt.text(
+							(text_lx, yyy), item[1][0], ColourRGBA(255, 255, 255, int(255 * fade)), s_b_font,
+							max_w=round(300 * gui.scale)) or 0
+						if item[1][1]:
+							xx += text_lx + round(8 * gui.scale)
+							xx += (self.ddt.text((xx, yyy), "BY", ColourRGBA(250, 240, 110, int(255 * fade)), 212) or 0) + round(8 * gui.scale)
+							self.ddt.text((xx, yyy), item[1][1], ColourRGBA(250, 250, 250, int(255 * fade)), s_font)
+					if n == SEARCH_ALBUM:
+						xx = self.ddt.text((text_lx, yy + pad + round(5 * gui.scale)), item[1][0], ColourRGBA(255, 255, 255, int(255 * fade)), s_b_font)
+						self.ddt.text((text_lx + 5 * gui.scale, yy + 30 * gui.scale), "BY", ColourRGBA(250, 240, 110, int(255 * fade)), 212)
+						self.ddt.text((text_lx + 30 * gui.scale, yy + 30 * gui.scale), item[1][1], ColourRGBA(250, 250, 250, int(255 * fade)), s_font)
 					if n in (3,):  # Genre
 						xx = self.ddt.text((text_lx, yy + pad + round(3 * gui.scale)), item[1].rstrip("+"), ColourRGBA(255, 255, 255, int(255 * fade)), b_font)
 						if item[1].endswith("+"):
@@ -33052,7 +33142,10 @@ class SearchOverlay:
 						go = True
 						clear = True
 
-				if queue_result:
+				if n in SEARCH_KINDS:
+					if go or show or extend:
+						shooter(self.tauon.tidal.open_search_result, [item, extend])
+				elif queue_result:
 					match n:
 						case 1:
 							self.queue_album_result(item[2], item[3])
@@ -62879,6 +62972,19 @@ def worker2(tauon: Tauon) -> None:
 			search_over.sip = True
 			tauon.gui.request_frame()
 
+			if search_over.tidal_mode:
+				results = tauon.tidal.search(search_over.search_text.text)
+				search_over.results = results or []
+				search_over.sip = False
+				search_over.on = 0
+				search_over.force_select = 0
+				# Wake the art worker for the thumbnails
+				if tauon.gall_ren.lock.locked():
+					with contextlib.suppress(RuntimeError):
+						tauon.gall_ren.lock.release()
+				tauon.gui.request_frame()
+				continue
+
 			search_over.results = tauon._build_search_results(
 				search_over.search_text.text,
 				all_folders=search_over.all_folders,
@@ -70308,7 +70414,8 @@ def main(holder: Holder) -> None:
 				if keymaps.test("toggle-showcase"):
 					tauon.view_box.lyrics(True)
 
-				if keymaps.test("toggle-gallery-keycontrol"):
+				# Tab switches the search overlay between the library and TIDAL
+				if keymaps.test("toggle-gallery-keycontrol") and not tauon.search_over.active:
 					tauon.toggle_gallery_keycontrol()
 
 				if keymaps.test("toggle-show-art"):

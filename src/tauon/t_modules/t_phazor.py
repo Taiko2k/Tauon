@@ -49,6 +49,7 @@ import tauon as tauon_package
 from tauon.t_modules.t_enums import PlayerState, PlayingState
 from tauon.t_modules.t_extra import Timer, describe_error, describe_http_status, shooter, tmp_cache_dir
 from tauon.t_modules.t_replaygain import replaygain_multiplier
+from tauon.t_modules.t_tidal import is_manifest
 
 if TYPE_CHECKING:
 	from ctypes import CDLL
@@ -210,6 +211,9 @@ class FFRun:
 			return 1
 		path = str(ffmpeg_path)
 		cmd = [path, "-hide_banner", "-nostats", "-loglevel", "info"]
+		if uri.endswith(b".mpd"):
+			# A local DASH manifest whose segments are on the web, as TIDAL's hi-res is
+			cmd += ["-protocol_whitelist", "file,http,https,tcp,tls,crypto"]
 		if start_ms > 0:
 			cmd += ["-ss", f"{start_ms}ms"]
 		# float32 out: PHAzOR's mixing buffers are float, so this avoids a quantisation
@@ -1280,6 +1284,63 @@ class Cachement:
 		finally:
 			self.downloading = None
 
+	def _remux_manifest(self, track: TrackClass, manifest: str, path: str, key: str) -> int | None:
+		"""Save a segmented stream whole, from its DASH manifest, for the cache and Listen Along.
+
+		The player doesn't wait on this: it plays the manifest itself.
+		"""
+		ffmpeg = self.tauon.get_ffmpeg()
+		if ffmpeg is None:
+			return 1
+		# FLAC is encoded again, losslessly: a copy keeps the stream's header, which has no
+		# length, and libFLAC can't seek a file without one
+		if (track.container or "").upper().startswith("FLAC"):
+			output = ["-c:a", "flac", "-f", "flac"]
+		else:
+			output = ["-c:a", "copy", "-f", "mp4"]
+		fd, temp = tempfile.mkstemp(dir=self.direc, suffix=".part")
+		os.close(fd)
+		cmd = [
+			str(ffmpeg), "-hide_banner", "-nostats", "-loglevel", "error", "-y",
+			"-protocol_whitelist", "file,http,https,tcp,tls,crypto",
+			"-i", manifest, "-vn", *output, temp]
+		startupinfo = None
+		if sys.platform == "win32":
+			startupinfo = subprocess.STARTUPINFO()
+			startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+		logging.info("Saving a segmented stream")
+		try:
+			process = subprocess.Popen(
+				cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+				startupinfo=startupinfo)
+			while process.poll() is None:
+				if self.get_now is not None and self.get_now != track:
+					logging.info("Aborted saving track")
+					process.kill()
+					process.wait()
+					with suppress(OSError):
+						os.remove(temp)
+					return None
+				time.sleep(0.1)
+			if process.returncode != 0 or os.path.getsize(temp) == 0:
+				logging.error(f"FFmpeg could not save the stream ({process.returncode})")
+				with suppress(OSError):
+					os.remove(temp)
+				return 1
+			os.replace(temp, path)
+		except OSError:
+			logging.exception("Failed saving a segmented stream")
+			with suppress(OSError):
+				os.remove(temp)
+			return 1
+		logging.info("Done saving track")
+		self.ready = track
+		if key not in self.files:
+			self.files.append(key)
+		if key not in self.list:
+			self.list.append(key)
+		return 0
+
 	def _dl_file(self, track: TrackClass) -> int | None:
 		self.pctl.buffering_percent = 0
 		key = self.get_key(track)
@@ -1333,49 +1394,8 @@ class Cachement:
 			if not network_url:
 				logging.info("No URL")
 				return 1
-			if type(network_url) in (list, tuple) and len(network_url) == 1:
-				network_url = network_url[0]
-			elif type(network_url) in (list, tuple):
-				logging.info("Multi part DL")
-				logging.info(path)
-				# fmt:off
-				ffmpeg_command = [
-					str(self.tauon.get_ffmpeg()),
-					"-i", "-",      # Input from stdin (pipe the data)
-					"-f", "flac",   # Specify FLAC as the output format explicitly
-					"-c:a", "copy", # Copy FLAC data without re-encoding
-					path,           # Output file for extracted FLAC
-				]
-				# fmt:on
-				p = subprocess.Popen(ffmpeg_command, stdin=subprocess.PIPE)
-				i = 0
-				for url in network_url:
-					i += 1
-					logging.info(i)
-					response = requests.get(url, timeout=10)
-					if response.status_code == HTTPStatus.OK:
-						p.stdin.write(response.content)
-					else:
-						logging.error(f"ERROR CODE: {response.status_code}")
-					if i == 3:
-						self.ready = track
-
-					self.gui.request_frame()
-					self.pctl.buffering_percent = math.floor(i / len(network_url) * 100)
-					self.gui.buffering_text = str(self.pctl.buffering_percent) + "%"
-					if self.get_now is not None and self.get_now != track:
-						logging.info("Aborted loading track!")
-						return None
-
-				# logging.info("done")
-				p.stdin.close()
-				p.wait()
-
-				logging.info("Done loading track")
-				# self.ready = track
-				self.files.append(key)
-				self.list.append(key)
-				return None
+			if is_manifest(network_url):
+				return self._remux_manifest(track, network_url, str(path), key)
 
 			part = requests.get(network_url, stream=True, params=params, timeout=(3, 10))
 
@@ -1908,6 +1928,10 @@ def player4(tauon: Tauon) -> None:
 				tauon.chrome.end()
 				return False
 			network_url, params = pctl.get_url(track)
+			if not isinstance(network_url, str) or not network_url.startswith("http"):
+				logging.error("This track can't be cast")
+				tauon.chrome.end()
+				return False
 			if params:
 				req = PreparedRequest()
 				req.prepare_url(network_url, params)
@@ -2051,6 +2075,8 @@ def player4(tauon: Tauon) -> None:
 	# through the download path, which reports the problem, and later ones stream again
 	stream_skip_once: int | None = None
 	loaded_track_streamed = False
+	# The loaded track plays from a DASH manifest through FFmpeg, which seeks itself
+	loaded_track_manifest = False
 	# The loaded file was still downloading when it was opened, so playback can
 	# catch up with the download and wait for it, as a stream does
 	loaded_track_growing = False
@@ -2429,6 +2455,8 @@ def player4(tauon: Tauon) -> None:
 					logging.exception("Failed to get extension - maybe file name does not have any dots?")
 
 				stream_url: str | None = None
+				# A local DASH manifest that FFmpeg plays, fetching segments as it goes
+				manifest_path: str | None = None
 				# Whether the file is one still being downloaded
 				target_growing = False
 				if target_object.is_network:
@@ -2442,10 +2470,20 @@ def player4(tauon: Tauon) -> None:
 					# Prefer an already complete local copy (cache or transcode)
 					instant = cachement.get_local_instant(target_object)
 
+					# Segmented TIDAL streams, such as hi-res, are neither streamed nor downloaded
+					if instant is None and target_object.file_ext == "TIDAL":
+						try:
+							resolved, _params = pctl.get_url(target_object)
+						except Exception:
+							logging.exception("Failed to resolve track URL")
+							resolved = None
+						if is_manifest(resolved):
+							manifest_path = resolved
+
 					# A live transcode can't take range requests, so it's downloaded while playing
 					skip_stream = stream_skip_once == target_object.index
 					stream_skip_once = None
-					if instant is None and feeder.enabled and prefs.network_stream \
+					if instant is None and manifest_path is None and feeder.enabled and prefs.network_stream \
 							and target_object.index not in stream_unsupported and not skip_stream \
 							and not pctl.transcode_bitrate(target_object):
 						# Prefetched start: stream from its URL so it can be injected
@@ -2457,7 +2495,6 @@ def player4(tauon: Tauon) -> None:
 								network_url, params = pctl.get_url(target_object)
 							except Exception:
 								logging.exception("Failed to resolve track URL")
-						# Multi-part urls (some Tidal tracks) use the download path
 						if isinstance(network_url, str) and network_url.startswith("http"):
 							if params:
 								req = PreparedRequest()
@@ -2468,6 +2505,9 @@ def player4(tauon: Tauon) -> None:
 
 					if instant:
 						target_path = instant
+					elif manifest_path:
+						logging.info("Playing a segmented stream from its manifest")
+						target_path = manifest_path
 					elif stream_url:
 						# Stream directly; phazor pulls the data through the feeder
 						logging.info("Direct stream network track")
@@ -2604,6 +2644,7 @@ def player4(tauon: Tauon) -> None:
 				target_gapless_ready = (
 					not target_object.is_network
 					or stream_url is not None
+					or manifest_path is not None
 					or cachement.get_file_cached_only(target_object) is not None
 					or cachement.get_local_instant(target_object) is not None
 				)
@@ -2773,6 +2814,7 @@ def player4(tauon: Tauon) -> None:
 
 					loaded_track = target_object
 					loaded_track_streamed = stream_url is not None
+					loaded_track_manifest = manifest_path is not None
 					loaded_track_growing = growing_unfinished = False
 					# Where backend_position() has the new track by now
 					pctl.playing_time = pctl.jump_time + past_join
@@ -2805,6 +2847,7 @@ def player4(tauon: Tauon) -> None:
 					)
 					loaded_track = target_object
 					loaded_track_streamed = stream_url is not None
+					loaded_track_manifest = manifest_path is not None
 					loaded_track_growing = growing_unfinished = target_growing
 					pctl.playing_time = pctl.jump_time
 					if pctl.commit is not None and subcommand == "repeat":
@@ -2920,7 +2963,14 @@ def player4(tauon: Tauon) -> None:
 
 			if command == "seek":
 				if tauon.player4_state != PlayerState.STOPPED:
-					if loaded_track.is_network and loaded_track_streamed:
+					if loaded_track.is_network and loaded_track_manifest:
+						# The segment links expire, so after a while this rewrites the manifest with fresh ones
+						try:
+							pctl.get_url(loaded_track)
+						except Exception:
+							logging.exception("Failed to refresh the stream manifest")
+						aud.seek(int((pctl.new_time + pctl.start_time_target) * 1000), prefs.pa_fast_seek)
+					elif loaded_track.is_network and loaded_track_streamed:
 						# Direct streams seek natively; the decoder requests
 						# the byte range it needs through the feeder. Show the
 						# buffering state right away — the play loop freezes the
