@@ -514,6 +514,14 @@ def build_images(seed: int = 2007) -> tuple[dict[str, Image.Image], list[tuple[f
 
 # --------------------------------------------------------------------- scene
 
+def _haze_ramp(x: float, x0: float, x1: float) -> float:
+	"""The city haze's strength at x: full over x0 + 20..x1 - 20, easing to
+	nothing 400 units past either end."""
+	k = min((x - (x0 - 380.0)) / 400.0, ((x1 + 380.0) - x) / 400.0)
+	k = min(1.0, max(0.0, k))
+	return k * k * (3.0 - 2.0 * k)
+
+
 def _basis(eye, tgt) -> tuple[tuple, tuple, tuple]:
 	fx, fy, fz = tgt[0] - eye[0], tgt[1] - eye[1], tgt[2] - eye[2]
 	fl = math.sqrt(fx * fx + fy * fy + fz * fz) or 1.0
@@ -866,18 +874,26 @@ class AeroWorld(DreamRoom):
 
 	def _aurora(self, T: float) -> None:
 		q = self._quad
-		n = 22
 		z = SKY_Z + 14.0
+		# s runs 0..1 over x -560..480. The settled camera looks left, so the
+		# ribbons start at S0, well past the frame's left edge at any aspect,
+		# and the left half's fade is stretched to reach there.
+		s0 = -1.0
+		n = 44
 		for (y0, amp, fr, sp, ph, wd, al), col in zip(RIBBONS, self.pal["ribbons"], strict=True):
 			edge = _mix(col, (255, 255, 255), 0.5)
 			px = py = pw = pa = 0.0
 			for i in range(n + 1):
-				s = i / n
+				s = s0 + (1.0 - s0) * i / n
 				x = -560.0 + 1040.0 * s
-				y = y0 + 90.0 * (s - 0.5) + amp * math.sin(TAU * (s * fr + T * sp) + ph) \
+				# Envelope position: the left half stretched over s0..0.5
+				e = s if s >= 0.5 else 0.5 * (s - s0) / (0.5 - s0)
+				# The rise eases off past the left end, so it stays above the horizon
+				tilt = 90.0 * (s - 0.5) if s >= 0.0 else -45.0 - 22.5 * (1.0 - math.exp(s * 4.0))
+				y = y0 + tilt + amp * math.sin(TAU * (s * fr + T * sp) + ph) \
 					+ amp * 0.35 * math.sin(TAU * (s * fr * 2.3 - T * sp * 1.7) + ph * 2.0)
-				w = wd * (0.35 + 0.65 * math.sin(math.pi * s)) * (1.0 + 0.25 * math.sin(TAU * (s * 1.7 + T * sp * 2.0) + ph))
-				a = al * math.sin(math.pi * s) ** 0.7
+				w = wd * (0.35 + 0.65 * math.sin(math.pi * e)) * (1.0 + 0.25 * math.sin(TAU * (s * 1.7 + T * sp * 2.0) + ph))
+				a = al * math.sin(math.pi * e) ** 0.7
 				if i:
 					q([(px, py, z), (x, y, z), (x, y - w, z), (px, py - pw, z)],
 						[(*col, pa), (*col, a), (*col, 0), (*col, 0)], additive=True)
@@ -903,8 +919,14 @@ class AeroWorld(DreamRoom):
 		x0, x1, z = CITY
 		haze = pal["haze"]
 		hz = z - 6.0
-		q([(x0 - 60.0, 70.0, hz), (x1 + 60.0, 70.0, hz), (x1 + 60.0, 0.0, hz), (x0 - 60.0, 0.0, hz)],
-			[(*haze, 0), (*haze, 0), (*haze, 40), (*haze, 40)], additive=True)
+		# Long eased ends, so neither shows as an edge on a wide window
+		xs = [x0 - 380.0 + 400.0 * k / 8 for k in range(9)]
+		xs += [x1 - 20.0 + 400.0 * k / 8 for k in range(9)]
+		for i in range(len(xs) - 1):
+			xa, xb = xs[i], xs[i + 1]
+			aa, ab = (40.0 * _haze_ramp(xx, x0, x1) for xx in (xa, xb))
+			q([(xa, 70.0, hz), (xb, 70.0, hz), (xb, 0.0, hz), (xa, 0.0, hz)],
+				[(*haze, 0), (*haze, 0), (*haze, ab), (*haze, aa)], additive=True)
 
 		if mirror:
 			self._shimmer_strip(x0, x1, CITY_Y, z, tex["city_reflect"], pal["city"], T, additive=False)
