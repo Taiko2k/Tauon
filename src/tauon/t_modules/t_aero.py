@@ -4024,11 +4024,12 @@ class AquaBar:
 			if artist and room > self._s(24):
 				ddt.text((left + (title_w or 0) + self._s(8), feux._text_y(12, line_y)), artist, muted_c, 12, max_w=room)
 			title_rect = (left, round(line_y - self._s(10)), round(text_room), self._s(20))
-			if tauon.coll(title_rect) and pctl.playing_ready():
-				if inp.mouse_click:
+			radio = pctl.playing_state == PlayingState.URL_STREAM
+			if tauon.coll(title_rect) and (pctl.playing_ready() or radio):
+				if inp.mouse_click and not radio:
 					pctl.show_current()
 				if inp.right_click:
-					tauon.mode_menu.activate()
+					tauon.activate_now_playing_menu()
 					inp.right_click = False
 
 		# The seek tube

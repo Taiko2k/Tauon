@@ -8824,6 +8824,7 @@ class Tauon:
 		self.radio_tab_menu: Menu        = Menu(self, 160, show_icons=True)
 		self.mode_menu: Menu             = Menu(self, 175)
 		self.track_menu: Menu            = Menu(self, 195, show_icons=True)
+		self.now_playing_menu: Menu      = Menu(self, 195, show_icons=True)
 		self.picture_menu: Menu          = Menu(self, 175)
 		self.milky_menu: Menu            = Menu(self, 175)
 		self.selection_menu: Menu        = Menu(self, 195, show_icons=True)
@@ -14668,7 +14669,7 @@ class Tauon:
 
 		else:
 			r_folder = self.pctl.master_library[track_id].parent_folder_path
-			for item in self.pctl.default_playlist:
+			for item in self.ref_playlist(ref):
 				if r_folder == self.pctl.master_library[item].parent_folder_path:
 
 					track_object = self.pctl.get_track(item)
@@ -15155,7 +15156,13 @@ class Tauon:
 			return
 		playlist = self.pctl.default_playlist
 		tracks = [playlist[i] for i in sorted(set(self.gui.shift_selection)) if 0 <= i < len(playlist)]
-		if not tracks:
+		if tracks:
+			self.add_tracks_to_playlist(playlist_id, tracks)
+
+	def add_tracks_to_playlist(self, playlist_id: int, tracks: list[int]) -> None:
+		"""Append tracks to the end of a playlist and toast it."""
+		pl = self.pctl.id_to_pl(playlist_id)
+		if pl is None:
 			return
 		title = self.pctl.multi_playlist[pl].title
 
@@ -15192,20 +15199,27 @@ class Tauon:
 		return not any(
 			not (tr := self.pctl.get_track(t)).is_network and not tr.is_cue for t in self.selection_track_ids())
 
-	def cue_split_by(self, ids: list[int]) -> bool:
+	def cue_split_by(self, ids: list[int], playlist: list[int] | None = None) -> bool:
 		"""Whether a CUE track in ids shares its file with a playlist track outside ids."""
 		paths = {tr.fullpath for tr in (self.pctl.get_track(t) for t in ids) if tr.is_cue}
 		if not paths:
 			return False
 		chosen = set(ids)
-		return any(t not in chosen and self.pctl.get_track(t).fullpath in paths for t in self.pctl.default_playlist)
+		if playlist is None:
+			playlist = self.pctl.default_playlist
+		return any(t not in chosen and self.pctl.get_track(t).fullpath in paths for t in playlist)
+
+	def ref_playlist(self, ref: MenuTrackRef) -> list[int]:
+		"""The track ids of the menu reference's playlist, or the viewed one if it's gone."""
+		pl = self.pctl.id_to_pl(ref.playlist_id)
+		return self.pctl.multi_playlist[pl].playlist_ids if pl is not None else self.pctl.default_playlist
 
 	def delete_files_disable_test(self) -> bool:
 		ids = self.selection_track_ids()
 		return all(self.pctl.get_track(t).is_network for t in ids) or self.cue_split_by(ids)
 
 	def delete_track_disable_test(self, ref: MenuTrackRef) -> bool:
-		return self.pctl.get_track(ref.track_id).is_network or self.cue_split_by([ref.track_id])
+		return self.pctl.get_track(ref.track_id).is_network or self.cue_split_by([ref.track_id], self.ref_playlist(ref))
 
 	def transcode_disable_test(self, ref: MenuTrackRef) -> bool:
 		track = self.pctl.get_track(ref.track_id)
@@ -15214,7 +15228,7 @@ class Tauon:
 		folder = track.parent_folder_path
 		return any(
 			(tr := self.pctl.get_track(t)).file_ext == "SPOT" and tr.parent_folder_path == folder
-			for t in self.pctl.default_playlist)
+			for t in self.ref_playlist(ref))
 
 	def selection_loved(self) -> bool:
 		ids = self.selection_track_ids()
@@ -15396,6 +15410,176 @@ class Tauon:
 			if 0 <= position < len(playlist):
 				self.pctl.force_queue.insert(0, queue_item_gen(playlist[position], position, pl_id))
 
+	# Now playing menu: the track menu for the playing track, opened from the
+	# bottom panel title. Its reference is None while radio plays, which greys
+	# out the track items. Callbacks still check, in case they're reached another way.
+
+	def now_playing_ref(self) -> MenuTrackRef | None:
+		"""The playing track as a menu reference, in the playlist it plays from if it's still there,
+		else the first playlist that has it, else at position -1. None for radio or nothing played."""
+		pctl = self.pctl
+		if pctl.playing_state == PlayingState.URL_STREAM or not 0 <= pctl.queue_step < len(pctl.track_queue):
+			return None
+		track_id = pctl.track_queue[pctl.queue_step]
+		if track_id not in pctl.master_library:
+			return None
+		playing = pctl.active_playlist_playing
+		if 0 <= playing < len(pctl.multi_playlist):
+			ids = pctl.multi_playlist[playing].playlist_ids
+			position = pctl.playlist_playing_position
+			if 0 <= position < len(ids) and ids[position] == track_id:
+				return MenuTrackRef(track_id, position, pctl.pl_to_id(playing))
+			if track_id in ids:
+				return MenuTrackRef(track_id, ids.index(track_id), pctl.pl_to_id(playing))
+		for pl, playlist in enumerate(pctl.multi_playlist):
+			if track_id in playlist.playlist_ids:
+				return MenuTrackRef(track_id, playlist.playlist_ids.index(track_id), playlist.uuid_int)
+		pl_id = pctl.pl_to_id(playing) if 0 <= playing < len(pctl.multi_playlist) else -1
+		return MenuTrackRef(track_id, -1, pl_id)
+
+	def activate_now_playing_menu(self) -> None:
+		self.now_playing_menu.activate(self.now_playing_ref())
+
+	def now_playing_in_playlist(self, ref: MenuTrackRef | None) -> bool:
+		"""Whether the reference still points at its track in its playlist."""
+		if ref is None or ref.position < 0:
+			return False
+		pl = self.pctl.id_to_pl(ref.playlist_id)
+		if pl is None:
+			return False
+		ids = self.pctl.multi_playlist[pl].playlist_ids
+		return ref.position < len(ids) and ids[ref.position] == ref.track_id
+
+	def now_playing_not_local(self, ref: MenuTrackRef | None) -> bool:
+		"""The tag editor and rescan only take local files without CUE subtracks."""
+		if ref is None:
+			return True
+		track = self.pctl.get_track(ref.track_id)
+		return track.is_network or track.is_cue or track.is_embed_cue
+
+	def now_playing_heart_colour(self) -> ColourRGBA | None:
+		ref = self.now_playing_menu.reference
+		if isinstance(ref, MenuTrackRef) and self.love(False, ref.track_id):
+			return ColourRGBA(245, 60, 60, 255)
+		return None
+
+	def now_playing_ban_colour(self) -> ColourRGBA | None:
+		ref = self.now_playing_menu.reference
+		if isinstance(ref, MenuTrackRef) and self.get_ban_index(ref.track_id):
+			return ColourRGBA(240, 85, 35, 255)
+		return None
+
+	def now_playing_rate(self, ref: MenuTrackRef | None, stars: int) -> None:
+		if ref is not None:
+			self.rate_tracks([ref.track_id], stars)
+
+	def now_playing_rated(self, stars: int) -> bool:
+		ref = self.now_playing_menu.reference
+		return isinstance(ref, MenuTrackRef) and self.star_store.get_rating(ref.track_id) == stars * 2
+
+	def now_playing_playlist_items(self) -> list[MenuItem]:
+		"""Add to Playlist submenu for the playing track; its own playlist is greyed out."""
+		ref = self.now_playing_menu.reference
+		ref = ref if isinstance(ref, MenuTrackRef) else None
+		items = [MenuItem(_("New Playlist"), self.now_playing_to_new_playlist, pass_ref=True,
+			disable_test=lambda: ref is None)]
+		for playlist in self.pctl.multi_playlist:
+			items.append(MenuItem(
+				playlist.title, self.now_playing_to_playlist, args=playlist.uuid_int,
+				disable_test=lambda pl_id=playlist.uuid_int: ref is None or pl_id == ref.playlist_id))
+		return items
+
+	def now_playing_to_playlist(self, ref: MenuTrackRef | None, playlist_id: int) -> None:
+		if ref is None or playlist_id == ref.playlist_id:
+			return
+		self.add_tracks_to_playlist(playlist_id, [ref.track_id])
+
+	def now_playing_to_new_playlist(self, ref: MenuTrackRef | None) -> None:
+		if ref is None:
+			return
+		pl = self.new_playlist(switch=False)
+		if pl is None:
+			return
+		artist = self.pctl.get_track(ref.track_id).artist
+		if artist:
+			self.pctl.multi_playlist[pl].title = artist
+		self.add_playlist_tracks(self.pctl.pl_to_id(pl), [ref.track_id])
+
+	def now_playing_show_in_gal(self, ref: MenuTrackRef | None) -> None:
+		if not self.now_playing_in_playlist(ref):
+			return
+		pl = self.pctl.id_to_pl(ref.playlist_id)
+		if pl != self.pctl.active_playlist_viewing:
+			self.pctl.switch_playlist(pl)
+		self.show_in_gal(ref.position)
+
+	def now_playing_edit_tags(self, ref: MenuTrackRef | None) -> None:
+		if ref is not None:
+			self.trans_edit_box.activate([self.pctl.get_track(ref.track_id)])
+
+	def now_playing_rescan(self, ref: MenuTrackRef | None) -> None:
+		if not self.now_playing_not_local(ref):
+			self.reload_metadata([self.pctl.get_track(ref.track_id)])
+
+	def now_playing_private_deco(self, ref: MenuTrackRef | None) -> Decorator:
+		private = ref is not None and self.pctl.get_track(ref.track_id).private
+		text = _("Un-mark as Private") if private else _("Mark as Private")
+		return Decorator(self.colours.menu_text, self.colours.menu_background, text)
+
+	def now_playing_toggle_private(self, ref: MenuTrackRef | None) -> None:
+		if ref is None:
+			return
+		track = self.pctl.get_track(ref.track_id)
+		track.private ^= True
+		self.private_changed()
+
+	def now_playing_remove(self, ref: MenuTrackRef | None) -> None:
+		"""Take the playing track out of the playlist it plays from."""
+		if not self.now_playing_in_playlist(ref):
+			return
+		pl = self.pctl.id_to_pl(ref.playlist_id)
+		del self.pctl.multi_playlist[pl].playlist_ids[ref.position]
+		self.repair_playing_position_after_removals([ref.position], pl)
+		self.undo.bk_tracks(pl, [(ref.position, ref.track_id)])
+		if pl == self.pctl.active_playlist_viewing:
+			self.gui.shift_selection = [i - (i > ref.position) for i in self.gui.shift_selection if i != ref.position]
+			if self.pctl.selected_in_playlist > ref.position:
+				self.pctl.selected_in_playlist -= 1
+			self.pctl.selected_in_playlist = min(self.pctl.selected_in_playlist, len(self.pctl.default_playlist) - 1)
+		self.reload()
+		self.tree_view_box.clear_target_pl(pl)
+		self.gui.request_tracklist_redraw()
+		self.pctl.notify_database_changed()
+
+	def now_playing_copy(self, ref: MenuTrackRef | None) -> None:
+		if ref is not None:
+			self.copy_tracks([ref.track_id])
+
+	def now_playing_paste_disable_test(self, ref: MenuTrackRef | None) -> bool:
+		"""Paste places tracks by the tracklist, so only in the playlist being viewed."""
+		return not self.now_playing_in_playlist(ref) or \
+			self.pctl.id_to_pl(ref.playlist_id) != self.pctl.active_playlist_viewing
+
+	def now_playing_paste(self, ref: MenuTrackRef | None) -> None:
+		if self.now_playing_paste_disable_test(ref):
+			return
+		# Paste drops after the selected track's folder
+		selected = self.pctl.selected_in_playlist
+		self.pctl.selected_in_playlist = ref.position
+		self.menu_paste(ref)
+		self.pctl.selected_in_playlist = selected
+
+	def now_playing_clip_ar_tr(self, ref: MenuTrackRef | None) -> None:
+		if ref is not None:
+			self.clip_ar_tr(ref)
+		elif self.pctl.playing_state == PlayingState.URL_STREAM:
+			line = self.pctl.title_text()
+			if line:
+				copy_to_clipboard(line)
+
+	def now_playing_clip_disable_test(self, ref: MenuTrackRef | None) -> bool:
+		return ref is None and self.pctl.playing_state != PlayingState.URL_STREAM
+
 	def delete_selected_files(self) -> None:
 		"""Asks before deleting the selected tracks' files, holding shift skips the question."""
 		if self.cue_split_by(self.selection_track_ids()):
@@ -15432,7 +15616,7 @@ class Tauon:
 		if tr.is_network:
 			self.show_message(_("Cannot delete a network track"))
 			return
-		if self.cue_split_by([ref.track_id]):
+		if self.cue_split_by([ref.track_id], self.ref_playlist(ref)):
 			self.show_message(_("This CUE track shares its file with other tracks"))
 			return
 
@@ -15768,7 +15952,7 @@ class Tauon:
 	def vacuum_playtimes(self, ref: MenuTrackRef) -> None:
 		track_id = ref.track_id
 		todo = []
-		for k in self.pctl.default_playlist:
+		for k in self.ref_playlist(ref):
 			if self.pctl.master_library[track_id].parent_folder_name == self.pctl.master_library[k].parent_folder_name:
 				todo.append(k)
 
@@ -15816,7 +16000,7 @@ class Tauon:
 		track = self.pctl.master_library[index]
 		lot = []
 
-		for item in self.pctl.default_playlist:
+		for item in self.ref_playlist(ref):
 			if track.album == self.pctl.master_library[item].album and \
 					track.parent_folder_name == self.pctl.master_library[item].parent_folder_name:
 				lot.append(item)
@@ -25099,14 +25283,20 @@ class Tauon:
 		# if self.inp.key_shift_down:
 		self.gui.lightning_copy = True
 
-		self.pctl.cargo = []
+		cargo = []
 		if self.pctl.default_playlist:
 			for item in self.gui.shift_selection:
-				self.pctl.cargo.append(self.pctl.default_playlist[item])
+				cargo.append(self.pctl.default_playlist[item])
 
-		if not self.pctl.cargo and -1 < self.pctl.selected_in_playlist < len(self.pctl.default_playlist):
-			self.pctl.cargo.append(self.pctl.default_playlist[self.pctl.selected_in_playlist])
+		if not cargo and -1 < self.pctl.selected_in_playlist < len(self.pctl.default_playlist):
+			cargo.append(self.pctl.default_playlist[self.pctl.selected_in_playlist])
 
+		self.copy_tracks(cargo)
+
+	def copy_tracks(self, track_ids: list[int]) -> None:
+		"""Put tracks on the internal clipboard."""
+		self.gui.lightning_copy = True
+		self.pctl.cargo = list(track_ids)
 		self.copied_track = None
 
 		if len(self.pctl.cargo) == 1:
@@ -39255,6 +39445,7 @@ class Over:
 			("radio_entry_menu", _("Right-click a radio station")),
 			("radio_context_menu", _("Radio list › Station options button")),
 			("radio_tab_menu", _("Right-click a radio tab")),
+			("now_playing_menu", _("Right-click the track title in the bottom panel")),
 			("mode_menu", _("Right-click the bottom panel")),
 			("extra_menu", _("Bottom panel › Extras button")),
 			("stop_menu", _("Right-click the stop button")),
@@ -41461,6 +41652,7 @@ class BottomBarType1:
 		gui.show_bottom_title = gui.showed_title ^ True
 		if not prefs.hide_bottom_title:
 			gui.show_bottom_title = True
+		title_w = 0
 
 		if gui.show_bottom_title and pctl.playing_state != PlayingState.STOPPED and window_size[0] > 820 * gui.scale - vol_shift:
 			line = pctl.title_text()
@@ -41472,9 +41664,9 @@ class BottomBarType1:
 			#  mx -= self.gui.panelBY - 10
 
 			# line = self.tauon.trunc_line(line, 213, mx)
-			ddt.text(
+			title_w = ddt.text(
 				(x, self.seek_bar_position[1] + 24 * gui.scale), line, colours.bar_title_text,
-				fonts.panel_title, max_w=mx)
+				fonts.panel_title, max_w=mx) or 0
 
 		if (inp.mouse_click or inp.right_click) and self.coll((
 				self.seek_bar_position[0] - 10 * gui.scale, self.seek_bar_position[1] + 20 * gui.scale,
@@ -41491,7 +41683,10 @@ class BottomBarType1:
 
 			if (pctl.playing_ready() or pctl.playing_state == PlayingState.URL_STREAM) and not gui.fullscreen:
 				if inp.right_click:
-					tauon.mode_menu.activate()
+					if title_w and inp.mouse_position[0] < self.seek_bar_position[0] + title_w + 10 * gui.scale:
+						tauon.activate_now_playing_menu()
+					else:
+						tauon.mode_menu.activate()
 
 				if self.tauon.d_click_timer.get() < 0.3 and inp.mouse_click:
 					self.tauon.set_mini_mode()
@@ -66818,6 +67013,96 @@ def main(holder: Holder) -> None:
 	track_menu.add_to_sub(3, MenuItem(_("Search Track on Genius"), tauon.ser_gen, pass_ref=True))
 	track_menu.add_to_sub(3, MenuItem(_("Search Artist on RYM"), tauon.ser_rym, pass_ref=True))
 	track_menu.add_to_sub(3, MenuItem(_("Search Artist on Bandcamp"), tauon.ser_band, pass_ref=True, icon=band_icon))
+
+	# Now playing menu: the track menu for the playing track, without Layout….
+	# Its reference is None while radio plays, so wrappers keep None away from
+	# the track menu's callbacks and grey those items out.
+	np_menu = tauon.now_playing_menu
+	np_menu.reference = None
+
+	def np_off(ref: MenuTrackRef | None) -> bool:
+		return ref is None
+
+	def np_call(func: Callable[[MenuTrackRef], None]) -> Callable[[MenuTrackRef | None], None]:
+		return lambda ref: None if ref is None else func(ref)
+
+	def np_test(test: Callable[[MenuTrackRef], bool]) -> Callable[[MenuTrackRef | None], bool]:
+		return lambda ref: ref is None or test(ref)
+
+	def np_deco(deco: Callable[[MenuTrackRef], Decorator], label: str) -> Callable[[MenuTrackRef | None], Decorator]:
+		return lambda ref: deco(ref) if ref is not None else Decorator(colours.menu_text, colours.menu_background, label)
+
+	np_heart_icon = MenuIcon(gui.heartx_icon.asset)
+	np_heart_icon.colour = ColourRGBA(55, 55, 55, 255)
+	np_heart_icon.xoff = 1
+	np_heart_icon.colour_callback = tauon.now_playing_heart_colour
+	np_ban_icon = MenuIcon(gui.ban_icon.asset)
+	np_ban_icon.colour = ColourRGBA(55, 55, 55, 255)
+	np_ban_icon.xoff = 2
+	np_ban_icon.colour_callback = tauon.now_playing_ban_colour
+
+	np_menu.add(MenuItem(_("Open Folder"), np_call(tauon.menu_open_folder), pass_ref=True, pass_ref_deco=True, icon=gui.folder_icon,
+		disable_test=np_test(tauon.menu_open_folder_disable_test)))
+	np_menu.add(MenuItem(_("Track Info…"), np_call(tauon.activate_track_box), pass_ref=True, pass_ref_deco=True, icon=gui.info_icon,
+		disable_test=np_off))
+	np_menu.add(MenuItem(_("Love"), np_call(tauon.love_index), np_deco(tauon.love_decox, _("Love Track")), pass_ref=True, pass_ref_deco=True,
+		icon=np_heart_icon, disable_test=np_off))
+	np_menu.add_sub(_("Rating…"), 140)  # sub 0
+	np_menu.add(MenuItem(_("Ban Track"), np_call(tauon.toggle_track_ban), np_deco(tauon.ban_track_deco, _("Ban Track")), pass_ref=True,
+		pass_ref_deco=True, icon=np_ban_icon, disable_test=np_off))
+	np_menu.br()
+	np_menu.add_sub(_("Add to Playlist"), 190, builder=tauon.now_playing_playlist_items)  # sub 1
+	np_menu.add(MenuItem(_("Add to Queue"), np_call(tauon.add_to_queue), pass_ref=True, pass_ref_deco=True,
+		disable_test=lambda ref: not tauon.now_playing_in_playlist(ref)))
+	np_menu.add(MenuItem(_("Play Next"), np_call(tauon.add_to_queue_next), pass_ref=True, pass_ref_deco=True,
+		disable_test=lambda ref: not tauon.now_playing_in_playlist(ref)))
+	np_menu.add(MenuItem(_("Show in Gallery"), tauon.now_playing_show_in_gal, pass_ref=True, pass_ref_deco=True,
+		show_test=tauon.test_show, disable_test=lambda ref: not tauon.now_playing_in_playlist(ref)))
+	np_menu.br()
+	np_menu.add(MenuItem(_("Edit Tags…"), tauon.now_playing_edit_tags, pass_ref=True, pass_ref_deco=True, icon=gui.edit_tags_icon,
+		disable_test=tauon.now_playing_not_local))
+	np_menu.add(MenuItem(_("Rescan Tags"), tauon.now_playing_rescan, pass_ref=True, pass_ref_deco=True,
+		disable_test=tauon.now_playing_not_local))
+	np_menu.add(MenuItem(_("Modify Folder…"), np_call(tauon.rename_folders), pass_ref=True, pass_ref_deco=True, icon=gui.mod_folder_icon,
+		disable_test=np_test(tauon.rename_folders_disable_test)))
+	np_menu.add_sub(_("More…"), 180)  # sub 2
+	np_menu.br()
+	np_menu.add(MenuItem(_("Remove"), tauon.now_playing_remove, pass_ref=True, pass_ref_deco=True,
+		disable_test=lambda ref: not tauon.now_playing_in_playlist(ref)))
+	np_menu.add(MenuItem(_("Copy"), tauon.now_playing_copy, pass_ref=True, pass_ref_deco=True, disable_test=np_off))
+	np_menu.add(MenuItem(_("Paste"), tauon.now_playing_paste, lambda _ref: tauon.paste_deco(), pass_ref=True, pass_ref_deco=True,
+		disable_test=tauon.now_playing_paste_disable_test))
+	np_menu.add(MenuItem(_("Delete Track File"), np_call(tauon.delete_track), pass_ref=True, pass_ref_deco=True, icon=gui.delete_icon,
+		disable_test=np_test(tauon.delete_track_disable_test)))
+	np_menu.br()
+	np_menu.add_sub(_("Search…"), 200)  # sub 3
+	np_menu.add(MenuItem(_('Copy "Artist - Track"'), tauon.now_playing_clip_ar_tr, pass_ref=True, pass_ref_deco=True,
+		disable_test=tauon.now_playing_clip_disable_test))
+	np_menu.add(MenuItem(_("Copy TIDAL Album URL"), np_call(tauon.tidal_copy_album), pass_ref=True,
+		show_test=lambda ref: ref is not None and tauon.is_tidal_track(ref)))
+
+	for n in (1, 2, 3, 4, 5):
+		np_menu.add_to_sub(0, MenuItem(
+			star_labels[n], tauon.now_playing_rate, args=n, pass_ref_deco=True, disable_test=np_off,
+			check_test=lambda n=n: tauon.now_playing_rated(n)))
+	np_menu.add_to_sub(0, MenuItem(star_labels[0], tauon.now_playing_rate, args=0, pass_ref_deco=True, disable_test=np_off))
+
+	np_menu.add_to_sub(2, MenuItem(_("Transcode Folder"), np_call(tauon.convert_folder), tauon.transcode_deco,
+		pass_ref=True, pass_ref_deco=True, icon=gui.transcode_icon, disable_test=np_test(tauon.transcode_disable_test)))
+	np_menu.add_to_sub(2, MenuItem(_("Lyrics…"), np_call(tauon.show_lyrics_menu), pass_ref=True, pass_ref_deco=True, disable_test=np_off))
+	np_menu.add_to_sub(2, MenuItem(_("Fix Mojibake"), np_call(tauon.intel_moji), pass_ref=True, pass_ref_deco=True, disable_test=np_off))
+	np_menu.add_to_sub(2, MenuItem(_("Locate Missing Files…"), np_call(tauon.relocate_box.activate), pass_ref=True, pass_ref_deco=True,
+		disable_test=np_test(tauon.relocate_box.disable_test)))
+	np_menu.add_to_sub(2, MenuItem(_("Vacuum Playtimes"), np_call(tauon.vacuum_playtimes), pass_ref=True, pass_ref_deco=True,
+		show_test=inp.test_shift, disable_test=np_off))
+	np_menu.add_to_sub(2, MenuItem(_("Mark as Private"), tauon.now_playing_toggle_private, tauon.now_playing_private_deco, pass_ref=True,
+		pass_ref_deco=True, icon=gui.private_icon, disable_test=np_off))
+
+	np_menu.add_to_sub(3, MenuItem(_("Search Artist on Wikipedia"), np_call(tauon.ser_wiki), pass_ref=True, pass_ref_deco=True, disable_test=np_off))
+	np_menu.add_to_sub(3, MenuItem(_("Search Track on Genius"), np_call(tauon.ser_gen), pass_ref=True, pass_ref_deco=True, disable_test=np_off))
+	np_menu.add_to_sub(3, MenuItem(_("Search Artist on RYM"), np_call(tauon.ser_rym), pass_ref=True, pass_ref_deco=True, disable_test=np_off))
+	np_menu.add_to_sub(3, MenuItem(_("Search Artist on Bandcamp"), np_call(tauon.ser_band), pass_ref=True, pass_ref_deco=True,
+		icon=band_icon, disable_test=np_off))
 
 	# Folder heading menu (the reference is the folder's first track)
 	folder_menu.add(MenuItem(_("Open Folder"), tauon.menu_open_folder, pass_ref=True, pass_ref_deco=True, icon=gui.folder_icon, disable_test=tauon.menu_open_folder_disable_test))

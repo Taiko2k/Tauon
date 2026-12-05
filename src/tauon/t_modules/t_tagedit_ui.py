@@ -147,7 +147,8 @@ class TransEditBox:
 		self.rg_result: tuple[TagEditSession, dict[Path, Measurement] | None, str | None] | None = None
 		self.rg_album = True
 
-	def activate(self) -> None:
+	def activate(self, tracks: list[TrackClass] | None = None) -> None:
+		"""Open the editor on the given tracks, or on the tracklist selection."""
 		if self.gui.write_tag_in_progress:
 			return
 		self._cancel_lookup()
@@ -171,17 +172,20 @@ class TransEditBox:
 		self._close_menu(self.art_menu)
 		self.art_type, self.art_index = 3, None
 		self.notice = ""
-		positions = sorted(set(self.gui.shift_selection))
-		if not positions and self.pctl.selected_ready():
-			positions = [self.pctl.selected_in_playlist]
-		self.tracks = list(
-			{
-				track.index: track
-				for position in positions
-				if 0 <= position < len(self.pctl.default_playlist)
-				for track in [self.pctl.get_track(self.pctl.default_playlist[position])]
-			}.values()
-		)
+		if tracks is not None:
+			self.tracks = list({track.index: track for track in tracks}.values())
+		else:
+			positions = sorted(set(self.gui.shift_selection))
+			if not positions and self.pctl.selected_ready():
+				positions = [self.pctl.selected_in_playlist]
+			self.tracks = list(
+				{
+					track.index: track
+					for position in positions
+					if 0 <= position < len(self.pctl.default_playlist)
+					for track in [self.pctl.get_track(self.pctl.default_playlist[position])]
+				}.values()
+			)
 		if not self.tracks:
 			return
 		if any(track.is_network or track.is_cue or track.is_embed_cue for track in self.tracks):

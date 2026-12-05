@@ -43,6 +43,7 @@ def make_tauon():
 		clipboard_hash=Tauon.clipboard_hash,
 	)
 	tauon.mark_cargo_copied = types.MethodType(Tauon.mark_cargo_copied, tauon)
+	tauon.copy_tracks = types.MethodType(Tauon.copy_tracks, tauon)
 	return tauon
 
 

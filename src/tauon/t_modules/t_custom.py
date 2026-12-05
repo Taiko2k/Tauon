@@ -1847,11 +1847,12 @@ class FeuxBar:
 		# Click-through to the playing track, like the standard bar's title.
 		left = art_x if show_art else 0
 		rect = (left, top, heart_x - left, h)
-		if self.coll(rect) and pctl.playing_ready():
-			if inp.mouse_click:
+		radio = pctl.playing_state == PlayingState.URL_STREAM
+		if self.coll(rect) and (pctl.playing_ready() or radio):
+			if inp.mouse_click and not radio:
 				pctl.show_current()
 			if inp.right_click:
-				tauon.mode_menu.activate()
+				tauon.activate_now_playing_menu()
 				inp.right_click = False
 
 	def _draw_transport(self, top: int, h: int, mid: int, left: int, right: int,
