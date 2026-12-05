@@ -46,6 +46,15 @@ add_executable(tauon-native
 )
 
 target_compile_features(tauon-native PRIVATE cxx_std_17)
+
+if(APPLE)
+	# AppKit drag source for dragging tracks out to other apps (#562)
+	enable_language(OBJCXX)
+	target_sources(tauon-native PRIVATE src/tauon_native/macos_drag.mm)
+	set_source_files_properties(src/tauon_native/macos_drag.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+	set_target_properties(tauon-native PROPERTIES OBJCXX_STANDARD 17)
+endif()
+
 target_compile_definitions(tauon-native PRIVATE
 	TAUON_VERSION="${PROJECT_VERSION}"
 )
@@ -78,7 +87,7 @@ endif()
 # such as a locally built SDL3 prefix.
 set_target_properties(tauon-native PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 if(APPLE)
-	target_link_libraries(tauon-native PRIVATE "-framework CoreFoundation" "-framework CoreGraphics")
+	target_link_libraries(tauon-native PRIVATE "-framework CoreFoundation" "-framework CoreGraphics" "-framework AppKit")
 	# GObject typelibs name their libraries by leaf name (libglib-2.0.0.dylib),
 	# which dlopen resolves through the launcher's rpaths. The python
 	# executable finds Homebrew's through its framework's /opt/homebrew/lib

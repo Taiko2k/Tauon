@@ -388,6 +388,7 @@ from tauon.t_modules.t_ratings import (  # noqa: E402
 )
 from tauon.t_modules.t_remote_playlists import RemotePlaylist  # noqa: E402
 from tauon.t_modules.t_macos_blur import MacOSBlur  # noqa: E402
+from tauon.t_modules.t_macos_drag import MacOSDragOut  # noqa: E402
 from tauon.t_modules.t_waveform import WaveformCache  # noqa: E402
 from tauon.t_modules.t_video import VIDEO_EXTENSIONS, VideoPlayer, ffmpeg_probe  # noqa: E402
 from tauon.t_modules.t_wayland_activation import WaylandActivation  # noqa: E402
@@ -8734,6 +8735,8 @@ class Tauon:
 		# Activation tokens so apps Tauon opens can take focus (Wayland only)
 		self.wayland_activation: WaylandActivation       = WaylandActivation(self)
 		self.macos_blur: MacOSBlur                       = MacOSBlur(self)
+		# Track drags that leave the window become AppKit drags (#562)
+		self.macos_drag: MacOSDragOut                    = MacOSDragOut(self)
 		self.windows_blur: WindowsBlur                   = WindowsBlur(self)
 		self.snap_mode: bool                            = bag.snap_mode
 		self.flatpak_mode: bool                         = bag.flatpak_mode
@@ -70386,9 +70389,23 @@ def main(holder: Holder) -> None:
 
 		gui.new_playlist_cooldown = False
 
+		if macos:
+			tauon.macos_drag.poll()
+
 		if inp.mouse_down and not tauon.coll((2, 2, window_size[0] - 4, window_size[1] - 4)):
 			# logging.info(sdl3.get_mouse_state(None, None))
-			if sdl3.get_global_mouse_state()[0] == 0:
+			if (
+				# Dragging tracks out of the window hands them to AppKit (#562)
+				macos and inp.quick_drag and not gui.radio_view
+				and sdl3.get_global_mouse_state()[0] & 1
+				and tauon.macos_drag.arm()
+			):
+				# AppKit takes the drag over on the next mouse-drag event
+				inp.quick_drag = False
+				gui.playlist_hold = False
+				inp.mouse_down = False
+				gui.update = True
+			elif sdl3.get_global_mouse_state()[0] == 0:
 				inp.mouse_down = False
 				inp.mouse_up = True
 				inp.quick_drag = False

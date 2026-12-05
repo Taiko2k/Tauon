@@ -298,6 +298,10 @@ def get_window_pointer_property(window, name: str) -> int | None:
 	"""Return a platform handle of Tauon's window, for compositor integrations."""
 	return tauon_native.get_window_pointer_property(window, name)
 
+# AppKit drag-out of tracks; None off macOS (#562)
+macos_drag_arm = getattr(tauon_native, "macos_drag_arm", None)
+macos_drag_state = getattr(tauon_native, "macos_drag_state", None)
+
 maximize_window = tauon_native.maximize_window
 minimize_window = tauon_native.minimize_window
 restore_window = tauon_native.restore_window
