@@ -21470,6 +21470,19 @@ class Tauon:
 
 		shooter(go)
 
+	def rating_hint_colour(self) -> ColourRGBA:
+		"""Colour of the play-time hint stars, also used for the ❤ column's hover heart."""
+		hint = ColourRGBA(0, 0, 0, 70) if self.gui.tracklist_bg_is_light else ColourRGBA(255, 255, 255, 50)
+		base = self.ddt.text_background_colour
+		# alpha_blend keeps the base's alpha, so over a see-through panel
+		# (Candy Factory) the hint would vanish: draw it translucent there instead,
+		# a little stronger to hold up against the sky behind the glass
+		if base.a >= 255:
+			return alpha_blend(hint, base)
+		if not self.gui.tracklist_bg_is_light:
+			return ColourRGBA(255, 255, 255, 80)
+		return hint
+
 	def draw_rating_widget(
 		self,
 		x: int,
@@ -21544,15 +21557,7 @@ class Tauon:
 		playtime_stars = 0
 		if not isolated and self.prefs.rating_playtime_stars and not album and (hint_only or display_rat == 0):
 			playtime_stars = star_count3(self.star_store.get(n_track.index), n_track.length)
-			fg2 = ColourRGBA(0, 0, 0, 70) if self.gui.tracklist_bg_is_light else ColourRGBA(255, 255, 255, 50)
-			base = self.ddt.text_background_colour
-			# alpha_blend keeps the base's alpha, so over a see-through panel
-			# (Candy Factory) the hint would vanish: draw it translucent there instead,
-			# a little stronger to hold up against the sky behind the glass
-			if base.a >= 255:
-				fg2 = alpha_blend(fg2, base)
-			elif not self.gui.tracklist_bg_is_light:
-				fg2 = ColourRGBA(255, 255, 255, 80)
+			fg2 = self.rating_hint_colour()
 
 		# Stars don't overlap, so draw them in runs: full, empty, then the half
 		# star over its empty one. Fewer calls and colour changes than per star.
@@ -45089,6 +45094,21 @@ class StandardPlaylist:
 
 		album = self._current_album_bounds()
 		row_end = album[1] if album is not None else len(pctl.default_playlist)
+
+		# The ❤ column's heart slot toggles love instead of selecting the row (#2254)
+		love_slot = None
+		if gui.set_mode:
+			slot_run = (gui.pl_st_left + 2) * gui.scale
+			if center_mode:
+				slot_run = inset_left
+			elif gui.playlist_left:
+				slot_run += gui.playlist_left
+			for item in gui.pl_st:
+				if item[0] == "❤":
+					love_slot = (slot_run + 3 * gui.scale, slot_run + 22 * gui.scale)
+					break
+				slot_run += item[1]
+
 		for i in range(render_rows):
 			track_position = i + pctl.playlist_view_position
 
@@ -45306,6 +45326,10 @@ class StandardPlaylist:
 
 			# Prevent click if near scroll bar
 			if prefs.scroll_enable and self.coll(scrollbar_hitbox) and not gui.album_rating_hover:
+				line_hit = False
+
+			if line_hit and inp.mouse_click and love_slot is not None and \
+					love_slot[0] <= self.inp.mouse_position[0] < love_slot[1] and tauon.is_level_zero():
 				line_hit = False
 
 			# Double click to play
@@ -46079,12 +46103,26 @@ class StandardPlaylist:
 							if gui.scale == 1.25:
 								yy += 1
 
+							# Hover shows a pale heart, click toggles love (#2254)
+							slot = (run + 3 * gui.scale, ry, 19 * gui.scale, gui.playlist_row_height - 1)
+							# Cached tracklist: the field must exist before hover so entering it redraws
+							gui.heart_fields.append(slot)
+							slot_hover = (
+								self.coll(slot) and not gui.track_box and tauon.is_level_zero()
+								and gui.playlist_top < inp.mouse_position[1] < window_size[1] - gui.panelBY)
+							if slot_hover:
+								if inp.mouse_click:
+									inp.mouse_click = False
+									shooter(tauon.love, (True, n_track.index, True))
+
 							if tauon.get_love(n_track):
 								j = 0  # justify right
 								if run < start + 100 * gui.scale:
 									j = 1  # justify left
 								self.tauon.display_you_heart(run + 6 * gui.scale, yy, j)
 								u += 18 * gui.scale
+							elif slot_hover:
+								gui.heart_row_icon.render(run + 6 * gui.scale, yy, tauon.rating_hint_colour())
 
 							if tauon.get_ban_index(n_track.index):
 								tauon.display_ban_icon(run + u + 1 * gui.scale, yy)
