@@ -8674,6 +8674,7 @@ class Tauon:
 			"Label",
 			"Time",
 			"Date",
+			"Year",
 			"Genre",
 			"#",
 			"P",
@@ -16212,6 +16213,7 @@ class Tauon:
 			[_("Album Art"), "Album Art", self.sa_album_art],
 			[_("Duration"), "Time", self.sa_time],
 			[_("Date"), "Date", self.sa_date],
+			[_("Year"), "Year", self.sa_year],
 			[_("Genre"), "Genre", self.sa_genre],
 			[_("Track Number"), "#", self.sa_track],
 			[_("Play Count"), "P", self.sa_count],
@@ -16378,6 +16380,12 @@ class Tauon:
 	def sa_date(self) -> None:
 		if not self.sa_try_uncheck("Date"):
 			self.gui.pl_st.insert(self.set_menu.reference + 1, ["Date", 95, True])
+		self.gui.update_layout = True
+		self.sa_regen_menu()
+
+	def sa_year(self) -> None:
+		if not self.sa_try_uncheck("Year"):
+			self.gui.pl_st.insert(self.set_menu.reference + 1, ["Year", 50, True])
 		self.gui.update_layout = True
 		self.sa_regen_menu()
 
@@ -16593,7 +16601,7 @@ class Tauon:
 			key = self.key_label
 		if name == "Time":
 			key = self.key_duration
-		if name == "Date":
+		if name in ("Date", "Year"):
 			key = self.key_date
 		if name == "Genre":
 			key = self.key_genre
@@ -21065,6 +21073,10 @@ class Tauon:
 			if item[0] == "Date":
 				item[1] = round(55 * self.gui.scale)
 				total  -= round(55 * self.gui.scale)
+
+			if item[0] == "Year":
+				item[1] = round(42 * self.gui.scale)
+				total  -= round(42 * self.gui.scale)
 
 			if item[0] == "Bitrate" or item[0] == "=/=":
 				item[1] = round(67 * self.gui.scale)
@@ -44652,6 +44664,8 @@ class StandardPlaylist:
 			return self.tauon.track_number_process(n_track.track_number)
 		if name == "Date":
 			return n_track.date
+		if name == "Year":
+			return get_year_from_string(n_track.date)
 		if name == "Filepath":
 			return clean_string(n_track.fullpath)
 		if name == "Filename":
@@ -45965,6 +45979,12 @@ class StandardPlaylist:
 								colour = colours.index_playing
 						elif item[0] == "Date":
 							text = n_track.date
+							colour = colours.index_text
+							norm_colour = colour
+							if this_line_playing is True:
+								colour = colours.index_playing
+						elif item[0] == "Year":
+							text = get_year_from_string(n_track.date)
 							colour = colours.index_text
 							norm_colour = colour
 							if this_line_playing is True:
@@ -69120,7 +69140,7 @@ def main(holder: Holder) -> None:
 								gui.column_sort_ani_x = start + run + item[1]
 
 							if sort_direction:
-								if gui.pl_st[h][0] in {"Starline", "Rating", "❤", "P", "S", "Time", "Date"}:
+								if gui.pl_st[h][0] in {"Starline", "Rating", "❤", "P", "S", "Time", "Date", "Year"}:
 									sort_direction *= -1
 
 								if sort_direction == 1:
