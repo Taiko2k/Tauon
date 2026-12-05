@@ -62,6 +62,10 @@ I highly recommend reading the Tauon [manual](https://tauonmusicbox.rocks/manual
 
 Feel free to submit any issues you encounter.
 
+## Help translate Tauon
+
+Translations are managed through [Weblate](https://hosted.weblate.org/projects/tauon-music-box/tauon-music-box/). Use the Weblate project to translate existing strings or request a new language. The Weblate bot opens pull requests with the updated `.po` files, so please don't submit translation changes directly here unless a maintainer asks you to.
+
 [![Discord](https://img.shields.io/discord/687418493209018622.svg?color=a483ef&style=for-the-badge)](https://discord.gg/v4EmhES)
 
 ## Star History
