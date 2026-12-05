@@ -981,13 +981,21 @@ def hls_hue_mix(base: ColourRGBA, sample: ColourRGBA, amount: float) -> ColourRG
 	meaningful for colours with no hue of their own, so the effect fades
 	out as the base's saturation rises and coloured accents pass through
 	unchanged."""
-	_bh, bl, bs = colorsys.rgb_to_hls(base.r / 255, base.g / 255, base.b / 255)
+	bh, bl, bs = colorsys.rgb_to_hls(base.r / 255, base.g / 255, base.b / 255)
 	grey_factor = 1.0 - min(1.0, bs / 0.25)
 	if grey_factor <= 0:
 		return base
 	sh, _sl, ss = colorsys.rgb_to_hls(sample.r / 255, sample.g / 255, sample.b / 255)
-	s = min(1.0, bs + ss * amount * grey_factor)
-	r, g, b = colorsys.hls_to_rgb(sh, bl, s)
+	# Add the tint to base's own chroma as vectors on the hue wheel, so a
+	# muted colour keeps its hue and only shifts by as much tint as it gets
+	# (taking the sample's hue outright swapped e.g. a grey-teal for the
+	# art's hue, #2269)
+	add = ss * amount * grey_factor
+	x = bs * math.cos(bh * math.tau) + add * math.cos(sh * math.tau)
+	y = bs * math.sin(bh * math.tau) + add * math.sin(sh * math.tau)
+	s = min(1.0, math.hypot(x, y))
+	h = (math.atan2(y, x) / math.tau) % 1.0
+	r, g, b = colorsys.hls_to_rgb(h, bl, s)
 	return ColourRGBA(round(r * 255), round(g * 255), round(b * 255), base.a)
 
 
