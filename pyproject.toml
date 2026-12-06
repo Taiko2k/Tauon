@@ -62,7 +62,8 @@
 	build-backend = "scikit_build_core.build"
 
 # The top-level CMakeLists.txt builds the tauon launcher, the Phazor audio
-# libraries and the translations, and installs them into the wheel
+# libraries, the Windows media controls library and the translations, and
+# installs them into the wheel
 [tool.scikit-build]
 	minimum-version = "build-system.requires"
 	cmake.version = ">=3.20"

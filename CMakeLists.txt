@@ -175,6 +175,24 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	endif()
 endif()
 
+# Windows media controls (SMTC), loaded by t_main through ctypes as
+# TauonSMTC.dll from the tauon package directory
+
+if(WIN32)
+	add_library(tauon-smtc SHARED src/smtc/smtc.cpp)
+	target_compile_features(tauon-smtc PRIVATE cxx_std_17)
+	target_compile_definitions(tauon-smtc PRIVATE UNICODE _UNICODE)
+	target_link_libraries(tauon-smtc PRIVATE runtimeobject ole32 user32)
+	if(NOT MSVC)
+		target_compile_options(tauon-smtc PRIVATE -Wall)
+	endif()
+	set_target_properties(tauon-smtc PROPERTIES PREFIX "" OUTPUT_NAME TauonSMTC)
+	install(TARGETS tauon-smtc
+		RUNTIME DESTINATION "${TAUON_PACKAGE_INSTALL_DIR}"
+		ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" EXCLUDE_FROM_ALL
+	)
+endif()
+
 # Translations
 
 if(GETTEXT_MSGFMT_EXECUTABLE)

@@ -225,7 +225,6 @@ def copy_application_extras(tauon_package: Path, platform_name: str) -> None:
 	copy_optional_file(REPO_ROOT / solver_name, tauon_package / solver_name, executable=True)
 
 	if platform_name == "windows":
-		copy_optional_file(REPO_ROOT / "TauonSMTC.dll", tauon_package / "lib" / "TauonSMTC.dll")
 		# Static build, so it needs no DLLs from the build environment
 		copy_optional_file(REPO_ROOT / "ffmpeg.exe", tauon_package / "ffmpeg.exe", executable=True)
 		copy_optional_file(REPO_ROOT / "ffmpeg-LICENSE.txt", tauon_package / "ffmpeg-LICENSE.txt")
