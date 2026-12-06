@@ -1,7 +1,7 @@
 // Drag tracks out of Tauon into other apps on Windows (#562).
 //
 // SDL can take drops but can't start a drag. The shell builds the data
-// object (CF_HDROP plus its own formats) from the files' ID lists, and
+// object (CF_HDROP plus its own formats) from a shell item array, and
 // SHDoDragDrop runs OLE's modal drag loop with the shell's default source,
 // which also draws the drag image. The loop blocks until the drop, so it runs
 // with the GIL released; nothing here touches Python inside it.
@@ -40,26 +40,26 @@ long run_drag(HWND window, const std::vector<std::wstring>& paths) {
 	if (FAILED(ole)) return -1;
 
 	std::vector<PIDLIST_ABSOLUTE> items;
-	// The same lists, typed as SHCreateDataObject takes them
-	std::vector<PCUITEMID_CHILD> children;
 	items.reserve(paths.size());
-	children.reserve(paths.size());
 	for (const std::wstring& path : paths) {
 		PIDLIST_ABSOLUTE item = nullptr;
 		if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr)) && item != nullptr) {
 			items.push_back(item);
-			children.push_back(item);
 		}
 	}
 
 	long result = -1;
+	IShellItemArray* array = nullptr;
 	if (!items.empty()) {
+		// SHCreateDataObject with no parent folder gives an empty data object;
+		// a shell item array's own one has CF_HDROP and takes mixed folders
+		SHCreateShellItemArrayFromIDLists(
+			static_cast<UINT>(items.size()), const_cast<PCIDLIST_ABSOLUTE_ARRAY>(items.data()), &array);
+	}
+	if (array != nullptr) {
 		IDataObject* data = nullptr;
-		// With no parent folder the items are relative to the desktop, so
-		// absolute ID lists from different folders can share one drag
-		const HRESULT created = SHCreateDataObject(
-			nullptr, static_cast<UINT>(children.size()), children.data(),
-			nullptr, IID_IDataObject, reinterpret_cast<void**>(&data));
+		const HRESULT created = array->BindToHandler(nullptr, BHID_DataObject, IID_IDataObject, reinterpret_cast<void**>(&data));
+		array->Release();
 		if (SUCCEEDED(created) && data != nullptr) {
 			DWORD effect = DROPEFFECT_NONE;
 			// Copy only, so a drop can never move the user's library files
