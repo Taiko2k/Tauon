@@ -388,6 +388,7 @@ from tauon.t_modules.t_ratings import (  # noqa: E402
 )
 from tauon.t_modules.t_remote_playlists import RemotePlaylist  # noqa: E402
 from tauon.t_modules.t_macos_blur import MacOSBlur  # noqa: E402
+from tauon.t_modules.t_drag_icon import DragIcon  # noqa: E402
 from tauon.t_modules.t_macos_drag import MacOSDragOut  # noqa: E402
 from tauon.t_modules.t_waveform import WaveformCache  # noqa: E402
 from tauon.t_modules.t_video import VIDEO_EXTENSIONS, VideoPlayer, ffmpeg_probe  # noqa: E402
@@ -8739,6 +8740,8 @@ class Tauon:
 		self.macos_blur: MacOSBlur                       = MacOSBlur(self)
 		# Track drags that leave the window become AppKit drags (#562)
 		self.macos_drag: MacOSDragOut                    = MacOSDragOut(self)
+		# The icon beside the cursor while tracks are dragged
+		self.drag_icon: DragIcon                         = DragIcon(self)
 		# Same on Wayland, sharing wayland_activation's connection
 		self.wayland_drag: WaylandDragOut                = WaylandDragOut(self)
 		self.windows_blur: WindowsBlur                   = WindowsBlur(self)
@@ -74208,55 +74211,7 @@ def main(holder: Holder) -> None:
 				i_x, i_y = tauon.input_sdl.mouse()
 				gui.drag_source_position = (0, 0)
 
-				block_size = round(10 * gui.scale)
-				x_offset = round(20 * gui.scale)
-				y_offset = round(1 * gui.scale)
-
-				if len(gui.shift_selection) == 1:  # Single track
-					ddt.rect((i_x + x_offset, i_y + y_offset, block_size, block_size), ColourRGBA(160, 140, 235, 240))
-				elif inp.key_ctrl_down:  # Add to queue undrouped
-					small_block = round(6 * gui.scale)
-					spacing = round(2 * gui.scale)
-					ddt.rect((i_x + x_offset, i_y + y_offset, small_block, small_block), ColourRGBA(160, 140, 235, 240))
-					ddt.rect(
-						(i_x + x_offset + spacing + small_block, i_y + y_offset, small_block, small_block),
-						ColourRGBA(160, 140, 235, 240),
-					)
-					ddt.rect(
-						(i_x + x_offset, i_y + y_offset + spacing + small_block, small_block, small_block),
-						ColourRGBA(160, 140, 235, 240),
-					)
-					ddt.rect(
-						(
-							i_x + x_offset + spacing + small_block,
-							i_y + y_offset + spacing + small_block,
-							small_block,
-							small_block,
-						),
-						ColourRGBA(160, 140, 235, 240),
-					)
-					ddt.rect(
-						(
-							i_x + x_offset,
-							i_y + y_offset + spacing + small_block + spacing + small_block,
-							small_block,
-							small_block,
-						),
-						ColourRGBA(160, 140, 235, 240),
-					)
-					ddt.rect(
-						(
-							i_x + x_offset + spacing + small_block,
-							i_y + y_offset + spacing + small_block + spacing + small_block,
-							small_block,
-							small_block,
-						),
-						ColourRGBA(160, 140, 235, 240),
-					)
-
-				else:  # Multiple tracks
-					long_block = round(25 * gui.scale)
-					ddt.rect((i_x + x_offset, i_y + y_offset, block_size, long_block), ColourRGBA(160, 140, 235, 240))
+				tauon.drag_icon.draw(i_x, i_y, separate=inp.key_ctrl_down and len(gui.shift_selection) > 1)
 
 				# gui.update += 1
 				gui.update_on_drag = True
