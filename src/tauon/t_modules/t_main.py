@@ -34040,6 +34040,8 @@ class PresetDownloadBox:
 				self.cancel()
 
 class NagBox:
+	# Upgrade splash is off for now; flip to True to show it again
+	ENABLED = False
 	SPLASH_VERSION = "14.0.0"
 	RELEASE_NOTES_URL = "https://github.com/Taiko2k/TauonMusicBox/releases"
 	DONATE_URL = "https://github.com/sponsors/Taiko2k"
@@ -65755,7 +65757,7 @@ def main(holder: Holder) -> None:
 
 	load_prefs(bag)
 	show_upgrade_splash = False
-	if prefs.release_splash_version != NagBox.SPLASH_VERSION:
+	if NagBox.ENABLED and prefs.release_splash_version != NagBox.SPLASH_VERSION:
 		show_upgrade_splash = db_version > 0
 		prefs.release_splash_version = NagBox.SPLASH_VERSION
 	save_prefs(bag)
