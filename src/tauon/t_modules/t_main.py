@@ -3028,10 +3028,12 @@ class PlayerCtl:
 
 		self.regen_in_progress = False
 		self.notify_in_progress = False
-		self.mac_nowplaying_art_generation = 0
-		self.mac_nowplaying_art_track_index = -1
-		self.mac_nowplaying_art_path = ""
-		self.mac_nowplaying_art_ready = False
+		# Cover for the system media controls (SMTC, macOS Now Playing), found off the calling thread
+		self.nowplaying_art_generation = 0
+		self.nowplaying_art_track_index = -1
+		self.nowplaying_art_path = ""
+		self.nowplaying_art_ready = False
+		self.smtc_lock = threading.Lock()
 
 		self.radio_playlists = self.bag.radio_playlists
 		self.radio_playlist_viewing = self.bag.radio_playlist_viewing
@@ -3642,12 +3644,30 @@ class PlayerCtl:
 		#	 self.tray_update()
 		self.notify_in_progress = False
 
-	def update_macos_nowplaying_art_async(
-		self,
-		helper: MacNowPlayingHelper,
-		track_index: int,
-		generation: int,
-	) -> None:
+	def now_playing_state(self) -> int:
+		"""Playback state as the system media controls take it: 0 stopped, 1 playing, 2 paused."""
+		if self.playing_state == PlayingState.PLAYING:
+			return 1
+		if self.playing_state == PlayingState.PAUSED:
+			return 2
+		return 0
+
+	def request_now_playing_art(self, track: TrackClass) -> None:
+		"""Start finding the system media controls' cover for track, unless that's done or underway."""
+		if track.index == self.nowplaying_art_track_index:
+			return
+		self.nowplaying_art_generation += 1
+		self.nowplaying_art_track_index = track.index
+		self.nowplaying_art_path = ""
+		self.nowplaying_art_ready = False
+		threading.Thread(
+			target=self.load_now_playing_art,
+			args=(track.index, self.nowplaying_art_generation),
+			daemon=True,
+		).start()
+
+	def load_now_playing_art(self, track_index: int, generation: int) -> None:
+		# Off the caller's thread: making the thumbnail can extract and resize the cover
 		art_path = ""
 		try:
 			track = self.playing_object()
@@ -3655,32 +3675,47 @@ class PlayerCtl:
 				return
 			art_path = self.tauon.thumb_tracks.path(track) or ""
 		except Exception:
-			logging.exception("Failed to get thumb path for macOS Now Playing")
+			logging.exception("Failed to get thumb path for Now Playing")
 
-		if generation != self.mac_nowplaying_art_generation:
+		if generation != self.nowplaying_art_generation:
+			return
+		track = self.playing_object()
+		if track is None or track.index != track_index:
 			return
 
-		current_track = self.playing_object()
-		if helper is not self.tauon.bag.nowplaying_helper or current_track is None or current_track.index != track_index:
-			return
+		self.nowplaying_art_path = art_path
+		self.nowplaying_art_ready = True
 
-		self.mac_nowplaying_art_track_index = track_index
-		self.mac_nowplaying_art_path = art_path
-		self.mac_nowplaying_art_ready = True
+		if self.smtc:
+			self.update_smtc(track)
+		helper = self.tauon.bag.nowplaying_helper
+		if helper is not None:
+			self.update_macos_nowplaying(helper, track)
 
-		state = 0
-		if self.playing_state == PlayingState.PLAYING:
-			state = 1
-		if self.playing_state == PlayingState.PAUSED:
-			state = 2
+	def update_smtc(self, track: TrackClass) -> None:
+		def utf16(text: str) -> tuple[bytes, int]:
+			# Length in UTF-16 units, without the BOM the codec puts in front
+			data = text.encode("utf-16")
+			return data, len(data) // 2 - 1
 
+		# Reading the art under the lock keeps an empty path from landing after the loaded one
+		with self.smtc_lock:
+			art_path = ""
+			if self.nowplaying_art_ready and track.index == self.nowplaying_art_track_index:
+				art_path = self.nowplaying_art_path.replace("/", "\\")
+			title, title_len = utf16(track.title)
+			artist, artist_len = utf16(track.artist)
+			thumb, thumb_len = utf16(art_path)
+			self.sm.update(self.now_playing_state(), title, title_len, artist, artist_len, thumb, thumb_len)
+
+	def update_macos_nowplaying(self, helper: MacNowPlayingHelper, track: TrackClass) -> None:
 		try:
 			helper.update(
-				title=current_track.title,
-				artist=current_track.artist,
-				album=current_track.album,
-				art_path=art_path,
-				state=state,
+				title=track.title,
+				artist=track.artist,
+				album=track.album,
+				art_path=self.nowplaying_art_path,
+				state=self.now_playing_state(),
 				duration=float(self.playing_length),
 				elapsed=float(self.playing_time),
 			)
@@ -3700,68 +3735,23 @@ class PlayerCtl:
 			except Exception:
 				logging.exception("Failed to release tray_lock")
 
-		if mpris and self.smtc:
-			tr = self.playing_object()
-			if tr:
-				state = 0
-				if self.playing_state == PlayingState.PLAYING:
-					state = 1
-				if self.playing_state == PlayingState.PAUSED:
-					state = 2
-				image_path = ""
-				try:
-					image_path = self.tauon.thumb_tracks.path(tr)
-				except Exception:
-					logging.exception("Failed to set image_path from thumb_tracks.path")
-
-				if image_path is None:
-					image_path = ""
-
-				image_path = image_path.replace("/", "\\")
-				#logging.info(image_path)
-
-				self.sm.update(
-					state, tr.title.encode("utf-16"), len(tr.title), tr.artist.encode("utf-16"), len(tr.artist),
-					image_path.encode("utf-16"), len(image_path))
+		tr = self.playing_object()
+		if mpris and self.smtc and tr:
+			self.request_now_playing_art(tr)
+			self.update_smtc(tr)
 
 		helper = self.tauon.bag.nowplaying_helper
 		if helper is not None:
-			tr = self.playing_object()
 			try:
 				if tr:
-					state = 0
-					if self.playing_state == PlayingState.PLAYING:
-						state = 1
-					if self.playing_state == PlayingState.PAUSED:
-						state = 2
-
-					art_path = self.mac_nowplaying_art_path if tr.index == self.mac_nowplaying_art_track_index else ""
-					if tr.index != self.mac_nowplaying_art_track_index:
-						self.mac_nowplaying_art_generation += 1
-						self.mac_nowplaying_art_track_index = tr.index
-						self.mac_nowplaying_art_path = ""
-						self.mac_nowplaying_art_ready = False
-						shoot = threading.Thread(
-							target=self.update_macos_nowplaying_art_async,
-							args=(helper, tr.index, self.mac_nowplaying_art_generation),
-							daemon=True,
-						)
-						shoot.start()
-					elif self.mac_nowplaying_art_ready:
-						helper.update(
-							title=tr.title,
-							artist=tr.artist,
-							album=tr.album,
-							art_path=art_path,
-							state=state,
-							duration=float(self.playing_length),
-							elapsed=float(self.playing_time),
-						)
+					self.request_now_playing_art(tr)
+					if self.nowplaying_art_ready:
+						self.update_macos_nowplaying(helper, tr)
 				else:
-					self.mac_nowplaying_art_generation += 1
-					self.mac_nowplaying_art_track_index = -1
-					self.mac_nowplaying_art_path = ""
-					self.mac_nowplaying_art_ready = False
+					self.nowplaying_art_generation += 1
+					self.nowplaying_art_track_index = -1
+					self.nowplaying_art_path = ""
+					self.nowplaying_art_ready = False
 					helper.clear()
 			except Exception:
 				logging.exception("Failed to update macOS Now Playing helper")
@@ -46980,8 +46970,8 @@ class RadioBox:
 		if self.loaded_station is station:
 			if not self.pctl.radio_image_bin:
 				self.dummy_track.art_url_key = self.station_art_key(station)
-			self.pctl.mac_nowplaying_art_track_index = -1
-			self.pctl.mac_nowplaying_art_ready = False
+			self.pctl.nowplaying_art_track_index = -1
+			self.pctl.nowplaying_art_ready = False
 		self.tauon.album_art_gen.clear_cache()
 		self.gui.request_tracklist_redraw()
 		self.gui.request_frame()
@@ -47048,8 +47038,8 @@ class RadioBox:
 			self.pctl.radio_image_bin = None
 		self.dummy_track.art_url_key = self.station_art_key() if station_fallback else ""
 		self.tauon.album_art_gen.source_cache.pop(self.dummy_track.index, None)
-		self.pctl.mac_nowplaying_art_track_index = -1
-		self.pctl.mac_nowplaying_art_ready = False
+		self.pctl.nowplaying_art_track_index = -1
+		self.pctl.nowplaying_art_ready = False
 
 	def set_artwork(self, content: bytes, source: str = "") -> None:
 		"""Publish immutable radio art to all of Tauon's normal art consumers."""
@@ -47060,8 +47050,8 @@ class RadioBox:
 		content_key = hashlib.sha256(content).hexdigest()[:20]
 		self.dummy_track.art_url_key = f"radio-art:{content_key}"
 		self.tauon.album_art_gen.source_cache.pop(self.dummy_track.index, None)
-		self.pctl.mac_nowplaying_art_track_index = -1
-		self.pctl.mac_nowplaying_art_ready = False
+		self.pctl.nowplaying_art_track_index = -1
+		self.pctl.nowplaying_art_ready = False
 		logging.info(f"Got radio artwork from {source or 'stream metadata'}")
 		self.gui.clear_image_cache_next += 1
 		self.gui.request_frame()
@@ -65804,8 +65794,12 @@ def main(holder: Holder) -> None:
 
 	if bag.windows and win_ver >= 10:
 		#logging.info(sss.info.win.window)
-		SMTC_path = install_directory / "lib" / "TauonSMTC.dll"
-		if SMTC_path.exists():
+		# CMake installs it into the tauon package; editable installs list that directory in __path__ too
+		SMTC_path = next(
+			(Path(path) / "TauonSMTC.dll" for path in tauon_package.__path__ if (Path(path) / "TauonSMTC.dll").is_file()),
+			None,
+		)
+		if SMTC_path is not None:
 			try:
 				bag.sm = ctypes.cdll.LoadLibrary(str(SMTC_path))
 
