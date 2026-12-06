@@ -4485,7 +4485,6 @@ class PlayerCtl:
 
 		self.render_playlist()
 		self.refresh_now_playing()
-		self.tauon.notify_song()
 		self.lfm_scrobbler.start_queue()
 		self.gui.request_tracklist_redraw()
 
@@ -4556,7 +4555,6 @@ class PlayerCtl:
 		elif self.playing_state == PlayingState.PAUSED:
 			self.playerCommand = "pauseoff"
 			self.playing_state = PlayingState.PLAYING
-			self.tauon.notify_song()
 
 		self.playerCommandReady = True
 
@@ -5554,7 +5552,8 @@ class PlayerCtl:
 
 		self.refresh_now_playing()
 		self.lfm_scrobbler.start_queue()
-		if play:
+		# Only when playback moves on by itself, not on a user's skip
+		if play and end:
 			self.tauon.notify_song(end_of_playlist, delay=1.3)
 		return None
 
