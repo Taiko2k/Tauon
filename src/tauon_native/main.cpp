@@ -39,6 +39,9 @@
 #if defined(__APPLE__)
 #include "macos_drag.h"
 #endif
+#if defined(_WIN32)
+#include "windows_drag.h"
+#endif
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -1992,6 +1995,9 @@ PyMODINIT_FUNC PyInit_tauon_native() {
 			|| add_native_sky_methods(module) != 0
 #if defined(__APPLE__)
 			|| add_native_macos_drag_methods(module) != 0
+#endif
+#if defined(_WIN32)
+			|| add_native_windows_drag_methods(module) != 0
 #endif
 			) {
 		Py_XDECREF(module);

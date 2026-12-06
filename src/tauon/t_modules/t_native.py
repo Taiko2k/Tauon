@@ -301,6 +301,8 @@ def get_window_pointer_property(window, name: str) -> int | None:
 # AppKit drag-out of tracks; None off macOS (#562)
 macos_drag_arm = getattr(tauon_native, "macos_drag_arm", None)
 macos_drag_state = getattr(tauon_native, "macos_drag_state", None)
+# Shell drag-out of tracks; None off Windows (#562)
+windows_drag_start = getattr(tauon_native, "windows_drag_start", None)
 
 maximize_window = tauon_native.maximize_window
 minimize_window = tauon_native.minimize_window
