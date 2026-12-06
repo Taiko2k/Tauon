@@ -53,6 +53,12 @@ if TYPE_CHECKING:
 RGBA = tuple[float, float, float, float]
 
 
+def _pixels(im: Image.Image):
+	"""Pixel values; get_flattened_data needs Pillow 12.1+, getdata goes in Pillow 14."""
+	get = getattr(im, "get_flattened_data", None)
+	return get() if get else im.getdata()
+
+
 def hsl(h: float, s: float, l: float, a: float = 1.0) -> RGBA:
 	"""CSS hsl(): hue in degrees, saturation and lightness 0-1."""
 	r, g, b = colorsys.hls_to_rgb((h % 360) / 360, l, s)
@@ -955,7 +961,7 @@ class Aero:
 		bins = [0.0] * 36
 		sat_bins = [0.0] * 36
 		total = 0.0
-		for r, g, b in im.getdata():
+		for r, g, b in _pixels(im):
 			h, l, s = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
 			v = max(r, g, b) / 255
 			chroma = (max(r, g, b) - min(r, g, b)) / 255
@@ -1014,7 +1020,7 @@ class Aero:
 		small.thumbnail((40, 40))
 		ss = ll = 0.0
 		n = 0
-		for r, g, b in small.getdata():
+		for r, g, b in _pixels(small):
 			mx = max(r, g, b)
 			mn = min(r, g, b)
 			l = (mx + mn) / 510
@@ -1034,7 +1040,7 @@ class Aero:
 		fine.thumbnail((100, 100))
 		bins = [0.0] * 36
 		count = 0
-		for r, g, b in fine.getdata():
+		for r, g, b in _pixels(fine):
 			mx = max(r, g, b)
 			mn = min(r, g, b)
 			if mx == mn:
