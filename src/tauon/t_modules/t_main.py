@@ -70469,7 +70469,7 @@ def main(holder: Holder) -> None:
 			# logging.info(sdl3.get_mouse_state(None, None))
 			if (
 				# Dragging tracks out of the window hands them to AppKit, the shell or Wayland (#562)
-				inp.quick_drag and not gui.radio_view
+				(inp.quick_drag or tauon.windows_drag.pending) and not gui.radio_view
 				and (
 					(macos and sdl3.get_global_mouse_state()[0] & 1 and tauon.macos_drag.arm())
 					or (windows and sdl3.get_global_mouse_state()[0] & 1 and tauon.windows_drag.start())
@@ -70486,6 +70486,11 @@ def main(holder: Holder) -> None:
 				inp.mouse_down = False
 				inp.mouse_up = True
 				inp.quick_drag = False
+		elif tauon.windows_drag.pending:
+			# Back inside the window, or released, before the drag started
+			tauon.windows_drag.pending = False
+			if inp.mouse_down:
+				inp.quick_drag = True
 
 		if inp.mouse_click or not (inp.mouse_down or inp.mouse_up):
 			gui.press_off_level_zero = False
@@ -74220,6 +74225,9 @@ def main(holder: Holder) -> None:
 
 				# gui.update += 1
 				gui.update_on_drag = True
+			elif tauon.windows_drag.pending:
+				# The window freezes on this frame during the shell's drag; start it next frame
+				gui.request_frame()
 
 			tauon.queue_box.draw_dragged_item()
 

@@ -34,9 +34,13 @@ class WindowsDragOut:
 		self.tauon = tauon
 		self.unavailable = sdl3.windows_drag_start is None
 		self.ended_at = -OWN_DROP_GRACE
+		# The drag starts next frame; this one is drawn with the internal drag ended
+		self.pending = False
 
 	def start(self) -> bool:
-		"""Drag the selected tracks' files until they're dropped; True if the drag ran"""
+		"""Drag the selected tracks' files until they're dropped; True if the drag ran.
+		The first call only ends the internal drag and sets pending, so the frame the
+		window freezes on shows no drag icon or drop indicators."""
 		start_native = sdl3.windows_drag_start
 		if self.unavailable or start_native is None:
 			return False
@@ -46,6 +50,12 @@ class WindowsDragOut:
 		hwnd = sdl3.get_window_pointer_property(self.tauon.t_window, sdl3.SDL_PROP_WINDOW_WIN32_HWND_POINTER)
 		if not hwnd:
 			return False
+		if not self.pending:
+			self.pending = True
+			self.tauon.inp.quick_drag = False
+			self.tauon.gui.request_frame()
+			return False
+		self.pending = False
 		logging.info("Drag out: starting with %d file(s)", len(paths))
 		try:
 			effect = start_native(hwnd, paths)
