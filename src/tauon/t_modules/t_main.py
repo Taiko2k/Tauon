@@ -70129,8 +70129,6 @@ def main(holder: Holder) -> None:
 				if event.type == sdl3.SDL_EVENT_WINDOW_FOCUS_GAINED:
 					# logging.info("sdl3.SDL_WINDOWEVENT_FOCUS_GAINED")
 
-					if not macos and not tauon.windows:
-						tauon.gnome.focus()
 					inp.k_input = True
 
 					mouse_enter_window = True
@@ -74765,7 +74763,7 @@ def main(holder: Holder) -> None:
 	tauon.macos_blur.shutdown()
 	tauon.windows_blur.shutdown()
 
-	# Stop the D-Bus thread's bus socket watcher. GLib's default context,
+	# Stop waking the main loop for D-Bus traffic. GLib's default context,
 	# which the tray's GTK objects use, is only dispatched on this thread.
 	if not macos and not tauon.windows:
 		tauon.gnome.stop()

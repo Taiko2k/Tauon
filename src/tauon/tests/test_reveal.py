@@ -2,48 +2,22 @@
 
 from __future__ import annotations
 
-import sys
-import types
-
 import pytest
+from gi.repository import Gio, GLib
 
-from tauon.t_modules import t_reveal
+from tauon.t_modules import t_dbus, t_reveal
 
 
 NO_REPLY = "org.freedesktop.DBus.Error.NoReply"
 
 
-class FakeDBusException(Exception):
-	def __init__(self, message, name="org.freedesktop.DBus.Error.Failed"):
-		super().__init__(message)
-		self.name = name
-
-	def get_dbus_name(self):
-		return self.name
-
-
-class FakeObject:
-	def __init__(self, bus, name):
-		self.bus = bus
-		self.name = name
-
-	def Get(self, interface, prop, **_kw):
-		if self.bus.portal_error:
-			raise FakeDBusException("portal broken", self.bus.portal_error)
-		return self.bus.portal_version
-
-	def OpenDirectory(self, parent, fd, options, **_kw):
-		self.bus.calls.append(("OpenDirectory", parent))
-		self.bus.options.append(options)
-
-	def ShowItems(self, uris, startup_id, **_kw):
-		if self.bus.manager_error:
-			raise FakeDBusException("manager broken", self.bus.manager_error)
-		self.bus.calls.append(("ShowItems", uris))
-		self.bus.startup_ids.append(startup_id)
+def dbus_error(name):
+	return Gio.DBusError.new_for_dbus_error(name, "broken")
 
 
 class FakeBus:
+	"""Answers the calls t_reveal makes on a Gio.DBusConnection"""
+
 	def __init__(self, names, portal_version=4, portal_error=None, manager_error=None):
 		self.names = names
 		self.portal_version = portal_version
@@ -52,19 +26,30 @@ class FakeBus:
 		self.calls = []
 		self.options = []
 		self.startup_ids = []
-		self.closed = False
 
-	def name_has_owner(self, name):
-		return name in self.names
+	def call_sync(self, name, _path, _iface, method, params, _reply_type, _flags, _timeout, _cancellable):
+		args = params.unpack() if params is not None else ()
+		if method == "NameHasOwner":
+			return GLib.Variant("(b)", (args[0] in self.names,))
+		if method == "ListActivatableNames":
+			return GLib.Variant("(as)", ([],))
+		if method == "Get":
+			if self.portal_error:
+				raise dbus_error(self.portal_error)
+			return GLib.Variant("(v)", (GLib.Variant("u", self.portal_version),))
+		if method == "ShowItems":
+			if self.manager_error:
+				raise dbus_error(self.manager_error)
+			self.calls.append(("ShowItems", args[0]))
+			self.startup_ids.append(args[1])
+			return GLib.Variant("()", ())
+		raise AssertionError(method)
 
-	def list_activatable_names(self):
-		return []
-
-	def get_object(self, name, _path, introspect=True):
-		return FakeObject(self, name)
-
-	def close(self):
-		self.closed = True
+	def call_with_unix_fd_list_sync(self, _name, _path, _iface, method, params, *_rest):
+		parent, _fd, options = params.unpack()
+		self.calls.append((method, parent))
+		self.options.append(options)
+		return GLib.Variant("()", ()), None
 
 
 @pytest.fixture
@@ -76,12 +61,7 @@ def setup(monkeypatch, tmp_path):
 	monkeypatch.setattr(t_reveal, "open_parent", lambda path, token=None: opened.append(path))
 
 	def use(bus):
-		fake = types.ModuleType("dbus")
-		fake.SessionBus = lambda private=False: bus
-		fake.types = types.SimpleNamespace(UnixFd=lambda fd: fd)
-		fake.Dictionary = lambda value, signature=None: value
-		fake.exceptions = types.SimpleNamespace(DBusException=FakeDBusException)
-		monkeypatch.setitem(sys.modules, "dbus", fake)
+		monkeypatch.setattr(t_dbus, "session_bus", lambda: bus)
 
 	return str(track), opened, use
 
@@ -97,7 +77,6 @@ def test_file_manager_first(setup):
 	assert t_reveal.reveal_file(path) == "FileManager1"
 	assert bus.calls == [("ShowItems", [uri(path)])]
 	assert opened == []
-	assert bus.closed
 
 
 def test_portal_first_in_flatpak(setup):
@@ -158,7 +137,6 @@ def test_timeout_stops_fallback(setup, bus_kw, sandboxed):
 	assert t_reveal.reveal_file(path, sandboxed=sandboxed) == "timeout"
 	assert bus.calls == []
 	assert opened == []
-	assert bus.closed
 
 
 def test_ignored_while_busy(setup):

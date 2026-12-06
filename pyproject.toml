@@ -16,7 +16,6 @@
 	dependencies = [
 		"beautifulsoup4",
 		"comtypes ; sys_platform == 'win32'",
-		"dbus-python ; sys_platform == 'linux'",
 		"jxlpy",
 		"keyboard ; sys_platform == 'win32'",
 		"musicbrainzngs",

@@ -21,7 +21,7 @@ import os
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-	from dbus.bus import BusConnection
+	from gi.repository import Gio, GLib
 
 # GTK 4 and Qt 6 read the first, GTK 3 the second; both carry the same key
 MIME_TYPES = (b"application/vnd.portal.filetransfer", b"application/vnd.portal.files")
@@ -32,36 +32,40 @@ FILE_TRANSFER = "org.freedesktop.portal.FileTransfer"
 
 # Fds per AddFiles call, as GTK sends them; the kernel takes at most 253 per message
 FILE_BATCH = 16
-CALL_TIMEOUT = 5
+CALL_TIMEOUT = 5000  # ms
 
 
 class FileTransfer:
-	"""One FileTransfer key per drag, on a private bus connection"""
+	"""One FileTransfer key per drag"""
 
 	def __init__(self) -> None:
-		self.bus: BusConnection | None = None
-		self.portal = None
+		self.bus: Gio.DBusConnection | None = None
 		self.unavailable = False
 		self.key: str | None = None
 
+	def call(self, method: str, parameters: GLib.Variant, fds: Gio.UnixFDList | None = None) -> GLib.Variant:
+		from gi.repository import Gio  # noqa: PLC0415
+
+		result, _out_fds = self.bus.call_with_unix_fd_list_sync(
+			DOCUMENTS_NAME, DOCUMENTS_PATH, FILE_TRANSFER, method, parameters,
+			None, Gio.DBusCallFlags.NONE, CALL_TIMEOUT, fds, None)
+		return result
+
 	def available(self) -> bool:
 		"""Whether the portal can be reached; checked once"""
-		if self.portal is not None:
+		if self.bus is not None:
 			return True
 		if self.unavailable:
 			return False
 		try:
-			import dbus  # noqa: PLC0415
+			from tauon.t_modules.t_dbus import name_available, session_bus  # noqa: PLC0415
 
-			# Private, so the shared bus is still created with t_dbus's main loop
-			bus = dbus.SessionBus(private=True)
-			if not bus.name_has_owner(DOCUMENTS_NAME) and DOCUMENTS_NAME not in bus.list_activatable_names():
+			bus = session_bus()
+			if not name_available(bus, DOCUMENTS_NAME, CALL_TIMEOUT):
 				logging.info("No document portal, sandboxed apps can't take tracks dragged out of Tauon")
-				bus.close()
 				self.unavailable = True
 				return False
 			self.bus = bus
-			self.portal = bus.get_object(DOCUMENTS_NAME, DOCUMENTS_PATH, introspect=False)
 			return True
 		except Exception:
 			logging.exception("Couldn't reach the FileTransfer portal")
@@ -72,14 +76,13 @@ class FileTransfer:
 		"""Start a transfer of these files and return its key; None on failure"""
 		if not self.available():
 			return None
-		import dbus  # noqa: PLC0415
+		from gi.repository import Gio, GLib  # noqa: PLC0415
 
 		self.stop()
 		try:
 			# autostop ends the transfer once the receiver has retrieved the files
-			key = str(self.portal.StartTransfer(
-				dbus.Dictionary({"writable": False, "autostop": True}, signature="sv"),
-				dbus_interface=FILE_TRANSFER, timeout=CALL_TIMEOUT))
+			options = {"writable": GLib.Variant("b", False), "autostop": GLib.Variant("b", True)}
+			key = self.call("StartTransfer", GLib.Variant("(a{sv})", (options,))).unpack()[0]
 			added = 0
 			for start in range(0, len(paths), FILE_BATCH):
 				fds = []
@@ -89,9 +92,10 @@ class FileTransfer:
 							fds.append(os.open(path, os.O_PATH | os.O_CLOEXEC))
 					if fds:
 						added += len(fds)
-						self.portal.AddFiles(
-							key, [dbus.types.UnixFd(fd) for fd in fds], dbus.Dictionary({}, signature="sv"),
-							dbus_interface=FILE_TRANSFER, timeout=CALL_TIMEOUT)
+						# append() dups each fd, ours are still closed below
+						fd_list = Gio.UnixFDList()
+						handles = [fd_list.append(fd) for fd in fds]
+						self.call("AddFiles", GLib.Variant("(saha{sv})", (key, handles, {})), fd_list)
 				finally:
 					for fd in fds:
 						os.close(fd)
@@ -105,7 +109,9 @@ class FileTransfer:
 	def stop(self) -> None:
 		"""End the last transfer if nobody retrieved it"""
 		key, self.key = self.key, None
-		if key and self.portal is not None:
+		if key and self.bus is not None:
+			from gi.repository import GLib  # noqa: PLC0415
+
 			# Already gone if the receiver took the files
 			with contextlib.suppress(Exception):
-				self.portal.StopTransfer(key, dbus_interface=FILE_TRANSFER, timeout=CALL_TIMEOUT)
+				self.call("StopTransfer", GLib.Variant("(s)", (key,)))

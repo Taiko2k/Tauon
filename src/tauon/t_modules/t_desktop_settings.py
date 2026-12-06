@@ -31,15 +31,13 @@ class DesktopSettings:
 
 def read_portal() -> dict[str, dict[str, object]]:
 	"""Read the keys through the settings portal, the only view of the host's settings inside Flatpak"""
-	import dbus  # noqa: PLC0415
+	from gi.repository import Gio, GLib  # noqa: PLC0415
 
-	# A private connection, so the shared bus is still created with t_dbus's main loop
-	bus = dbus.SessionBus(private=True)
-	try:
-		portal = bus.get_object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", introspect=False)
-		reply = portal.ReadAll(list(KEYS), dbus_interface="org.freedesktop.portal.Settings", timeout=0.5)
-	finally:
-		bus.close()
+	from tauon.t_modules.t_dbus import session_bus  # noqa: PLC0415
+
+	reply = session_bus().call_sync(
+		"org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings",
+		"ReadAll", GLib.Variant("(as)", (list(KEYS),)), None, Gio.DBusCallFlags.NONE, 500, None).unpack()[0]
 	return {str(schema): {str(k): str(v) for k, v in values.items()} for schema, values in reply.items()}
 
 
