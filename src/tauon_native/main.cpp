@@ -914,9 +914,14 @@ void configure_video_environment(const std::filesystem::path& config_directory) 
 	}
 	std::error_code error;
 	if (std::filesystem::exists(config_directory / "x11", error)) {
-		std::cerr << "Tauon: forcing X11 due to user preference\n";
-		set_environment("SDL_VIDEODRIVER", "x11");
-		return;
+		// No DISPLAY means no X11, e.g. Flatpak without the x11 socket (#1034)
+		const char* display = std::getenv("DISPLAY");
+		if (display != nullptr && display[0] != '\0') {
+			std::cerr << "Tauon: forcing X11 due to user preference\n";
+			set_environment("SDL_VIDEODRIVER", "x11");
+			return;
+		}
+		std::cerr << "Tauon: ignoring X11 preference, DISPLAY is not set\n";
 	}
 	// Force Wayland, as SDL3 otherwise requires the compositor to support
 	// specific protocols and defaults to X11 - https://github.com/libsdl-org/SDL/pull/9383
