@@ -70,17 +70,21 @@ class MacOSDragOut:
 			self.watching = False
 
 	def selected_paths(self) -> list[str]:
-		"""Files of the tracks being dragged, in order, without repeats"""
-		pctl = self.tauon.pctl
-		paths: list[str] = []
-		seen: set[str] = set()
-		for position in self.tauon.gui.shift_selection:
-			if not 0 <= position < len(pctl.default_playlist):
-				continue
-			track = pctl.get_track(pctl.default_playlist[position])
-			path = track.fullpath
-			if track.is_network or not path or path in seen or not os.path.isfile(path):
-				continue
-			seen.add(path)
-			paths.append(path)
-		return paths
+		return dragged_track_paths(self.tauon)
+
+
+def dragged_track_paths(tauon: Tauon) -> list[str]:
+	"""Files of the tracks being dragged, in order, without repeats"""
+	pctl = tauon.pctl
+	paths: list[str] = []
+	seen: set[str] = set()
+	for position in tauon.gui.shift_selection:
+		if not 0 <= position < len(pctl.default_playlist):
+			continue
+		track = pctl.get_track(pctl.default_playlist[position])
+		path = track.fullpath
+		if track.is_network or not path or path in seen or not os.path.isfile(path):
+			continue
+		seen.add(path)
+		paths.append(path)
+	return paths

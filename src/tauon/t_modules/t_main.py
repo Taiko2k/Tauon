@@ -392,6 +392,7 @@ from tauon.t_modules.t_macos_drag import MacOSDragOut  # noqa: E402
 from tauon.t_modules.t_waveform import WaveformCache  # noqa: E402
 from tauon.t_modules.t_video import VIDEO_EXTENSIONS, VideoPlayer, ffmpeg_probe  # noqa: E402
 from tauon.t_modules.t_wayland_activation import WaylandActivation  # noqa: E402
+from tauon.t_modules.t_wayland_drag import WaylandDragOut  # noqa: E402
 from tauon.t_modules.t_wayland_blur import WaylandBlur  # noqa: E402
 from tauon.t_modules.t_windows_blur import WindowsBlur  # noqa: E402
 from tauon.t_modules.t_webserve import (  # noqa: E402
@@ -8738,6 +8739,8 @@ class Tauon:
 		self.macos_blur: MacOSBlur                       = MacOSBlur(self)
 		# Track drags that leave the window become AppKit drags (#562)
 		self.macos_drag: MacOSDragOut                    = MacOSDragOut(self)
+		# Same on Wayland, sharing wayland_activation's connection
+		self.wayland_drag: WaylandDragOut                = WaylandDragOut(self)
 		self.windows_blur: WindowsBlur                   = WindowsBlur(self)
 		self.snap_mode: bool                            = bag.snap_mode
 		self.flatpak_mode: bool                         = bag.flatpak_mode
@@ -69626,6 +69629,12 @@ def main(holder: Holder) -> None:
 					reset_render = True
 				gui.request_tracklist_redraw()
 				gui.request_frame()
+			elif event.type in (
+				sdl3.SDL_EVENT_DROP_BEGIN, sdl3.SDL_EVENT_DROP_POSITION, sdl3.SDL_EVENT_DROP_FILE,
+				sdl3.SDL_EVENT_DROP_TEXT,
+			) and tauon.wayland_drag.owns_drop():
+				# Our own drag out landing back on Tauon (#562)
+				pass
 			elif event.type == sdl3.SDL_EVENT_DROP_TEXT:
 
 				link = event.drop.data.decode("utf-8", errors="surrogateescape")
@@ -70453,12 +70462,14 @@ def main(holder: Holder) -> None:
 		if inp.mouse_down and not tauon.coll((2, 2, window_size[0] - 4, window_size[1] - 4)):
 			# logging.info(sdl3.get_mouse_state(None, None))
 			if (
-				# Dragging tracks out of the window hands them to AppKit (#562)
-				macos and inp.quick_drag and not gui.radio_view
-				and sdl3.get_global_mouse_state()[0] & 1
-				and tauon.macos_drag.arm()
+				# Dragging tracks out of the window hands them to AppKit or Wayland (#562)
+				inp.quick_drag and not gui.radio_view
+				and (
+					(macos and sdl3.get_global_mouse_state()[0] & 1 and tauon.macos_drag.arm())
+					or (not macos and not windows and tauon.wayland_drag.start())
+				)
 			):
-				# AppKit takes the drag over on the next mouse-drag event
+				# AppKit takes the drag over on the next mouse-drag event; Wayland has it already
 				inp.quick_drag = False
 				gui.playlist_hold = False
 				inp.mouse_down = False

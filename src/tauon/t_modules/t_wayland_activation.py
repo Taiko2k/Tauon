@@ -14,6 +14,9 @@ wl_seat and input devices on a private queue to see the same serials:
 
 Marshalled directly against libwayland-client, like t_wayland_blur. Anything
 missing just means no token, and the other app may open behind Tauon.
+
+t_wayland_drag shares this connection: wl_data_device.start_drag needs the
+serial of the button press that is still held.
 """
 
 # Copyright © 2015-2026, Taiko2k captain(dot)gxj(at)gmail.com
@@ -24,6 +27,7 @@ import contextlib
 import ctypes
 import logging
 import os
+import threading
 from typing import TYPE_CHECKING
 
 from tauon.t_modules import t_native as sdl3
@@ -44,6 +48,10 @@ if TYPE_CHECKING:
 SEAT_NAME = b"wl_seat"
 ACTIVATION_NAME = b"xdg_activation_v1"
 TOKEN_NAME = b"xdg_activation_token_v1"
+# Globals t_wayland_drag binds
+DATA_DEVICE_MANAGER_NAME = b"wl_data_device_manager"
+COMPOSITOR_NAME = b"wl_compositor"
+SHM_NAME = b"wl_shm"
 
 # Version 1 keeps the event sets (and the listeners we must supply) small
 SEAT_VERSION = 1
@@ -56,6 +64,7 @@ SEAT_CAPABILITY_POINTER = 1
 SEAT_CAPABILITY_KEYBOARD = 2
 SEAT_CAPABILITY_TOUCH = 4
 WL_POINTER_BUTTON_STATE_PRESSED = 1
+BTN_LEFT = 0x110
 
 # xdg_activation_v1 / xdg_activation_token_v1 requests
 XDG_ACTIVATION_DESTROY = 0
@@ -107,6 +116,10 @@ class WaylandActivation:
 		self.globals: dict[bytes, tuple[int, int]] = {}
 
 		self.serial: int | None = None
+		# Press serial of the left button while it's held, for starting drags
+		self.left_press_serial: int | None = None
+		# Held by whoever dispatches the queue; t_wayland_drag's thread takes it during a drag
+		self.queue_lock = threading.Lock()
 		self.token: str | None = None
 		self.attached = False
 		self.unavailable = False
@@ -119,13 +132,18 @@ class WaylandActivation:
 			return
 		if not self.attached and not self.attach():
 			return
-		self.lib.wl_display_dispatch_queue_pending(ctypes.c_void_p(self.display), ctypes.c_void_p(self.queue))
+		if not self.queue_lock.acquire(blocking=False):
+			return
+		try:
+			self.lib.wl_display_dispatch_queue_pending(ctypes.c_void_p(self.display), ctypes.c_void_p(self.queue))
+		finally:
+			self.queue_lock.release()
 
 	def request_token(self) -> str | None:
 		"""A fresh single-use token from the latest input, or None. Main thread only."""
 		try:
 			self.drain()
-			if not self.attached or self.serial is None:
+			if not self.attached or self.serial is None or not self.activation:
 				return None
 			surface = sdl3.get_window_pointer_property(
 				self.tauon.t_window, sdl3.SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER)
@@ -199,10 +217,12 @@ class WaylandActivation:
 					(TOUCH_BARE, lambda *_a: None),
 					(TOUCH_BARE, lambda *_a: None))
 
-	def on_button(self, _data: int, _pointer: int, serial: int, _time: int, _button: int, state: int) -> None:
+	def on_button(self, _data: int, _pointer: int, serial: int, _time: int, button: int, state: int) -> None:
 		# Press only: both compositors check the press serial, not the release
 		if state == WL_POINTER_BUTTON_STATE_PRESSED:
 			self.serial = serial
+		if button == BTN_LEFT:
+			self.left_press_serial = serial if state == WL_POINTER_BUTTON_STATE_PRESSED else None
 
 	def on_key(self, _data: int, _keyboard: int, serial: int, _time: int, _key: int, _state: int) -> None:
 		# Press or release: Mutter accepts the latest release once a key is up
@@ -235,16 +255,18 @@ class WaylandActivation:
 			if not self.collect_globals():
 				self.unavailable = True
 				return False
-			if SEAT_NAME not in self.globals or ACTIVATION_NAME not in self.globals:
-				logging.info("Compositor has no xdg-activation-v1, apps Tauon opens may not take focus")
+			if SEAT_NAME not in self.globals:
 				self.unavailable = True
 				return False
-
-			name, _version = self.globals[ACTIVATION_NAME]
-			self.activation = self.bind(name, self.interfaces["activation"], 1)
+			# The seat is still worth having without activation, for drags
+			if ACTIVATION_NAME in self.globals:
+				name, _version = self.globals[ACTIVATION_NAME]
+				self.activation = self.bind(name, self.interfaces["activation"], 1)
+			else:
+				logging.info("Compositor has no xdg-activation-v1, apps Tauon opens may not take focus")
 			name, _version = self.globals[SEAT_NAME]
 			self.seat = self.bind(name, self.interfaces["seat"], SEAT_VERSION)
-			if not self.activation or not self.seat:
+			if not self.seat:
 				self.unavailable = True
 				return False
 			self.listen(self.seat, (CAPABILITIES_CALLBACK, self.on_capabilities))
@@ -280,6 +302,18 @@ class WaylandActivation:
 		lib.wl_display_roundtrip_queue.restype = ctypes.c_int
 		lib.wl_display_dispatch_queue_pending.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
 		lib.wl_display_dispatch_queue_pending.restype = ctypes.c_int
+		# For t_wayland_drag's thread
+		lib.wl_display_prepare_read_queue.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+		lib.wl_display_prepare_read_queue.restype = ctypes.c_int
+		lib.wl_display_read_events.argtypes = (ctypes.c_void_p,)
+		lib.wl_display_read_events.restype = ctypes.c_int
+		lib.wl_display_cancel_read.argtypes = (ctypes.c_void_p,)
+		lib.wl_display_get_fd.argtypes = (ctypes.c_void_p,)
+		lib.wl_display_get_fd.restype = ctypes.c_int
+		lib.wl_display_flush.argtypes = (ctypes.c_void_p,)
+		lib.wl_display_flush.restype = ctypes.c_int
+		lib.wl_proxy_get_version.argtypes = (ctypes.c_void_p,)
+		lib.wl_proxy_get_version.restype = ctypes.c_uint32
 		self.lib = lib
 		self.build_interfaces()
 		return True
@@ -291,6 +325,11 @@ class WaylandActivation:
 			("registry", "wl_registry_interface"), ("seat", "wl_seat_interface"),
 			("pointer", "wl_pointer_interface"), ("keyboard", "wl_keyboard_interface"),
 			("touch", "wl_touch_interface"), ("surface", "wl_surface_interface"),
+			("data_device_manager", "wl_data_device_manager_interface"),
+			("data_device", "wl_data_device_interface"), ("data_source", "wl_data_source_interface"),
+			("data_offer", "wl_data_offer_interface"), ("compositor", "wl_compositor_interface"),
+			("shm", "wl_shm_interface"), ("shm_pool", "wl_shm_pool_interface"),
+			("buffer", "wl_buffer_interface"),
 		):
 			self.interfaces[key] = WlInterface.in_dll(lib, symbol)
 		self.keep_alive.extend(self.interfaces.values())
@@ -367,7 +406,9 @@ class WaylandActivation:
 
 		def on_global(_data: int, _registry: int, name: int, interface: bytes, version: int) -> None:
 			# First seat only
-			if interface in (SEAT_NAME, ACTIVATION_NAME) and interface not in self.globals:
+			if interface in (
+				SEAT_NAME, ACTIVATION_NAME, DATA_DEVICE_MANAGER_NAME, COMPOSITOR_NAME, SHM_NAME,
+			) and interface not in self.globals:
 				self.globals[interface] = (name, version)
 
 		self.listen(self.registry, (GLOBAL_CALLBACK, on_global), (GLOBAL_REMOVE_CALLBACK, lambda *_a: None))
