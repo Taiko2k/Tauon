@@ -37888,8 +37888,8 @@ class Over:
 			_("Last.fm link button"): "discord rich presence lastfm last.fm button link",
 			_("Tauon website button"): "discord rich presence website button link",
 			_("Keep idle"): "discord rich presence idle paused status",
-			_("Upload to atm.rip"): "discord rich presence cover art image upload atm.rip atmrip",
 			_("Upload to catbox.moe"): "discord rich presence cover art image upload catbox litterbox",
+			_("Upload to atm.rip"): "discord rich presence cover art image upload atm.rip atmrip",
 			_("MusicBrainz"): "discord rich presence cover art image album lookup musicbrainz cover art archive caa",
 			_("Deezer"): "discord rich presence cover art image album lookup deezer",
 			_("iTunes Store"): "discord rich presence cover art image album lookup itunes apple music",
@@ -62593,8 +62593,8 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("discord-lastfm-button",        prefs.discord_lastfm_button)
 	cf.update_value("discord-show-tauon-button",    prefs.discord_show_tauon_button)
 	cf.update_value("discord-keep-idle",            prefs.discord_keep_idle)
-	cf.update_value("discord-atmrip-upload",        prefs.discord_atmrip_upload)
 	cf.update_value("discord-litterbox-upload",     prefs.discord_litterbox_upload)
+	cf.update_value("discord-atmrip-upload",        prefs.discord_atmrip_upload)
 	cf.update_value("discord-art-musicbrainz",      prefs.discord_art_musicbrainz)
 	cf.update_value("discord-art-deezer",           prefs.discord_art_deezer)
 	cf.update_value("discord-art-itunes",           prefs.discord_art_itunes)
@@ -63127,12 +63127,12 @@ def load_prefs(bag: Bag) -> None:
 	prefs.discord_keep_idle = cf.sync_add(
 		"bool", "discord-keep-idle", prefs.discord_keep_idle,
 		"Keep Discord rich presence visible while playback is idle")
-	prefs.discord_atmrip_upload = cf.sync_add(
-		"bool", "discord-atmrip-upload", prefs.discord_atmrip_upload,
-		"Upload local album art to atm.rip (1 day expiry) for Discord rich presence")
 	prefs.discord_litterbox_upload = cf.sync_add(
 		"bool", "discord-litterbox-upload", prefs.discord_litterbox_upload,
 		"Upload local album art to litterbox.catbox.moe (3 day expiry) for Discord rich presence")
+	prefs.discord_atmrip_upload = cf.sync_add(
+		"bool", "discord-atmrip-upload", prefs.discord_atmrip_upload,
+		"Upload local album art to atm.rip (1 day expiry) for Discord rich presence")
 	prefs.discord_art_musicbrainz = cf.sync_add(
 		"bool", "discord-art-musicbrainz", prefs.discord_art_musicbrainz,
 		"Look up Discord rich presence album art on MusicBrainz and Cover Art Archive")
