@@ -266,6 +266,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 from tauon.t_modules.t_window_state import WINDOW_STATE_FILENAME, WindowState, serialize_window_state
 from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
+from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
 from tauon.t_modules.t_litterbox import LitterboxCache, get_uploaded_art_url  # noqa: E402
 from tauon.t_modules.t_locale import get_translation_languages  # noqa: E402
 from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, anchor_scroll, layout_usable, locate_scroll, scroll_anchor  # noqa: E402
@@ -8923,6 +8924,7 @@ class Tauon:
 		self.aero:                                      Aero = Aero(self)
 		self.album_art_gen:                         AlbumArt = self.style_overlay.album_art_gen
 		self.litterbox:                      LitterboxCache = LitterboxCache(self.user_directory)
+		self.art_catalogue:                    ArtCatalogue = ArtCatalogue(self.t_agent)
 		self.tool_tip:                               ToolTip = ToolTip(tauon=self)
 		self.tool_tip2:                              ToolTip = ToolTip(tauon=self)
 		self.columns_tool_tip:                      ToolTip3 = ToolTip3(tauon=self)
@@ -17066,6 +17068,7 @@ class Tauon:
 			or self.prefs.enable_lb or self.prefs.maloja_enable)
 
 	def get_album_art_url(self, tr: TrackClass) -> str | None:
+		"""A public URL of the track's album cover, for Discord rich presence."""
 		artist = tr.album_artist
 		if not tr.album:
 			return None
@@ -17074,39 +17077,56 @@ class Tauon:
 		if not artist:
 			return None
 
-		# Embedded MBIDs are the most accurate source, check first
-		release_id = tr.musicbrainz_albumid
-		release_group_id = tr.musicbrainz_releasegroupid
+		# Embedded MBIDs identify the exact release, so they go first
+		if tr.musicbrainz_albumid or tr.musicbrainz_releasegroupid:
+			url = self.caa_art_url(artist, tr.album, tr.musicbrainz_albumid, tr.musicbrainz_releasegroupid)
+			if url:
+				return url
+
+		try:
+			url = self.art_catalogue.find(artist, tr.album)
+		except Exception:
+			logging.exception("Catalogue art lookup failed")
+			url = None
+		if url:
+			return url
+
+		if tr.musicbrainz_albumid or tr.musicbrainz_releasegroupid:
+			return None
+		return self.caa_art_url(artist, tr.album, None, None)
+
+	def caa_art_url(self, artist: str, album: str, release_id: str | None, release_group_id: str | None) -> str | None:
+		"""Cover Art Archive art by MBID, searching MusicBrainz by name without one."""
 		had_embedded_mbid = bool(release_id or release_group_id)
+		cache_key = (artist, album)
 
 		# If no embedded MBIDs, fall back to the name-based cache
 		if not had_embedded_mbid:
-			cache_key = (artist, tr.album)
 			if cache_key in self.pctl.album_mbid_release_cache or cache_key in self.pctl.album_mbid_release_group_cache:
 				release_id = self.pctl.album_mbid_release_cache.get(cache_key)
 				release_group_id = self.pctl.album_mbid_release_group_cache.get(cache_key)
 				if release_id is None and release_group_id is None:
 					return None
 
+		# Name search hits stay in the cache only: they are a guess, so they
+		# must not be written onto the track as if they were tagged MBIDs
 		if not release_group_id:
 			try:
-				s = musicbrainz_call(musicbrainzngs.search_release_groups, tr.album, artist=artist, limit=1)
+				s = musicbrainz_call(musicbrainzngs.search_release_groups, album, artist=artist, limit=1)
 				release_group_id = s["release-group-list"][0]["id"]
-				tr.musicbrainz_releasegroupid = release_group_id
 			except Exception:
 				logging.exception("Error lookup mbid for discord")
 				if not had_embedded_mbid:
-					self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = None
+					self.pctl.album_mbid_release_group_cache[cache_key] = None
 
 		if not release_id:
 			try:
-				s = musicbrainz_call(musicbrainzngs.search_releases, tr.album, artist=artist, limit=1)
+				s = musicbrainz_call(musicbrainzngs.search_releases, album, artist=artist, limit=1)
 				release_id = s["release-list"][0]["id"]
-				tr.musicbrainz_albumid = release_id
 			except Exception:
 				logging.exception("Error lookup mbid for discord")
 				if not had_embedded_mbid:
-					self.pctl.album_mbid_release_cache[(artist, tr.album)] = None
+					self.pctl.album_mbid_release_cache[cache_key] = None
 
 		image_data = None
 		final_id = None
@@ -17126,7 +17146,7 @@ class Tauon:
 				final_id = release_group_id
 			except (requests.RequestException, ValueError):
 				logging.exception("No image found for release group")
-				self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = None
+				self.pctl.album_mbid_release_group_cache[cache_key] = None
 			except Exception:
 				logging.exception("Unknown error finding image for release group")
 
@@ -17145,15 +17165,15 @@ class Tauon:
 				final_id = release_id
 			except (requests.RequestException, ValueError):
 				logging.exception("No image found for album id")
-				self.pctl.album_mbid_release_cache[(artist, tr.album)] = None
+				self.pctl.album_mbid_release_cache[cache_key] = None
 			except Exception:
 				logging.exception("Unknown error getting image found for album id")
 
 		if image_data:
 			for image in image_data["images"]:
 				if image.get("front") and ("250" in image["thumbnails"] or "small" in image["thumbnails"]):
-					self.pctl.album_mbid_release_cache[(artist, tr.album)] = release_id
-					self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = release_group_id
+					self.pctl.album_mbid_release_cache[cache_key] = release_id
+					self.pctl.album_mbid_release_group_cache[cache_key] = release_group_id
 
 					url = image["thumbnails"].get("250")
 					if url is None:
@@ -17166,8 +17186,8 @@ class Tauon:
 						self.pctl.mbid_image_url_cache[final_id] = url
 						return url
 
-		self.pctl.album_mbid_release_cache[(artist, tr.album)] = None
-		self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = None
+		self.pctl.album_mbid_release_cache[cache_key] = None
+		self.pctl.album_mbid_release_group_cache[cache_key] = None
 
 		return None
 

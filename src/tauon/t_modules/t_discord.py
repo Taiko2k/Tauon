@@ -459,7 +459,7 @@ def discord_loop_entrypoint(main) -> None:
                     if state_now != PlayingState.URL_STREAM and not rapid_skip:
                         url = None
                         # None whenever the art isn't ours to publish or the
-                        # upload budget is spent, so CAA below is the fallback
+                        # upload budget is spent, so the online lookup below is the fallback
                         if prefs.discord_litterbox_upload:
                             try:
                                 url = get_uploaded_art_url(main, tr)
