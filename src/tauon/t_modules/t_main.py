@@ -34787,6 +34787,10 @@ class SettingsEntry:
 	action: Callable[[], None] | None = None
 
 
+# ddt.text lets text run this many pixels past max_w before cutting it short
+DDT_TEXT_SLACK = 12
+
+
 class SettingsRows:
 	"""Stacks a settings card's rows top to bottom, each under a hairline."""
 
@@ -34819,6 +34823,15 @@ class SettingsRows:
 	def row_h(self, hint: str = "") -> int:
 		return round((42 if hint else 32) * self.scale)
 
+	def fit_h(self, title: str, hint: str, control_w: int, restart: bool = False) -> int:
+		"""A row tall enough for its label wrapped beside control_w."""
+		return max(self.row_h(hint), self.over.settings_label_layout(self.w, title, hint, control_w, restart)[4])
+
+	def label_block_h(self, title: str, hint: str, restart: bool = False) -> int:
+		"""Height of a full-width label above a row's controls."""
+		layout_h = self.over.settings_label_layout(self.w, title, hint, 0, restart)[4]
+		return max(round((40 if hint else 26) * self.scale), layout_h - round(2 * self.scale))
+
 	def switch(
 		self,
 		function: Callable[[int], bool | None] | bool,
@@ -34831,8 +34844,8 @@ class SettingsRows:
 		keywords: str = "",
 	) -> bool:
 		return self.over.settings_switch_row(
-			self.row(self.row_h(hint)), function, title, hint, self.accent,
-			disabled=disabled, disabled_click=disabled_click, restart=restart, keywords=keywords)
+			self.row(self.fit_h(title, hint, round(34 * self.scale), restart)), function, title, hint, self.accent,
+			disabled=disabled, disabled_click=disabled_click, restart=restart, keywords=keywords, wrap=True)
 
 	def segmented(
 		self,
@@ -34856,15 +34869,16 @@ class SettingsRows:
 			return
 		stacked = label_w + bar_w + self.pad * 3 > self.w
 		if stacked:
-			h = round((40 if hint else 26) * s) + bar_h + round(10 * s)
+			h = self.label_block_h(title, hint, restart) + bar_h + round(10 * s)
 		else:
-			h = self.row_h(hint)
+			h = self.fit_h(title, hint, bar_w, restart)
 		rect = self.row(h)
 		key = over.settings_track_key(title)
 		active_index = next((i for i, (_label, active, _callback) in enumerate(options) if active), -1)
 		over.settings_track(key, active_index, title, hint, keywords, restart, rect[1])
 		changed = over.settings_is_changed(key, active_index)
-		over.settings_row_label(rect, key, title, hint, self.accent, changed, restart, False, bar_w if not stacked else 0, top_aligned=stacked)
+		over.settings_row_label(
+			rect, key, title, hint, self.accent, changed, restart, False, bar_w if not stacked else 0, top_aligned=stacked, wrap=True)
 		if stacked:
 			bar_y = rect[1] + rect[3] - bar_h - round(8 * s)
 			over.settings_segmented_bar(
@@ -34904,13 +34918,14 @@ class SettingsRows:
 			line_x += chip_w + gap
 		lines = line + 1
 
-		label_h = round((40 if hint else 28) * s) + 1
+		label_h = max(round((40 if hint else 28) * s), self.label_block_h(title, hint, restart)) + 1
 		rect = self.row(label_h + lines * chip_h + (lines - 1) * gap + round(10 * s))
 		key = over.settings_track_key(title)
 		active_index = next((i for i, (_label, active, _callback) in enumerate(options) if active), -1)
 		over.settings_track(key, active_index, title, hint, keywords, restart, rect[1])
 		over.settings_row_label(
-			rect, key, title, hint, self.accent, over.settings_is_changed(key, active_index), restart, False, 0, top_aligned=True)
+			rect, key, title, hint, self.accent, over.settings_is_changed(key, active_index), restart, False, 0,
+			top_aligned=True, wrap=True)
 
 		base = over.ddt.text_background_colour
 		line_px = max(1, round(1 * s))
@@ -34933,7 +34948,7 @@ class SettingsRows:
 			over.ddt.text(
 				(chip[0] + chip_w // 2, chip[1] + (chip_h - round(16 * s)) // 2 - round(1 * s), 2), label,
 				over.colours.box_text if selected or hover else over.colours.box_text_label, font,
-				bg=fill, max_w=chip_w - chip_pad)
+				bg=fill, max_w=chip_w - chip_pad - DDT_TEXT_SLACK)
 			over.fields.add(chip)
 			if hover and over.click and not selected:
 				over.inp.global_clicked = True
@@ -34957,13 +34972,14 @@ class SettingsRows:
 	) -> float:
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h(hint))
-		key = over.settings_track_key(title)
-		over.settings_track(key, value, title, hint, keywords, False, rect[1])
 		value_w = round(64 * s)
 		track_w = round(132 * s)
 		control_w = track_w + value_w + round(10 * s)
-		over.settings_row_label(rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, disabled, control_w)
+		rect = self.row(self.fit_h(title, hint, control_w))
+		key = over.settings_track_key(title)
+		over.settings_track(key, value, title, hint, keywords, False, rect[1])
+		over.settings_row_label(
+			rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, disabled, control_w, wrap=True)
 		track_x = rect[0] + self.w - self.pad - control_w
 		centre_y = rect[1] + rect[3] // 2
 		value = over.settings_slider_track(
@@ -34972,7 +34988,7 @@ class SettingsRows:
 		text_colour = alpha_mod(over.colours.box_text_label, 150) if disabled else over.colours.box_sub_text
 		over.ddt.text(
 			(rect[0] + self.w - self.pad, centre_y - round(8 * s), 1), formatter(value), text_colour, 12,
-			bg=over.ddt.text_background_colour)
+			bg=over.ddt.text_background_colour, max_w=value_w - DDT_TEXT_SLACK)
 		return value
 
 	def stepper(
@@ -34989,15 +35005,16 @@ class SettingsRows:
 	) -> int:
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h(hint))
-		key = over.settings_track_key(title)
-		over.settings_track(key, value, title, hint, keywords, False, rect[1])
 		button_w = round(22 * s)
 		value_w = round(64 * s)
 		gap = round(4 * s)
 		control_h = round(22 * s)
 		control_w = button_w * 2 + value_w + gap * 2
-		over.settings_row_label(rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, False, control_w)
+		rect = self.row(self.fit_h(title, hint, control_w))
+		key = over.settings_track_key(title)
+		over.settings_track(key, value, title, hint, keywords, False, rect[1])
+		over.settings_row_label(
+			rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, False, control_w, wrap=True)
 		cx = rect[0] + self.w - self.pad - control_w
 		cy = rect[1] + (rect[3] - control_h) // 2
 		if over.settings_small_button((cx, cy, button_w, control_h), "−") and value > low:
@@ -35005,7 +35022,7 @@ class SettingsRows:
 		text = formatter(value) if formatter is not None else str(value)
 		over.ddt.text(
 			(cx + button_w + gap + value_w // 2, cy + round(3 * s), 2), text, over.colours.box_sub_text, 12,
-			bg=over.ddt.text_background_colour)
+			bg=over.ddt.text_background_colour, max_w=value_w - DDT_TEXT_SLACK)
 		if over.settings_small_button((cx + button_w + value_w + gap * 2, cy, button_w, control_h), "+") and value < high:
 			value = min(high, value + step)
 		return value
@@ -35026,17 +35043,18 @@ class SettingsRows:
 		albums across and rows."""
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h())
-		key = over.settings_track_key(title)
-		over.settings_track(key, (first, second), title, "", keywords, False, rect[1])
 		button_w = round(22 * s)
 		value_w = round(64 * s)
 		gap = round(4 * s)
 		group_gap = round(10 * s)
 		control_h = round(22 * s)
 		group_w = button_w * 2 + value_w + gap * 2
+		rect = self.row(self.fit_h(title, "", group_w * 2 + group_gap))
+		key = over.settings_track_key(title)
+		over.settings_track(key, (first, second), title, "", keywords, False, rect[1])
 		over.settings_row_label(
-			rect, key, title, "", self.accent, over.settings_is_changed(key, (first, second)), False, False, group_w * 2 + group_gap)
+			rect, key, title, "", self.accent, over.settings_is_changed(key, (first, second)), False, False,
+			group_w * 2 + group_gap, wrap=True)
 		cy = rect[1] + (rect[3] - control_h) // 2
 		values = []
 		for index, (value, (low, high), formatter) in enumerate(
@@ -35047,7 +35065,7 @@ class SettingsRows:
 				value -= 1
 			over.ddt.text(
 				(cx + button_w + gap + value_w // 2, cy + round(3 * s), 2), formatter(value), over.colours.box_sub_text, 12,
-				bg=over.ddt.text_background_colour, max_w=value_w)
+				bg=over.ddt.text_background_colour, max_w=value_w - DDT_TEXT_SLACK)
 			if over.settings_small_button((cx + button_w + value_w + gap * 2, cy, button_w, control_h), "+") and value < high:
 				value += 1
 			values.append(value)
@@ -35057,19 +35075,30 @@ class SettingsRows:
 		over = self.over
 		rect = self.row(round(30 * self.scale))
 		bg = over.ddt.text_background_colour
+		room = self.w - self.pad * 3
 		title_w = over.ddt.get_text_w(title, 12)
-		over.ddt.text((rect[0] + self.pad, rect[1] + round(7 * self.scale)), title, over.colours.box_text_label, 12, bg=bg)
+		text_w = over.ddt.get_text_w(text, 12)
+		if title_w + text_w > room:
+			# Neither may take more than its share when both are long
+			text_w = min(text_w, max(room // 2, room - title_w))
+			title_w = room - text_w
+		over.ddt.text(
+			(rect[0] + self.pad, rect[1] + round(7 * self.scale)), title, over.colours.box_text_label, 12, bg=bg,
+			max_w=title_w - DDT_TEXT_SLACK)
 		over.ddt.text(
 			(rect[0] + self.w - self.pad, rect[1] + round(7 * self.scale), 1), text,
-			colour or over.colours.box_sub_text, 12, bg=bg, max_w=max(round(40 * self.scale), self.w - self.pad * 3 - title_w))
+			colour or over.colours.box_sub_text, 12, bg=bg, max_w=text_w - DDT_TEXT_SLACK)
 
 	def note(self, text: str, colour: ColourRGBA | None = None, lines: int = 1) -> None:
 		over = self.over
 		s = self.scale
 		line_h = round(15 * s)
-		rect = self.row(round(14 * s) + line_h * lines)
+		text_w = self.w - self.pad * 2
+		# Grows past lines when a translation needs more
+		text_h = max(line_h * lines, over.settings_text_h(text, 11, text_w, line_h))
+		rect = self.row(round(14 * s) + text_h)
 		over.ddt.text(
-			(rect[0] + self.pad, rect[1] + round(7 * s), 4, self.w - self.pad * 2, line_h * lines),
+			(rect[0] + self.pad, rect[1] + round(7 * s), 4, text_w - DDT_TEXT_SLACK, text_h),
 			text, colour or over.colours.box_text_label, 11, bg=over.ddt.text_background_colour)
 
 	def action(
@@ -35084,24 +35113,49 @@ class SettingsRows:
 		"""A labelled row of buttons; returns True when one was pressed."""
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h(hint), divider)
 		button_h = round(24 * s)
 		gap = round(6 * s)
-		widths = [over.ddt.get_text_w(label, 12) + round(20 * s) for label, _callback, _emphasis in buttons]
+		max_w = self.w - self.pad * 2
+		widths = [min(over.ddt.get_text_w(label, 12) + round(20 * s), max_w) for label, _callback, _emphasis in buttons]
 		total_w = sum(widths) + gap * max(0, len(widths) - 1)
+		# Long button labels go under the title rather than squeezing it
+		label_w = max(over.ddt.get_text_w(title, 12), over.ddt.get_text_w(hint, 11) if hint else 0)
+		stacked = bool(title) and total_w + min(label_w, round(140 * s)) + self.pad * 3 > self.w
+
+		# Flow the buttons into lines when stacked
+		positions = []
+		line, line_x = 0, 0
+		for bw in widths:
+			if stacked and line_x and line_x + bw > max_w:
+				line += 1
+				line_x = 0
+			positions.append((line_x, line))
+			line_x += bw + gap
+		lines = line + 1
+
+		if stacked:
+			label_h = self.label_block_h(title, hint)
+			rect = self.row(label_h + lines * button_h + (lines - 1) * gap + round(10 * s), divider)
+			left = rect[0] + self.pad
+			top = rect[1] + label_h
+		elif title:
+			rect = self.row(self.fit_h(title, hint, total_w), divider)
+			left = rect[0] + self.w - self.pad - total_w
+			top = rect[1] + (rect[3] - button_h) // 2
+		else:
+			rect = self.row(self.row_h(hint), divider)
+			left = rect[0] + self.pad
+			top = rect[1] + (rect[3] - button_h) // 2
 		if title:
 			key = over.settings_track_key(title)
 			over.settings_index_entry(key, title, hint, keywords, rect[1])
-			over.settings_row_label(rect, key, title, hint, self.accent, False, False, False, total_w)
-			bx = rect[0] + self.w - self.pad - total_w
-		else:
-			bx = rect[0] + self.pad
-		by = rect[1] + (rect[3] - button_h) // 2
+			over.settings_row_label(
+				rect, key, title, hint, self.accent, False, False, False, 0 if stacked else total_w, top_aligned=stacked, wrap=True)
 		hit = False
-		for (label, callback, emphasis), bw in zip(buttons, widths):
-			if over.settings_small_button((bx, by, bw, button_h), label, callback, emphasis=emphasis):
+		for (label, callback, emphasis), bw, (bx, b_line) in zip(buttons, widths, positions):
+			button = (left + bx, top + b_line * (button_h + gap), bw, button_h)
+			if over.settings_small_button(button, label, callback, emphasis=emphasis):
 				hit = True
-			bx += bw + gap
 		return hit
 
 	def tiles(self, items: Sequence[tuple[str, Callable[[], None] | None, bool]], columns: int = 2) -> None:
@@ -35134,13 +35188,14 @@ class SettingsRows:
 	) -> str:
 		over = self.over
 		s = self.scale
-		rect = self.row(round(34 * s))
+		field_w = min(round(230 * s), self.w // 2)
+		rect = self.row(max(round(34 * s), self.fit_h(title, "", field_w)))
 		key = over.settings_track_key(title)
 		over.settings_index_entry(key, title, "", keywords, rect[1])
-		field_w = min(round(230 * s), self.w // 2)
-		over.settings_row_label(rect, key, title, "", self.accent, False, False, False, field_w)
+		over.settings_row_label(rect, key, title, "", self.accent, False, False, False, field_w, wrap=True)
+		field_h = round(24 * s)
 		return over.draw_settings_text_field(
-			(rect[0] + self.w - self.pad - field_w, rect[1] + round(5 * s), field_w, round(24 * s)),
+			(rect[0] + self.w - self.pad - field_w, rect[1] + (rect[3] - field_h) // 2, field_w, field_h),
 			text_box,
 			self.accent,
 			stored_value=stored_value,
@@ -35158,12 +35213,14 @@ class SettingsRows:
 		key = over.settings_track_key(title)
 		over.settings_index_entry(key, title, "", keywords, rect[1], where=where)
 		bg = over.ddt.text_background_colour
-		where_w = over.ddt.get_text_w(where, 11)
+		room = self.w - self.pad * 3
+		where_w = min(over.ddt.get_text_w(where, 11), round(room * 0.55))
 		over.ddt.text(
 			(rect[0] + self.pad, rect[1] + round(8 * self.scale)), title, over.colours.box_text, 12, bg=bg,
-			max_w=self.w - self.pad * 3 - where_w)
+			max_w=room - where_w - DDT_TEXT_SLACK)
 		over.ddt.text(
-			(rect[0] + self.w - self.pad, rect[1] + round(9 * self.scale), 1), where, over.colours.box_text_label, 11, bg=bg)
+			(rect[0] + self.w - self.pad, rect[1] + round(9 * self.scale), 1), where, over.colours.box_text_label, 11, bg=bg,
+			max_w=where_w - DDT_TEXT_SLACK)
 
 	def custom(self, h: int, divider: bool = True) -> tuple[int, int, int, int]:
 		return self.row(h, divider)
@@ -36000,7 +36057,7 @@ class Over:
 
 		text_colour = self.colours.box_text if hover or emphasis else self.colours.box_button_text
 		text_font = 212
-		text_max_w = w - (round(44 * self.gui.scale) if show_arrow else round(28 * self.gui.scale))
+		text_max_w = w - (round(44 * self.gui.scale) if show_arrow else round(28 * self.gui.scale)) - DDT_TEXT_SLACK
 		# text_metrics = self.ddt.get_text_wh(title, text_font, text_max_w)
 		text_y = button_y + round(8 * self.gui.scale)
 		self.ddt.text((x + round(14 * self.gui.scale), text_y), title, text_colour, text_font, bg=fill, max_w=text_max_w)
@@ -36082,11 +36139,12 @@ class Over:
 		text_x = x + round(14 * self.gui.scale)
 		text_y = y + round(7 * self.gui.scale)
 		if title:
-			self.ddt.text((text_x, text_y), title, self.colours.box_text, 212, bg=fill)
+			self.ddt.text((text_x, text_y), title, self.colours.box_text, 212, bg=fill, max_w=w - round(28 * self.gui.scale) - DDT_TEXT_SLACK)
 			text_y += round(17 * self.gui.scale)
 
+		# The box doesn't grow: text that won't fit is cut short inside it
 		self.ddt.text(
-			(text_x, text_y, 4, w - round(24 * self.gui.scale), h - round(14 * self.gui.scale)),
+			(text_x, text_y, 4, w - round(28 * self.gui.scale) - DDT_TEXT_SLACK, y + h - round(5 * self.gui.scale) - text_y),
 			text,
 			self.colours.box_text_label,
 			11,
@@ -37887,8 +37945,13 @@ class Over:
 		control_w: int,
 		top_aligned: bool = False,
 		flash: bool = True,
+		wrap: bool = False,
 	) -> None:
-		"""Draw a row's label block: title, restart badge and hint."""
+		"""Draw a row's label block: title, restart badge and hint.
+
+		With wrap, a title or hint too long for one line wraps, and the row must
+		be sized for it with settings_label_layout. Without, they're cut short.
+		"""
 		s = self.gui.scale
 		ddt = self.ddt
 		colours = self.colours
@@ -37899,23 +37962,62 @@ class Over:
 			bg = self.settings_over(alpha_mod(accent, 40), bg)
 			ddt.rect((x, y + max(1, round(1 * s)), w, h - max(1, round(1 * s))), bg)
 			self.gui.request_frame()
-		pad = round(12 * s)
-		text_x = x + pad
-		title_y = y + round(6 * s) if hint or top_aligned else y + (h - round(16 * s)) // 2
-		max_w = max(round(40 * s), w - (text_x - x) - pad - control_w - round(10 * s))
+		line_h = round(16 * s)
+		title_w, hint_w, title_h, hint_h, _block_h = self.settings_label_layout(w, title, hint, control_w, restart)
+		wrap_title = wrap and title_h > line_h
+		if not wrap_title:
+			title_h = line_h
+		text_x = x + round(12 * s)
+		title_y = y + round(6 * s) if hint or top_aligned or wrap_title else y + (h - line_h) // 2
 		title_colour = alpha_mod(colours.box_text_label, 150) if disabled else colours.box_text
-		ddt.text((text_x, title_y), title, title_colour, 12, bg=bg, max_w=max_w)
+		if wrap_title:
+			ddt.text((text_x, title_y, 4, title_w - DDT_TEXT_SLACK), title, title_colour, 12, bg=bg)
+		else:
+			ddt.text((text_x, title_y), title, title_colour, 12, bg=bg, max_w=title_w - DDT_TEXT_SLACK)
 		if restart and changed:
-			after_x = text_x + min(ddt.get_text_w(title, 12), max_w) + round(8 * s)
+			after_x = text_x + min(ddt.get_text_w(title, 12), title_w) + round(8 * s)
 			tag = _("restart").upper()
-			tag_w = ddt.get_text_w(tag, 210) + round(8 * s)
+			tag_w = self.settings_restart_tag_w()
 			tag_rect = (after_x, title_y + round(2 * s), tag_w, round(13 * s))
 			tag_colour = self.settings_readable_colour(ColourRGBA(255, 180, 90, 255), bg, 3.0)
 			ddt.rect_s(tag_rect, alpha_mod(tag_colour, 140), max(1, round(1 * s)))
 			ddt.text((tag_rect[0] + tag_w // 2, tag_rect[1] - round(2 * s), 2), tag, tag_colour, 210, bg=bg)
 		if hint:
 			hint_colour = alpha_mod(colours.box_text_label, 130) if disabled else colours.box_text_label
-			ddt.text((text_x, y + round(22 * s)), hint, hint_colour, 11, bg=bg, max_w=max_w)
+			hint_y = title_y + title_h
+			if wrap and hint_h > round(14 * s):
+				ddt.text((text_x, hint_y, 4, hint_w - DDT_TEXT_SLACK), hint, hint_colour, 11, bg=bg)
+			else:
+				ddt.text((text_x, hint_y), hint, hint_colour, 11, bg=bg, max_w=hint_w - DDT_TEXT_SLACK)
+
+	def settings_restart_tag_w(self) -> int:
+		return self.ddt.get_text_w(_("restart").upper(), 210) + round(8 * self.gui.scale)
+
+	def settings_text_h(self, text: str, font: int, width: int, line_h: int) -> int:
+		"""Height of text wrapped to width as ddt.text's align 4 draws it; line_h if it fits on one line."""
+		if self.ddt.get_text_w(text, font) <= width:
+			return line_h
+		return max(line_h, self.ddt.get_text_wh(text, font, width, wrap=True)[1])
+
+	def settings_label_layout(
+		self, w: int, title: str, hint: str, control_w: int, restart: bool = False,
+	) -> tuple[int, int, int, int, int]:
+		"""Fit a row's title and hint into the room left of its control.
+
+		Returns (title_w, hint_w, title_h, hint_h, height): the widths they may
+		fill, their heights wrapped to those widths, and the height the label
+		needs from the row's top, padding included.
+		"""
+		s = self.gui.scale
+		hint_w = w - round(24 * s) - (control_w + round(10 * s) if control_w else 0)
+		hint_w = max(round(40 * s), hint_w)
+		title_w = hint_w
+		if restart:
+			# Room for the badge shown while the setting differs
+			title_w = max(round(40 * s), title_w - self.settings_restart_tag_w() - round(8 * s))
+		title_h = self.settings_text_h(title, 12, title_w, round(16 * s))
+		hint_h = self.settings_text_h(hint, 11, hint_w, round(14 * s)) if hint else 0
+		return title_w, hint_w, title_h, hint_h, round(12 * s) + title_h + hint_h
 
 	def settings_small_button(
 		self,
@@ -37940,9 +38042,9 @@ class Over:
 		colour = self.colours.box_text if hover or emphasis else self.colours.box_button_text
 		text_y = y + (h - round(16 * s)) // 2
 		if align_left:
-			self.ddt.text((x + round(10 * s), text_y), label, colour, 12, bg=fill, max_w=w - round(16 * s))
+			self.ddt.text((x + round(10 * s), text_y), label, colour, 12, bg=fill, max_w=w - round(18 * s) - DDT_TEXT_SLACK)
 		else:
-			self.ddt.text((x + w // 2, text_y, 2), label, colour, 12, bg=fill, max_w=w - round(8 * s))
+			self.ddt.text((x + w // 2, text_y, 2), label, colour, 12, bg=fill, max_w=w - round(12 * s) - DDT_TEXT_SLACK)
 		if hover and self.click:
 			self.inp.global_clicked = True
 			if callback is not None:
@@ -38011,6 +38113,7 @@ class Over:
 		disabled_click: bool = False,
 		restart: bool = False,
 		keywords: str = "",
+		wrap: bool = False,
 	) -> bool:
 		if accent is None:
 			accent = self.settings_page_accent()
@@ -38035,7 +38138,8 @@ class Over:
 		switch_w = round(34 * s)
 		switch_h = round(18 * s)
 		self.settings_row_label(
-			(x, y, w, h), key, title, subtitle, accent, self.settings_is_changed(key, active), restart, disabled, switch_w, flash=False)
+			(x, y, w, h), key, title, subtitle, accent, self.settings_is_changed(key, active), restart, disabled, switch_w,
+			flash=False, wrap=wrap)
 
 		self.fields.add((x, y, w, h))
 		if (self.click or click) and self.coll((x, y, w, h)):
@@ -39493,8 +39597,12 @@ class Over:
 				self.ddt.rect(led_rect, self.settings_readable_colour(ColourRGBA(92, 240, 168, 255), fill, 2.0))
 			else:
 				self.ddt.rect_s(led_rect, self.settings_overlay(fill, 90), max(1, round(1 * s)))
-			self.ddt.text((led_rect[0] + led + round(7 * s), ty + round(6 * s)), title, self.colours.box_text, 212, bg=fill, max_w=tile_w - round(30 * s))
-			self.ddt.text((tx + round(9 * s), ty + round(24 * s)), status, self.colours.box_text_label, 11, bg=fill, max_w=tile_w - round(16 * s))
+			self.ddt.text(
+				(led_rect[0] + led + round(7 * s), ty + round(6 * s)), title, self.colours.box_text, 212, bg=fill,
+				max_w=tile_w - round(32 * s) - DDT_TEXT_SLACK)
+			self.ddt.text(
+				(tx + round(9 * s), ty + round(24 * s)), status, self.colours.box_text_label, 11, bg=fill,
+				max_w=tile_w - round(18 * s) - DDT_TEXT_SLACK)
 			self.fields.add(tile)
 			if hover and self.click:
 				# A second click on the open service closes it again
@@ -39955,6 +40063,17 @@ class Over:
 					self.settings_go_to(key, entry)
 		return yy + card_h - y
 
+	def settings_rail_width(self) -> int:
+		"""Sidebar width that fits every group and section name, within limits."""
+		s = self.gui.scale
+		ddt = self.ddt
+		need = 0
+		for group in self.settings_groups:
+			need = max(need, ddt.get_text_w(group.name, 212) + round(36 * s))
+			for section in group.sections:
+				need = max(need, ddt.get_text_w(section.title, 11) + round(40 * s))
+		return min(max(round(140 * s), need), round(210 * s))
+
 	def render_settings_window(self) -> None:
 		gui = self.gui
 		inp = self.inp
@@ -39975,7 +40094,11 @@ class Over:
 				self.close()
 				return
 
-		full_w = max(min(round(640 * s), self.window_size[0] - round(40 * s)), round(360 * s))
+		# The sidebar grows to fit long (translated) group and section names,
+		# and the window with it so the pages keep their width
+		rail_w = self.settings_rail_width()
+		full_w = max(min(round(500 * s) + rail_w, self.window_size[0] - round(40 * s)), round(360 * s))
+		rail_w = min(rail_w, max(round(140 * s), round(full_w * 0.32)))
 		full_h = max(min(round(660 * s), self.window_size[1] - round(60 * s)), round(300 * s))
 		header_h = round(46 * s)
 		centre_x = int(self.window_size[0] / 2) - int(full_w / 2)
@@ -40009,7 +40132,6 @@ class Over:
 
 		glass = self.settings_glass
 		aero = self.tauon.aero
-		rail_w = round(140 * s)
 		frame = round(3 * s)
 		if glass:
 			aero.menu_glass((x, y, full_w, full_h), dialog=True)
@@ -40210,7 +40332,8 @@ class Over:
 				ddt.rect((rect[0], rect[1], round(3 * s), rect[3]), hue if active else self.settings_over(alpha_mod(hue, 100), fill))
 			ddt.text(
 				(rect[0] + round(12 * s), rect[1] + round(7 * s)), group.name,
-				colours.box_text if active else colours.box_text_label, 212 if active else 12, bg=fill, max_w=item_w - round(16 * s))
+				colours.box_text if active else colours.box_text_label, 212 if active else 12, bg=fill,
+				max_w=item_w - round(18 * s) - DDT_TEXT_SLACK)
 			self.fields.add(rect)
 			if hover and self.click:
 				self.show_settings_section(group.key)
@@ -40242,7 +40365,8 @@ class Over:
 						ddt.rect((srect[0], srect[1], round(2 * s), srect[3]), hue)
 				ddt.text(
 					(srect[0] + round(9 * s), srect[1] + round(3 * s)), section.title,
-					colours.box_text if current or shover else colours.box_text_label, 11, bg=sfill, max_w=srect[2] - round(12 * s))
+					colours.box_text if current or shover else colours.box_text_label, 11, bg=sfill,
+					max_w=srect[2] - round(15 * s) - DDT_TEXT_SLACK)
 				self.fields.add(srect)
 				if shover and self.click:
 					self.settings_pending_scroll = (group.key, "section", section.key)
