@@ -10878,6 +10878,19 @@ class Tauon:
 			return self.custom.has_visible_widget("playback_panel_feux")
 		return self.prefs.feux_panel
 
+	def waveform_bar_showing(self) -> bool:
+		"""Whether a playback panel that can draw a seek bar waveform is on
+		screen: the Feux panel, or under Candy Factory either of its bars."""
+		if self.aero.active and not self.prefs.shuffle_lock:
+			if self.gui.custom_mode:
+				return self.custom.has_visible_widget("playback_panel") or self.feux_panel_showing()
+			return True
+		return self.feux_panel_showing()
+
+	def waveform_showing(self) -> bool:
+		"""Whether the seek bar waveform is on screen (and worth scanning for)."""
+		return self.prefs.feux_panel_waveform and self.waveform_bar_showing()
+
 	def toggle_feux_art(self) -> None:
 		"""Show or hide the Feux panel's cover art. The title and artist fall
 		back against the panel's left edge while it is hidden."""
@@ -67472,10 +67485,9 @@ def main(holder: Holder) -> None:
 	mode_menu.add(MenuItem(_("Show Album Art"), tauon.toggle_feux_art,
 		check_test=lambda: prefs.feux_panel_art,
 		show_test=lambda ref=None: tauon.feux_panel_showing()))
-	# Candy Factory's bar has no waveform
 	mode_menu.add(MenuItem(_("Show Waveform"), tauon.toggle_feux_waveform,
 		check_test=lambda: prefs.feux_panel_waveform,
-		show_test=lambda ref=None: tauon.feux_panel_showing() and not tauon.aero.active))
+		show_test=lambda ref=None: tauon.waveform_bar_showing()))
 	# Candy Factory always moves smoothly
 	mode_menu.add(MenuItem(_("Smooth Progress"), tauon.toggle_smooth_progress,
 		check_test=lambda: prefs.smooth_progress,

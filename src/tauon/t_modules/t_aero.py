@@ -45,6 +45,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from tauon.t_modules import t_native as sdl3
 from tauon.t_modules.t_enums import GuiMode, PlayingState
 from tauon.t_modules.t_extra import ColourRGBA
+from tauon.t_modules.t_waveform import Needles, normalise
 
 if TYPE_CHECKING:
 	from tauon.t_modules.t_main import Tauon
@@ -2509,6 +2510,172 @@ class Aero:
 		if bead:
 			self.bead(x + fw, y + h / 2, subpixel=smooth)
 
+	WAVE_STEP = 2   # logical px per waveform column
+	WAVE_POUR = 0.6   # seconds for a whole new waveform to pour in, left to right
+
+	def wave_tube(self, rect, frac: float, needles: Needles, reach: float, *,
+			playing: bool = False, hover: bool = False) -> None:
+		"""The seek tube with the playing track's waveform: a glossy envelope
+		of gel where it has played and of frosted glass ahead, swelling out of
+		the tube as each part of the track is scanned. With nothing
+		to show it settles back into the plain tube, shimmer and bubbles."""
+		tauon = self.tauon
+		pctl = tauon.pctl
+		x, y, w, h = rect
+		sc = self.gui.scale
+		r = h / 2
+		step = max(2, round(self.WAVE_STEP * sc))
+		n = max(1, int(w // step))
+		low = max(1.5 * sc, r * 0.3)
+		high = max(r, reach)
+		needles.layout(n, r, (n, step, r, low, high))
+
+		waveform = None
+		if pctl.playing_state in (PlayingState.PLAYING, PlayingState.PAUSED):
+			track = pctl.playing_object()
+			if track is not None:
+				waveform = tauon.waveforms.get(track)
+		levels = normalise(waveform.spans(n)) if waveform is not None else [None] * n
+		# A light blur, so the envelope reads as liquid rather than steps
+		smooth: list[float | None] = []
+		for i, v in enumerate(levels):
+			if v is None:
+				smooth.append(None)
+				continue
+			a = levels[i - 1] if i > 0 and levels[i - 1] is not None else v
+			b = levels[i + 1] if i + 1 < n and levels[i + 1] is not None else v
+			smooth.append(a * 0.25 + v * 0.5 + b * 0.25)
+		# While a scan is running, columns already showing glass (the last
+		# track's waveform) lie flat but stay glass, then take the new shape
+		# as it arrives, instead of falling back into the tube and pouring in
+		scanning = waveform is not None and not waveform.failed
+		was_g = list(needles.tg)
+		targets = [
+			(r, 1.0 if scanning and was_g[i] > 0 else 0.0) if v is None else (low + (high - low) * v, 1.0)
+			for i, v in enumerate(smooth)]
+		now = time.monotonic()
+		moving = needles.update(targets, now)
+		# Columns that rose out of the plain tube this frame pour in from the left
+		risen = [i for i in range(n) if was_g[i] == 0 and needles.tg[i] > 0 and needles.t0[i] == now]
+		if len(risen) > 1:
+			first = risen[0]
+			for i in risen:
+				needles.t0[i] = now + (i - first) / n * self.WAVE_POUR
+		halves = [needles.value(i, now) for i in range(n)]
+		if not moving and all(g == 0.0 for _h, g in halves):
+			self.tube(rect, frac, playing=playing, bubbles=True, hover=hover, smooth=True)
+			return
+		if moving:
+			self.schedule(self.FPS)
+		elif playing:
+			# Keep frames coming so the fill advances smoothly
+			self.schedule(self.FPS)
+
+		# No channel behind it: the glass envelope is the whole bar
+		cy = y + r
+		cw = w / n
+		hs = [hv for hv, _g in halves]
+		gs = [gv for _h, gv in halves]
+
+		def envelope(px: float) -> tuple[float, float]:
+			# Half height and openness, linear between column centres, with
+			# elliptical end caps
+			t = (px - x) / cw - 0.5
+			i = min(n - 1, max(0, math.floor(t)))
+			j = min(n - 1, i + 1)
+			k = min(1.0, max(0.0, t - i))
+			e = hs[i] + (hs[j] - hs[i]) * k
+			d = min(px - x, x + w - px)
+			if d < r:
+				q = (r - max(0.0, d)) / r
+				e *= math.sqrt(max(0.0, 1 - q * q))
+			return e, gs[i] + (gs[j] - gs[i]) * k
+
+		xs = {x + k * cw / 2 for k in range(2 * n + 1)}
+		for a in range(9):
+			c = r * (1 - math.cos(a / 8 * math.pi / 2))
+			xs.add(x + c)
+			xs.add(x + w - c)
+		fx = x + w * min(1.0, max(0.0, frac))
+		xs.add(fx)
+		xs = sorted(xs)
+
+		m = self.mono
+		H = self.acc
+		# Same light as the tube's gel (top, upper mid, lower mid, bottom)
+		obs = (rgba8(245, 247, 250), rgba8(188, 196, 206), rgba8(133, 142, 153), rgba8(206, 212, 219))
+		dusk = (lifted_hsl(H, 0.92, 0.74), lifted_hsl(H, 0.85, 0.56), lifted_hsl(H, 0.90, 0.44), lifted_hsl(H, 0.85, 0.58))
+		gel = [mix(dusk[i], obs[i], m) for i in range(4)]
+		# Frosted glass ahead of the fill: a lit top, clear middle, a rim below
+		glass = [
+			mix(rgba8(225, 242, 255, 0.62), rgba8(238, 240, 244, 0.58), m),
+			mix(rgba8(160, 200, 235, 0.34), rgba8(175, 180, 188, 0.32), m),
+			mix(rgba8(90, 130, 170, 0.30), rgba8(95, 98, 105, 0.32), m),
+			mix(rgba8(185, 225, 250, 0.48), rgba8(200, 204, 210, 0.44), m),
+		]
+		# The plain tube's channel, which the glass grows out of as a column opens
+		sk = self.SUNKEN
+		channel = [
+			(sk[0], sk[1], sk[2], min(1.0, sk[3] + 0.12)), sk, sk,
+			mix(sk, (self.RIM_SOFT[0], self.RIM_SOFT[1], self.RIM_SOFT[2], sk[3]), 0.35)]
+		fringe = max(1.0, sc * 0.75)
+
+		def strip(points: list[float], cols: list, flat: list | None = None) -> None:
+			if len(points) < 2:
+				return
+			verts: list = []
+			idx: list = []
+			for px in points:
+				e, g = envelope(px)
+				if flat is not None and g < 1:
+					c0, c1, c2, c3 = (mix(flat[i], cols[i], smoothstep(g)) for i in range(4))
+				else:
+					c0, c1, c2, c3 = cols
+				clear_t = (c0[0], c0[1], c0[2], 0.0)
+				clear_b = (c3[0], c3[1], c3[2], 0.0)
+				verts += (
+					(px, cy - e - fringe, 0.0, 0.0, *clear_t),
+					(px, cy - e, 0.0, 0.0, *c0),
+					(px, cy, 0.0, 0.0, *c1),
+					(px, cy, 0.0, 0.0, *c2),
+					(px, cy + e, 0.0, 0.0, *c3),
+					(px, cy + e + fringe, 0.0, 0.0, *clear_b),
+				)
+			for j in range(len(points) - 1):
+				a = j * 6
+				b = a + 6
+				# Bands: fringe, upper gel, lower gel, fringe (mid pair is the gloss split)
+				for top, bot in ((0, 1), (1, 2), (3, 4), (4, 5)):
+					idx += (a + top, b + top, b + bot, a + top, b + bot, a + bot)
+			sdl3.set_render_draw_blend_mode(self.renderer, sdl3.SDL_BLENDMODE_BLEND)
+			sdl3.render_geometry(self.renderer, None, verts, idx)
+
+		strip([p for p in xs if p >= fx], glass, channel)
+		if fx > x:
+			A = self.oacc
+			gx = [p for p in xs if p <= fx]
+			# The fill's glow, a little wider than the gel
+			glow = mix(lifted_hsl(H, 0.95, 0.55, 0.35), lifted_hsl(A, 0.9, 0.60, 0.25), m)
+			clear = (glow[0], glow[1], glow[2], 0.0)
+			spread = 2.5 * sc
+			verts: list = []
+			idx: list = []
+			for px in gx:
+				e, _g = envelope(px)
+				verts += (
+					(px, cy - e - spread, 0.0, 0.0, *clear), (px, cy - e, 0.0, 0.0, *glow),
+					(px, cy + e, 0.0, 0.0, *glow), (px, cy + e + spread, 0.0, 0.0, *clear))
+			for j in range(len(gx) - 1):
+				a = j * 4
+				b = a + 4
+				for top, bot in ((0, 1), (2, 3)):
+					idx += (a + top, b + top, b + bot, a + top, b + bot, a + bot)
+			if idx:
+				sdl3.set_render_draw_blend_mode(self.renderer, sdl3.SDL_BLENDMODE_BLEND)
+				sdl3.render_geometry(self.renderer, None, verts, idx)
+			strip(gx, gel)
+		self.bead(fx, cy, subpixel=True)
+
 	def _bubbles(self, fr, now: float, playing: bool) -> None:
 		x, y, fw, h = fr
 		sc = self.gui.scale
@@ -3851,7 +4018,8 @@ class _PresetBottom:
 class AquaBar:
 	"""Candy Factory's compact playback panel: the concept's bottom bar.
 
-	Transport orbs on the left (play larger, sitting a little high), the
+	Transport orbs on the left (play larger, sitting a little high, stop
+	set a little apart after forward), the
 	track title, artist and times over the seek tube in the middle, and the
 	mode pills and volume on the right. It stands in for the classic compact
 	panel while the skin is on; the Feux panel keeps its own design.
@@ -3866,6 +4034,7 @@ class AquaBar:
 	# Quiet transport: one hero play orb, the rest etched glyphs on the glass
 	PLAY_D = 52
 	SIDE_D = 34
+	STOP_D = 30
 	PLAY_LIFT = 1
 	# The whole transport sits this much below the panel's centre line
 	TRANSPORT_DROP = 3
@@ -3875,6 +4044,7 @@ class AquaBar:
 		self.seek_drag = False
 		self.vol_drag = False
 		self.on_seek = False
+		self.needles = Needles()
 
 	def _s(self, v: float) -> int:
 		return round(v * self.tauon.gui.scale)
@@ -3953,10 +4123,9 @@ class AquaBar:
 					pctl.play()
 				inp.mouse_click = False
 			if inp.right_click:
-				# No stop button on this panel: right-click stops
 				pctl.stop()
 				inp.right_click = False
-			self._tip(rect[0], top - self._s(4), _("Pause, Right-click: Stop") if playing else _("Play, Right-click: Stop"))
+			self._tip(rect[0], top - self._s(4), _("Pause") if playing else _("Play"))
 		glyph = a["feux-pause"] if playing else a["feux-play"]
 		aero.liquid_orb(cx, play_mid, play_d, glyph, hover=over, pressed=over and down)
 		x += play_d + self._s(10)
@@ -3970,7 +4139,19 @@ class AquaBar:
 			tauon.toast(_("Shuffle On") if pctl.random_mode else _("Shuffle Off"))
 			inp.right_click = False
 		aero.ghost(cx, orb_mid, side_d, a["feux-ff"], hover=over, pressed=over and down, nudge=-1)
-		x += side_d
+		x += side_d + self._s(12)
+
+		# Stop, set a little apart from the skip pair
+		stop_d = self._s(self.STOP_D) * k
+		cx = x + stop_d / 2
+		over, rect = orb_button(cx, stop_d, a["feux-stop"], _("Stop"))
+		if over and inp.mouse_click:
+			pctl.stop()
+		if over and inp.right_click:
+			tauon.stop_menu.activate(position=(rect[0], orb_mid - self._s(6)))
+			inp.right_click = False
+		aero.ghost(cx, orb_mid, stop_d, a["feux-stop"], hover=over, pressed=over and down)
+		x += stop_d
 
 		# -- right: mode pills, volume, menu ------------------------------------
 		right_w = self.width_right(a)
@@ -4041,6 +4222,9 @@ class AquaBar:
 		# The seek tube
 		tube = (left, tube_y, width, tube_h)
 		reach = self._s(6)
+		# The waveform swells to this half height, clear of the title line
+		wave_reach = self._s(12) * k if tauon.waveform_showing() else 0
+		reach = max(reach, round(wave_reach - tube_h / 2) + self._s(2))
 		hit = (left, tube_y - reach, width, tube_h + reach * 2)
 		tauon.fields.add(hit)
 		if tauon.coll(hit) and not tauon.prefs.shuffle_lock:
@@ -4064,7 +4248,10 @@ class AquaBar:
 				self.seek_drag = False
 				if pctl.playing_ready():
 					pctl.seek_decimal(progress)
-		aero.tube(tube, progress, playing=playing, bubbles=True, smooth=True)
+		if wave_reach:
+			aero.wave_tube(tube, progress, self.needles, wave_reach, playing=playing, hover=self.on_seek)
+		else:
+			aero.tube(tube, progress, playing=playing, bubbles=True, smooth=True)
 		tauon.draw_ab_repeat_markers(left, tube_y, width, tube_h)
 		gui.seek_bar_rect = (left, tube_y, round(width * progress), tube_h)
 

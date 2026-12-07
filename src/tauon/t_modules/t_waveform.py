@@ -201,7 +201,7 @@ class WaveformCache:
 		None when no waveform is on screen or this track is already cached."""
 		tauon = self.tauon
 		# Same test as the menu's waveform toggle, so hidden waveforms cost nothing
-		if not tauon.prefs.feux_panel_waveform or tauon.aero.active or not tauon.feux_panel_showing():
+		if not tauon.waveform_showing():
 			return None
 		key = self.key(track)
 		with self.lock:

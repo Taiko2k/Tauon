@@ -2070,7 +2070,11 @@ class FeuxBar:
 			bar_h = self._s(14)
 		bar_y = mid - bar_h // 2
 		needles = self.tauon.prefs.feux_panel_waveform and aero is None
+		# Candy Factory's tube has its own glass waveform
+		wave = self.tauon.prefs.feux_panel_waveform and aero is not None
 		reach = self._s(9)
+		if wave:
+			reach = max(reach, round(self._needle_reach(h) - bar_h / 2) + self._s(3))
 		if needles:
 			# Whole needles only, so the flat state fills the bar exactly.
 			bar_w -= bar_w % max(2, self._s(self.NEEDLE_STEP))
@@ -2115,8 +2119,12 @@ class FeuxBar:
 
 		if aero is not None:
 			# A glass tube of gel, with a bead riding the end of the fill
-			aero.tube((bar_x, bar_y, bar_w, bar_h), progress,
-				playing=playing, bubbles=True, hover=self._on_seek, smooth=True)
+			if wave:
+				aero.wave_tube((bar_x, bar_y, bar_w, bar_h), progress, self.needles,
+					self._needle_reach(h), playing=playing, hover=self._on_seek)
+			else:
+				aero.tube((bar_x, bar_y, bar_w, bar_h), progress,
+					playing=playing, bubbles=True, hover=self._on_seek, smooth=True)
 		elif needles:
 			self._draw_needles(bar_x, bar_y, bar_w, bar_h, h, progress, seek_bg, seek_fill, backdrop)
 		else:
