@@ -267,6 +267,7 @@ from tauon.t_modules.t_window_state import WINDOW_STATE_FILENAME, WindowState, s
 from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
 from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
+from tauon.t_modules.t_atmrip import AtmRipCache  # noqa: E402
 from tauon.t_modules.t_litterbox import LitterboxCache, get_uploaded_art_url  # noqa: E402
 from tauon.t_modules.t_locale import get_translation_languages  # noqa: E402
 from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, anchor_scroll, layout_usable, locate_scroll, scroll_anchor  # noqa: E402
@@ -8925,6 +8926,7 @@ class Tauon:
 		self.album_art_gen:                         AlbumArt = self.style_overlay.album_art_gen
 		self.litterbox:                      LitterboxCache = LitterboxCache(self.user_directory)
 		self.art_catalogue:                    ArtCatalogue = ArtCatalogue(self.t_agent)
+		self.atmrip:                           AtmRipCache = AtmRipCache(self.user_directory)
 		self.tool_tip:                               ToolTip = ToolTip(tauon=self)
 		self.tool_tip2:                              ToolTip = ToolTip(tauon=self)
 		self.columns_tool_tip:                      ToolTip3 = ToolTip3(tauon=self)
@@ -24128,6 +24130,7 @@ class Tauon:
 
 			# Uploaded art links, so we know when they expire across restarts
 			self.litterbox.save()
+			self.atmrip.save()
 
 			save_prefs(bag=self.bag)
 
@@ -37886,6 +37889,7 @@ class Over:
 			_("Tauon website button"): "discord rich presence website button link",
 			_("Keep idle"): "discord rich presence idle paused status",
 			_("Upload to catbox.moe"): "discord rich presence cover art image upload catbox litterbox",
+			_("Upload to atm.rip"): "discord rich presence cover art image upload atm.rip atmrip",
 			_("MusicBrainz"): "discord rich presence cover art image album lookup musicbrainz cover art archive caa",
 			_("Deezer"): "discord rich presence cover art image album lookup deezer",
 			_("iTunes Store"): "discord rich presence cover art image album lookup itunes apple music",
@@ -39767,6 +39771,9 @@ class Over:
 		prefs.discord_litterbox_upload = rows.switch(
 			prefs.discord_litterbox_upload, _("Upload to catbox.moe"),
 			_("Upload the track's own album art to catbox.moe, kept for 3 days"))
+		prefs.discord_atmrip_upload = rows.switch(
+			prefs.discord_atmrip_upload, _("Upload to atm.rip"),
+			_("Upload the track's own album art to atm.rip, kept for 1 day"))
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
@@ -62587,6 +62594,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("discord-show-tauon-button",    prefs.discord_show_tauon_button)
 	cf.update_value("discord-keep-idle",            prefs.discord_keep_idle)
 	cf.update_value("discord-litterbox-upload",     prefs.discord_litterbox_upload)
+	cf.update_value("discord-atmrip-upload",        prefs.discord_atmrip_upload)
 	cf.update_value("discord-art-musicbrainz",      prefs.discord_art_musicbrainz)
 	cf.update_value("discord-art-deezer",           prefs.discord_art_deezer)
 	cf.update_value("discord-art-itunes",           prefs.discord_art_itunes)
@@ -63122,6 +63130,9 @@ def load_prefs(bag: Bag) -> None:
 	prefs.discord_litterbox_upload = cf.sync_add(
 		"bool", "discord-litterbox-upload", prefs.discord_litterbox_upload,
 		"Upload local album art to litterbox.catbox.moe (3 day expiry) for Discord rich presence")
+	prefs.discord_atmrip_upload = cf.sync_add(
+		"bool", "discord-atmrip-upload", prefs.discord_atmrip_upload,
+		"Upload local album art to atm.rip (1 day expiry) for Discord rich presence")
 	prefs.discord_art_musicbrainz = cf.sync_add(
 		"bool", "discord-art-musicbrainz", prefs.discord_art_musicbrainz,
 		"Look up Discord rich presence album art on MusicBrainz and Cover Art Archive")
@@ -66539,6 +66550,7 @@ def main(holder: Holder) -> None:
 
 	# Drops links that expired while closed, so they re-upload on demand
 	tauon.litterbox.load()
+	tauon.atmrip.load()
 
 	# Retry scrobbles left unsent last session
 	tauon.lfm_scrobbler.queue.load()

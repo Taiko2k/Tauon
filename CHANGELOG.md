@@ -2,6 +2,10 @@
 Changelog
 ---------
 
+### Unreleased
+
+ - Added atm.rip album art upload for Discord rich presence (1 day expiry)
+
 ### v15.1.0
 
  - Added software rendering option
