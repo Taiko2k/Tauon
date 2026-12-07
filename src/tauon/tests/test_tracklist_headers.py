@@ -488,3 +488,17 @@ def test_folder_label_keeps_names_that_are_only_the_artist() -> None:
 	track = SimpleNamespace(
 		parent_folder_path="m/Adele - ", parent_folder_name="Adele - ", album_artist="Adele", artist="")
 	assert album_folder_label(track) == "Adele - "
+
+
+def test_title_artist_falls_back_to_a_shared_track_artist() -> None:
+	view = make_view([
+		("m/Shared/CD1", "1", {"album": "Shared", "artist": "A"}),
+		("m/Shared/CD2", "2", {"album": "Shared", "artist": "A"}),
+		("m/Mixed", "1", {"album": "Mixed", "artist": "A"}),
+		("m/Mixed", "1", {"album": "Mixed", "artist": "B"}),
+		("m/Tagged", "1", {"album": "Tagged", "artist": "A", "album_artist": "Various"}),
+	])
+	assert view._album_group_starts == [0, 2, 4]
+	assert view.title_artist(0) == "A"
+	assert view.title_artist(2) == ""
+	assert view.title_artist(4) == "Various"

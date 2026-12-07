@@ -44384,6 +44384,20 @@ class StandardPlaylist:
 		end = starts[index + 1] if index + 1 < len(starts) else len(self.pctl.default_playlist)
 		return starts[index], end
 
+	def title_artist(self, track_position: int) -> str:
+		"""Album artist for a title, else the artist every track in the album shares, else ""."""
+		pctl = self.pctl
+		track = pctl.get_track(pctl.default_playlist[track_position])
+		if track.album_artist:
+			return track.album_artist
+		start, end = self.album_group_bounds(track_position)
+		artist = self._group_artists.get(start)
+		if artist is None:
+			artists = {pctl.get_track(pctl.default_playlist[i]).artist for i in range(start, end)}
+			artist = artists.pop() if len(artists) == 1 else ""
+			self._group_artists[start] = artist
+		return artist
+
 	def _tracklist_row_bounds(self) -> tuple[float, float]:
 		"""Scrollable row range: the whole playlist, or the current album."""
 		self._ensure_tracklist_layout()
@@ -44530,6 +44544,7 @@ class StandardPlaylist:
 		self._album_art_block_starts = block_starts
 		self._album_group_starts = group_starts
 		self._colliding_titles = colliding_album_starts(playlist, group_starts, pctl.get_track)
+		self._group_artists: dict[int, str] = {}
 		# Key last, so a matching key never pairs with old arrays
 		self._tracklist_layout_key = layout_key
 
@@ -46054,9 +46069,10 @@ class StandardPlaylist:
 							pctl.get_track(pctl.default_playlist[track_position + 1]).parent_folder_path == tr.parent_folder_path:
 						line = self.album_folder_name(tr)
 					else:
-						if tr.album_artist and tr.album:
+						title_artist = self.title_artist(track_position)
+						if title_artist and tr.album:
 							album = album_folder_label(tr) if track_position in self._colliding_titles else tr.album
-							line = tr.album_artist + separator + album
+							line = title_artist + separator + album
 
 							if prefs.left_align_album_artist_title and not True:
 								album_artist_mode = True
