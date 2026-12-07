@@ -7422,7 +7422,7 @@ class CustomLayout:
 		tauon = self.tauon
 		scale = gui.scale
 		wwx = 0
-		if tauon.prefs.left_window_control and not gui.compact_bar:
+		if tauon.prefs.left_window_control and tauon.draw_border and not gui.compact_bar:
 			if gui.macstyle:
 				wwx = 24
 				if tauon.draw_min_button:

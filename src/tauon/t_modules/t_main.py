@@ -40788,7 +40788,7 @@ class TopPanel:
 				ddt.text((round(14 * gui.scale), round(40 * gui.scale)), artist, colours.status_text_normal, 315, max_w=maxx)
 
 		wwx = 0
-		if prefs.left_window_control and not gui.compact_bar:
+		if prefs.left_window_control and tauon.draw_border and not gui.compact_bar:
 			if gui.macstyle:
 				wwx = 24
 				# wwx = round(64 * gui.scale)
