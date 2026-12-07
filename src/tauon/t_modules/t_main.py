@@ -27184,11 +27184,13 @@ class TimedLyricsRen:
 			y_center = y + (h/2) - (spacing)
 			allowed_width = round(w - 20 * self.gui.scale)
 		else:
-			scroll_to = 0
 			bg = self.colours.lyrics_panel_background
 			font_size = self.tauon.lyric_font(20)
 			spacing = round(10 * self.gui.scale)
 			y_center = self.window_size[1]/2
+			# Active line rests in the upper middle of the lyrics area
+			area_h = h or self.window_size[1] - self.gui.panelY - self.gui.panelBY
+			scroll_to = round(self.gui.panelY + area_h * 0.38 - 20 * self.gui.scale - y_center)
 			# w is the width from x to the right margin
 			allowed_width = round(w)
 
@@ -27256,8 +27258,10 @@ class TimedLyricsRen:
 			top_position =     sum( self.line_heights[ :max(0,line_active) ]) - h/2
 			bottom_position = -sum( self.line_heights[ max(0,line_active): ]) + h/2 - self.gui.panelBY
 		else:
-			top_position =     sum( self.line_heights[ :max(0,line_active) ]) - self.window_size[1]/2 + y/2
-			bottom_position = -sum( self.line_heights[ max(0,line_active): ]) + self.window_size[1]/2 - self.gui.panelBY
+			# The first line starts at the resting spot, not the top
+			top_position =     sum( self.line_heights[ :max(0,line_active) ]) + scroll_to
+			# ...and the last lines don't pull it down to the bottom
+			bottom_position = min(scroll_to, -sum( self.line_heights[ max(0,line_active): ]) + self.window_size[1]/2 - self.gui.panelBY)
 
 		if self.scroll_position < bottom_position:
 			self.scroll_position = int(bottom_position)
