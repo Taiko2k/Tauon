@@ -7031,13 +7031,15 @@ class CustomLayout:
 			ch -= min(pad, ch / 2) * 2
 			if cw <= 0 or ch <= 0:
 				continue  # no layout pass yet this session
-			saved_win = (tauon.window_size[0], tauon.window_size[1])
+			saved_win = (tauon.window_size[0], tauon.window_size[1], gui.panelY, gui.panelBY)
 			saved = (gui.rspw, gui.lsp, gui.album_v_slide_value,
 				tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,
 				gui.gallery_forced_row_len)
 			# Mirror GalleryWidget.draw's reframing: the segment is the window.
 			tauon.window_size[0] = round(cw)
 			tauon.window_size[1] = round(ch)
+			gui.panelY = 0
+			gui.panelBY = 0
 			gui.rspw = round(cw)
 			gui.lsp = False
 			gui.album_v_slide_value = max(0, gui.album_v_slide_value - round(30 * gui.scale))
@@ -7067,7 +7069,7 @@ class CustomLayout:
 					widget.gallery_layout = gui.gallery_layout
 					widget.gallery_anchor = gui.gallery_anchor
 					gui.album_scroll_px, gui.gallery_layout, gui.gallery_anchor = saved_scroll
-				tauon.window_size[0], tauon.window_size[1] = saved_win
+				tauon.window_size[0], tauon.window_size[1], gui.panelY, gui.panelBY = saved_win
 				(gui.rspw, gui.lsp, gui.album_v_slide_value,
 					tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,
 					gui.gallery_forced_row_len) = saved

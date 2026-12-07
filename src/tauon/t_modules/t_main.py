@@ -22260,7 +22260,8 @@ class Tauon:
 		# Shared with the gallery prefetch, which predicts where this would scroll
 		self.gui.album_scroll_px, re = locate_scroll(
 			self.album_dex, playlist_no, row_len, self.album_mode_art_size + self.gui.album_v_gap,
-			self.gui.album_scroll_px, self.gui.album_v_slide_value, self.window_size[1], force=force)
+			self.gui.album_scroll_px, self.gui.album_v_slide_value, self.window_size[1], force=force,
+			band=(self.gui.panelY, self.window_size[1] - self.gui.panelBY), trim=round(12 * self.gui.scale))
 
 		if len(self.album_dex) > 0:
 			return self.album_dex[re]

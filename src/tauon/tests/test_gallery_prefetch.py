@@ -70,6 +70,34 @@ def test_locate_scroll_matches_old_goto_album() -> None:
 		assert locate_scroll(dex, pos, row_len, art + gap, scroll, slide, view_h, force) == want
 
 
+def test_locate_scroll_single_row_always_moves_to_album() -> None:
+	# One album per view: the next album's row peeks in under the bottom panel (#1204)
+	dex = [0, 10, 20, 30]
+	pitch, slide, view_h = 300, 50, 420
+	band = (30, view_h - 50)
+	scroll = 0 - slide
+	assert locate_scroll(dex, 15, 1, pitch, scroll, slide, view_h) == (scroll, 1)
+	assert locate_scroll(dex, 15, 1, pitch, scroll, slide, view_h, band=band) == (pitch - slide, 1)
+	# Already at the top: stays put
+	assert locate_scroll(dex, 15, 1, pitch, pitch - slide, slide, view_h, band=band) == (pitch - slide, 1)
+
+
+def test_locate_scroll_bottom_row_clears_titles() -> None:
+	# Rows of 3; art 200 with titles in a 66 gap; panels 30 above, 102 below (scale 2)
+	dex = list(range(0, 300, 10))
+	pitch, slide, view_h = 266, 50, 1000
+	band = (30, view_h - 102)
+	scroll = -slide
+	# Row 3 (album 9) starts at 798: on screen, but its titles sit behind the panel
+	new, index = locate_scroll(dex, 95, 3, pitch, scroll, slide, view_h, band=band)
+	assert index == 9
+	assert 3 * pitch + pitch - new <= band[1]
+	assert new == 3 * pitch + pitch - band[1]
+	assert locate_scroll(dex, 95, 3, pitch, scroll, slide, view_h, band=band, trim=10)[0] == new - 10
+	# A row already clear of the edge doesn't move
+	assert locate_scroll(dex, 35, 3, pitch, scroll, slide, view_h, band=band) == (scroll, 3)
+
+
 def test_visible_albums_matches_render_loop() -> None:
 	rng = random.Random(9)
 	for _ in range(3000):

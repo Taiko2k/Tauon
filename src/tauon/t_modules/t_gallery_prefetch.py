@@ -34,15 +34,24 @@ def album_index(album_dex: Sequence[int], position: int) -> int:
 def locate_scroll(
 	album_dex: Sequence[int], position: int, row_len: int, pitch: float,
 	scroll: float, slide: float, view_h: float, force: bool = False,
+	band: tuple[float, float] | None = None, trim: float = 0,
 ) -> tuple[float, int]:
 	"""The gallery scroll that brings position's album into view, and that album's
-	index. A view already showing it only moves enough to show the whole row."""
+	index. A view already showing it only moves enough to show the whole row.
+	band is the gallery's visible (top, bottom) on screen. With it, the whole row
+	pitch (art and the titles under it) clears the bottom edge, and when two rows
+	can't fit, the album's row always goes to the top (#1204). trim is how much of
+	the row's spacing under its titles may stay past the edge."""
 	index = album_index(album_dex, position)
 	px = (index // max(row_len, 1)) * pitch
-	if not force and scroll + slide < px < scroll + view_h:
-		limit = px + pitch + 43 - view_h
-		if view_h > pitch * 2 and scroll <= limit:
-			scroll += math.floor(limit - scroll) + 1
+	single_row = band is not None and band[1] - band[0] < pitch * 2
+	if not force and not single_row and scroll + slide < px < scroll + view_h:
+		if band is not None:
+			scroll = max(scroll, math.ceil(px + pitch - trim - band[1]))
+		else:
+			limit = px + pitch + 43 - view_h
+			if view_h > pitch * 2 and scroll <= limit:
+				scroll += math.floor(limit - scroll) + 1
 	else:
 		scroll = max(px - slide, -slide)
 	return scroll, index
@@ -181,7 +190,8 @@ class GalleryPrefetch:
 		pitch = tauon.album_mode_art_size + gui.album_v_gap
 		view_h = tauon.window_size[1]
 		scroll, index = locate_scroll(
-			album_dex, position, row_len, pitch, gui.album_scroll_px, gui.album_v_slide_value, view_h)
+			album_dex, position, row_len, pitch, gui.album_scroll_px, gui.album_v_slide_value, view_h,
+			band=(gui.panelY, view_h - gui.panelBY), trim=round(12 * gui.scale))
 		albums = visible_albums(row_len, pitch, scroll, view_h, len(album_dex))
 		starts = tuple(playlist[album_dex[a]] for a in albums if album_dex[a] < len(playlist))
 		return (starts, gall.size), albums, index
