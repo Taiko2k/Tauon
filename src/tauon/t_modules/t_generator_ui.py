@@ -9,6 +9,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from tauon.t_modules import t_generator as gen
+from tauon.t_modules.t_enums import TextAnchor
 from tauon.t_modules.t_extra import ColourRGBA, alpha_blend
 
 if TYPE_CHECKING:
@@ -544,10 +545,11 @@ class GeneratorEditBox:
 				self._close_editor()
 		cursor = self.gui.cursor_want
 		box.draw(
-			rect[0] + round(4 * scale), rect[1] + round(4 * scale), self.input_colour,
+			rect[0] + round(4 * scale), rect[1] + rect[3] / 2, self.input_colour,
 			active=self.input_enabled and self.focus == name,
 			width=rect[2] - round(8 * scale),
 			click=click and self.coll(rect),
+			anchor=TextAnchor.MIDDLE,
 		)
 		# No text cursor when a menu or the step editor covers the field
 		covered = name != "value" and self.editing is not None and self.coll(self.edit_rect)

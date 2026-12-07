@@ -169,6 +169,7 @@ from tauon.t_modules.t_enums import (  # noqa: E402
 	PlayingState,
 	QueueType,
 	StopMode,
+	TextAnchor,
 )
 from tauon.t_modules.t_extra import (  # noqa: E402
 	CDDA_BYTES_PER_SECOND,
@@ -23355,7 +23356,7 @@ class Tauon:
 
 	def draw_track_title(
 		self, location: tuple[float, float], title: str, colour: ColourRGBA, font: int,
-		max_w: int, prefix: str = "", playing: bool = False,
+		max_w: int, prefix: str = "", playing: bool = False, anchor: TextAnchor = TextAnchor.LEGACY,
 	) -> int:
 		"""Draw a tracklist title, with bracketed parts in a muted neutral
 		when the dim-brackets setting is on. Returns the drawn width and leaves
@@ -23364,7 +23365,7 @@ class Tauon:
 		runs = split_title_brackets(title) if self.prefs.tracklist_dim_brackets else []
 		# Candy Factory's playing gel isn't the background the ink is derived from
 		if len(runs) < 2 or (playing and self.aero.active):
-			return ddt.text(location, prefix + title, colour, font, max_w=max_w)
+			return ddt.text(location, prefix + title, colour, font, max_w=max_w, anchor=anchor)
 
 		dim = self.muted_ink(colour, ddt.text_background_colour)
 
@@ -23375,14 +23376,16 @@ class Tauon:
 			if left < 1:
 				ddt.was_truncated = True
 				break
-			w = ddt.text((x, y), text, dim if bracketed else colour, font, max_w=left)
+			w = ddt.text((x, y), text, dim if bracketed else colour, font, max_w=left, anchor=anchor)
 			x += w
 			left -= w
 			if ddt.was_truncated:
 				break
 		return round(x - location[0])
 
-	def line_render(self, n_track: TrackClass, p_track: TrackClass, y: int, this_line_playing, album_fade: int, start_x: int, width: int, style: int = 1, ry=None) -> None:
+	def line_render(self, n_track: TrackClass, p_track: TrackClass, mid_y: float, this_line_playing, album_fade: int, start_x: int, width: int, style: int = 1, ry=None) -> None:
+		"""Draw a standard track row. mid_y: the row's middle, which the text is centred on."""
+		middle = TextAnchor.MIDDLE
 		timec   = self.colours.bar_time
 		titlec  = self.colours.title_text
 		indexc  = self.colours.index_text
@@ -23456,11 +23459,12 @@ class Tauon:
 					line0 = n_track.artist
 
 					artistoffset = self.ddt.text(
-						(start_x + 27 * self.gui.scale, y),
+						(start_x + 27 * self.gui.scale, mid_y),
 						line0,
 						alpha_mod(artistc, album_fade),
 						self.gui.row_font_size,
-						int(width / 2))
+						int(width / 2),
+						anchor=middle)
 
 					line = n_track.title
 				else:
@@ -23483,7 +23487,7 @@ class Tauon:
 				if ratio > 0.55:
 					star_x = int(ratio * 4 * self.gui.scale)
 					star_x = min(star_x, 60 * self.gui.scale)
-					sp = y - 0 - self.gui.playlist_text_offset + int(self.gui.playlist_row_height / 2)
+					sp = ry + int(self.gui.playlist_row_height / 2)
 					if self.gui.playlist_row_height > 17 * self.gui.scale:
 						sp -= 1
 
@@ -23609,16 +23613,16 @@ class Tauon:
 					colour = ColourRGBA(220, 40, 40, 255)
 
 				self.ddt.text(
-					(start_x + 5 * self.gui.scale, y, 2),
-					li, colour, self.gui.row_font_size + 200 - 1)
+					(start_x + 5 * self.gui.scale, mid_y, 2),
+					li, colour, self.gui.row_font_size + 200 - 1, anchor=middle)
 			elif len(indexLine) > 2:
 				self.ddt.text(
-					(start_x + 5 * self.gui.scale, y, 2), indexLine,
-					alpha_mod(indexc, album_fade), self.gui.row_font_size)
+					(start_x + 5 * self.gui.scale, mid_y, 2), indexLine,
+					alpha_mod(indexc, album_fade), self.gui.row_font_size, anchor=middle)
 			else:
 				self.ddt.text(
-					(start_x, y), indexLine,
-					alpha_mod(indexc, album_fade), self.gui.row_font_size)
+					(start_x, mid_y), indexLine,
+					alpha_mod(indexc, album_fade), self.gui.row_font_size, anchor=middle)
 
 			prefix = ""
 			if dash and n_track.artist and n_track.title:
@@ -23627,22 +23631,22 @@ class Tauon:
 			# Without an artist, the title starts where the artist would have
 			title_shift = 6 * self.gui.scale if hide_artist else 0
 			title_max_w = width - 71 * self.gui.scale + title_shift - artistoffset - star_x - 20 * self.gui.scale - 2
-			title_location = (start_x + 33 * self.gui.scale - title_shift + artistoffset, y)
+			title_location = (start_x + 33 * self.gui.scale - title_shift + artistoffset, mid_y)
 			if n_track.title:
 				self.draw_track_title(
 					title_location, n_track.title, alpha_mod(titlec, album_fade),
-					self.gui.row_font_size, title_max_w, prefix, playing=this_line_playing is True)
+					self.gui.row_font_size, title_max_w, prefix, playing=this_line_playing is True, anchor=middle)
 			else:
 				self.ddt.text(
 					title_location, line, alpha_mod(titlec, album_fade),
-					self.gui.row_font_size, title_max_w)
+					self.gui.row_font_size, title_max_w, anchor=middle)
 
 			line = get_display_time(n_track.length)
 
 			self.ddt.text(
 				(width + start_x - (round(36 * self.gui.scale) + offset_font_extra),
-				y + num_y_offset, 0), line,
-				alpha_mod(timec, album_fade), self.gui.row_font_size)
+				mid_y + num_y_offset, 0), line,
+				alpha_mod(timec, album_fade), self.gui.row_font_size, anchor=middle)
 
 			self.f_store.recall_all()
 
@@ -29022,8 +29026,21 @@ class TextBox2:
 		"""Allow specialized text boxes to normalize input before measuring it."""
 
 	def draw(
-			self, x: int, y: int, colour: ColourRGBA, active: bool = True, secret: bool = False, font: int = 13, width: int = 0, click: bool = False, selection_height: int = 18, big: bool = False, headroom: int = 0) -> None:
+			self, x: int, y: int, colour: ColourRGBA, active: bool = True, secret: bool = False, font: int = 13, width: int = 0, click: bool = False, selection_height: int = 18, big: bool = False, headroom: int = 0,
+			anchor: TextAnchor = TextAnchor.LEGACY) -> None:
+		"""anchor: what y means, as for TDraw.text(); MIDDLE centres the text, caret and
+		selection on y. The caret and selection always centre on the text's capitals."""
 		# Flynn addition: headroom is a hacky way of dealing with bug where larger text will get shaved down from the top
+		ddt = self.ddt
+		legacy = anchor == TextAnchor.LEGACY
+		if not legacy:
+			# Room above the text inside the canvas, so tall fonts aren't cut off
+			headroom = max(headroom, ddt.legacy_top_room(font))
+		# Text is drawn into the canvas LEGACY at (0, headroom); the canvas then goes
+		# where that puts the baseline on screen
+		baseline = ddt.text_baseline(font, y, anchor)
+		local_baseline = ddt.text_baseline(font, headroom, TextAnchor.LEGACY)
+		canvas_top = baseline - local_baseline
 
 		# A little bit messy
 		# For now, this is set up so where 'width' is set > 0, the cursor position becomes editable,
@@ -29046,8 +29063,9 @@ class TextBox2:
 		if self.inp.mouse_down:
 			self.gui.request_frame()  # TODO(Taiko): more elegant fix
 
-		rect = (x - 3, y - 2, width - 3, 21 * self.gui.scale)
-		select_rect = (x - 20 * self.gui.scale, y - 2, width + 20 * self.gui.scale, 21 * self.gui.scale)
+		field_top = y - 2 if legacy else ddt.caps_span(font, baseline, 21 * self.gui.scale)
+		rect = (x - 3, field_top, width - 3, 21 * self.gui.scale)
+		select_rect = (x - 20 * self.gui.scale, field_top, width + 20 * self.gui.scale, 21 * self.gui.scale)
 
 		self.fields.add(rect)
 
@@ -29242,7 +29260,7 @@ class TextBox2:
 			if big:
 				top -= 12 * self.gui.scale
 
-			self.ddt.rect([a, 0, b - a, selection_height], ColourRGBA(40, 120, 180, 255))
+			self.ddt.rect([a, ddt.caps_span(font, local_baseline, selection_height), b - a, selection_height], ColourRGBA(40, 120, 180, 255))
 
 			if self.selection != self.cursor_position:
 				inf_comp = 0
@@ -29270,8 +29288,8 @@ class TextBox2:
 			space = self.ddt.get_text_w(text, font)
 
 			if TextBox.cursor and self.selection == self.cursor_position:
-				# ddt.line(x + space, y + 2, x + space, y + 15, colour)
-				self.ddt.rect((0 + space, 0  + headroom, 1 * self.gui.scale, 14 * self.gui.scale), colour)
+				caret_top, caret_h = ddt.caret_span(font, local_baseline)
+				self.ddt.rect((0 + space, caret_top, 1 * self.gui.scale, caret_h), colour)
 
 			if click:
 				self.selection = self.cursor_position
@@ -29290,9 +29308,12 @@ class TextBox2:
 			tw, th = self.ddt.get_text_wh(self.gui.editline, font, max_x=2000)
 			if self.gui.editline not in ("", self.inp.input_text):
 				ex = self.ddt.text((space + round(4 * self.gui.scale), headroom), self.gui.editline, ColourRGBA(240, 230, 230, 255), font)
-				self.ddt.rect((space + round(4 * self.gui.scale), th + round(2 * self.gui.scale), ex, round(1 * self.gui.scale)), ColourRGBA(245, 245, 245, 255))
+				caret_top, caret_h = ddt.caret_span(font, local_baseline)
+				self.ddt.rect((space + round(4 * self.gui.scale), caret_top + caret_h, ex, round(1 * self.gui.scale)), ColourRGBA(245, 245, 245, 255))
 
-			self.tauon.set_text_input_area(x, y, max(tw, width), max(th, selection_height), space, field=self, field_rect=rect)
+			area_h = max(th, selection_height)
+			area_top = y if legacy else ddt.caps_span(font, baseline, area_h)
+			self.tauon.set_text_input_area(x, area_top, max(tw, width), area_h, space, field=self, field_rect=rect)
 
 		self.tauon.animate_monitor_timer.set()
 
@@ -29315,7 +29336,7 @@ class TextBox2:
 		sdl3.set_render_target(self.renderer, previous_target)
 
 		self.tauon.text_box_canvas_rect.x = round(x)
-		self.tauon.text_box_canvas_rect.y = round(y) - headroom
+		self.tauon.text_box_canvas_rect.y = canvas_top
 		sdl3.render_texture(self.renderer, self.tauon.text_box_canvas, None, self.tauon.text_box_canvas_rect)
 
 class TextBox:
@@ -29406,10 +29427,15 @@ class TextBox:
 	def draw(
 		self, x: int, y: int, colour: list[int], active: bool = True, secret: bool = False,
 		font: int = 13, width: int = 0, click: bool = False, selection_height: float = 18, big: bool = False,
-		view_width: int = 0, arrow_keys_need_modifier: bool = False) -> None:
+		view_width: int = 0, arrow_keys_need_modifier: bool = False, anchor: TextAnchor = TextAnchor.LEGACY) -> None:
+		"""anchor: what y means, as for TDraw.text(); MIDDLE centres the text, caret and
+		selection on y. The caret and selection always centre on the text's capitals."""
 		inp = self.inp
 		ddt = self.ddt
 		gui = self.gui
+		legacy = anchor == TextAnchor.LEGACY
+		baseline = ddt.text_baseline(font, y, anchor)
+		caret_top, caret_h = ddt.caret_span(font, baseline)
 
 		# A little bit messy
 		# For now, this is set up so where 'width' is set > 0, the cursor position becomes editable,
@@ -29429,6 +29455,10 @@ class TextBox:
 			if big:
 				rect = (x - 3, y - 15 * gui.scale, width - 3, 35 * gui.scale)
 				select_rect = (x - 50 * gui.scale, y - 15 * gui.scale, width + 50 * gui.scale, 35 * gui.scale)
+			if not legacy:
+				field_top = ddt.caps_span(font, baseline, rect[3])
+				rect = (rect[0], field_top, rect[2], rect[3])
+				select_rect = (select_rect[0], field_top, select_rect[2], select_rect[3])
 
 			self.cursor_position = min(max(self.cursor_position, 0), len(self.text))
 			self.selection = min(max(self.selection, 0), len(self.text))
@@ -29595,32 +29625,22 @@ class TextBox:
 			dx = x - self.offset
 			old_clip = self.clip(x, view_w)
 
-			top = y
-			if big:
-				top -= 12 * gui.scale
-
-			ddt.rect([dx + a, top, b - a, selection_height], ColourRGBA(40, 120, 180, 255))
+			ddt.rect([dx + a, ddt.caps_span(font, baseline, selection_height), b - a, selection_height], ColourRGBA(40, 120, 180, 255))
 
 			if self.selection != self.cursor_position:
 				inf_comp = 0
-				space = ddt.text((dx, y), self.get_selection(0), colour, font, max_w=self.MAX_W)
+				space = ddt.text((dx, y), self.get_selection(0), colour, font, max_w=self.MAX_W, anchor=anchor)
 				space += ddt.text(
 					(dx + space - inf_comp, y), self.get_selection(1), ColourRGBA(240, 240, 240, 255), font,
-					max_w=self.MAX_W, bg=ColourRGBA(40, 120, 180, 255))
-				ddt.text((dx + space - (inf_comp * 2), y), self.get_selection(2), colour, font, max_w=self.MAX_W)
+					max_w=self.MAX_W, bg=ColourRGBA(40, 120, 180, 255), anchor=anchor)
+				ddt.text((dx + space - (inf_comp * 2), y), self.get_selection(2), colour, font, max_w=self.MAX_W, anchor=anchor)
 			else:
-				ddt.text((dx, y), self.text, colour, font, max_w=self.MAX_W)
+				ddt.text((dx, y), self.text, colour, font, max_w=self.MAX_W, anchor=anchor)
 
 			space = a
 
 			if TextBox.cursor and self.selection == self.cursor_position:
-				# ddt.line(x + space, y + 2, x + space, y + 15, colour)
-
-				if big:
-					# ddt.rect_r((xx + 1 , yy - 12 * gui.scale, 2 * gui.scale, 27 * gui.scale), colour, True)
-					ddt.rect((dx + space, y - 15 * gui.scale + 2, 1 * gui.scale, 30 * gui.scale), colour)
-				else:
-					ddt.rect((dx + space, y + 2, 1 * gui.scale, 14 * gui.scale), colour)
+				ddt.rect((dx + space, caret_top, 1 * gui.scale, caret_h), colour)
 
 			if click:
 				self.selection = self.cursor_position
@@ -29645,30 +29665,28 @@ class TextBox:
 			dx = x - self.offset
 			old_clip = self.clip(x, view_w)
 
-			ddt.text((dx, y), text, colour, font, max_w=self.MAX_W)
+			ddt.text((dx, y), text, colour, font, max_w=self.MAX_W, anchor=anchor)
 
 			if active and TextBox.cursor:
 				xx = dx + space + 1
-				yy = y + 3
 				if big:
-					ddt.rect((xx + 1, yy - 12 * gui.scale, 2 * gui.scale, 27 * gui.scale), colour)
+					ddt.rect((xx + 1, caret_top, 2 * gui.scale, caret_h), colour)
 				else:
-					ddt.rect((xx, yy, 1 * gui.scale, 14 * gui.scale), colour)
+					ddt.rect((xx, caret_top, 1 * gui.scale, caret_h), colour)
 
 		if active:
 			tw, th = ddt.get_text_wh(self.gui.editline, font, max_x=2000)
 			if self.gui.editline not in ("", self.inp.input_text):
-				ex = ddt.text((dx + space + round(4 * gui.scale), y), self.gui.editline, ColourRGBA(240, 230, 230, 255), font)
+				ex = ddt.text((dx + space + round(4 * gui.scale), y), self.gui.editline, ColourRGBA(240, 230, 230, 255), font, anchor=anchor)
 
-				ddt.rect((dx + space + round(4 * gui.scale), (y + th) - round(4 * gui.scale), ex, round(1 * gui.scale)),
+				ddt.rect((dx + space + round(4 * gui.scale), caret_top + caret_h, ex, round(1 * gui.scale)),
 					ColourRGBA(245, 245, 245, 255))
 
-			if big:
-				self.tauon.set_text_input_area(x, y - 15 * gui.scale, view_w, 30 * gui.scale, dx + space - x, field=self,
-					field_rect=select_rect if width > 0 else None)
-			else:
-				self.tauon.set_text_input_area(x, y, view_w, max(th, selection_height), dx + space - x, field=self,
-					field_rect=select_rect if width > 0 else None)
+			area_top, area_h = (y - 15 * gui.scale, 30 * gui.scale) if big else (y, max(th, selection_height))
+			if not legacy:
+				area_top = ddt.caps_span(font, baseline, area_h)
+			self.tauon.set_text_input_area(x, area_top, view_w, area_h, dx + space - x, field=self,
+				field_rect=select_rect if width > 0 else None)
 
 		if old_clip is not False:
 			sdl3.set_render_clip_rect(self.renderer, old_clip)
@@ -31695,8 +31713,8 @@ class SubLyricsBox:
 			self.inp.key_tab_press = False
 
 		self.sub_lyrics_a.draw(
-			xx + round(4 * self.gui.scale), y, self.colours.box_input_text, self.active_field == 1,
-			width=rect1[2] - 8 * self.gui.scale)
+			xx + round(4 * self.gui.scale), rect1[1] + rect1[3] / 2, self.colours.box_input_text, self.active_field == 1,
+			width=rect1[2] - 8 * self.gui.scale, anchor=TextAnchor.MIDDLE)
 
 		y += round(28 * self.gui.scale)
 
@@ -31718,7 +31736,8 @@ class SubLyricsBox:
 		if not self.tauon.glass_field(rect1):
 			self.ddt.bordered_rect(rect1, self.colours.box_background, self.colours.box_text_border, round(1 * self.gui.scale))
 		self.sub_lyrics_b.draw(
-			xx + round(4 * self.gui.scale), y, self.colours.box_input_text, self.active_field == 2, width=rect1[2] - 8 * self.gui.scale)
+			xx + round(4 * self.gui.scale), rect1[1] + rect1[3] / 2, self.colours.box_input_text, self.active_field == 2,
+			width=rect1[2] - 8 * self.gui.scale, anchor=TextAnchor.MIDDLE)
 
 class ExportPlaylistBox:
 
@@ -31816,8 +31835,8 @@ class ExportPlaylistBox:
 
 		self.directory_text_box.text = playlist.playlist_file
 		self.directory_text_box.draw(
-			x + round(4 * gui.scale), y, colours.box_input_text, True,
-			width=rect1[2] - 8 * gui.scale, click=gui.level_2_click)
+			x + round(4 * gui.scale), rect1[1] + rect1[3] / 2, colours.box_input_text, True,
+			width=rect1[2] - 8 * gui.scale, click=gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		text = self.directory_text_box.text
 		playlist.playlist_file = text
@@ -32228,14 +32247,14 @@ class RelocateBox:
 		if not self.tauon.glass_field(field):
 			ddt.bordered_rect(field, colours.box_background, colours.box_text_border, round(1 * s))
 		text_x = x + pad + round(8 * s)
-		text_y = text_top(yy, field_h, 211) - round(2 * s)
+		field_mid = yy + field_h / 2
 		if not text and not gui.editline:
 			ddt.text(
-				(text_x, text_y), _("New location of the track, its album, or your music folder"),
-				colours.box_text_label, 211, max_w=inner_w - round(16 * s))
+				(text_x, field_mid), _("New location of the track, its album, or your music folder"),
+				colours.box_text_label, 211, max_w=inner_w - round(16 * s), anchor=TextAnchor.MIDDLE)
 		self.to_box.draw(
-			text_x, text_y, colours.box_input_text, True,
-			font=211, width=inner_w - round(16 * s), click=gui.level_2_click)
+			text_x, field_mid, colours.box_input_text, True,
+			font=211, width=inner_w - round(16 * s), click=gui.level_2_click, anchor=TextAnchor.MIDDLE)
 		yy += field_h + round(16 * s)
 
 		# Re-analyse once typing settles
@@ -36087,25 +36106,27 @@ class Over:
 			fill = self.colours.box_background
 		else:
 			self.ddt.bordered_rect((x, y, w, h), fill, border, round(1 * self.gui.scale))
-		text_y = y + (h - round(16 * self.gui.scale)) // 2
+		mid_y = y + h / 2
 
 		if placeholder and not text_box.text:
 			self.ddt.text(
-				(x + round(5 * self.gui.scale), text_y),
+				(x + round(5 * self.gui.scale), mid_y),
 				placeholder,
 				self.colours.box_text_label,
 				12,
 				bg=fill,
+				anchor=TextAnchor.MIDDLE,
 			)
 
 		text_box.draw(
 			x + round(4 * self.gui.scale),
-			text_y,
+			mid_y,
 			text_colour or self.colours.box_input_text,
 			active,
 			secret=secret,
 			width=w - round(8 * self.gui.scale),
 			click=self.click,
+			anchor=TextAnchor.MIDDLE,
 		)
 		return text_box.text
 
@@ -45960,9 +45981,8 @@ class StandardPlaylist:
 				# the selection (no hover highlight)
 				row = aero.row_rect(track_box)
 				if playing:
-					# The gel itself goes under the texture at blit time. The text sits a pixel low
-					# in the row, which shows against the gel's hard midline, so the gel follows it down
-					aero.playing_rows.append((row[0], row[1] + 1, row[2], row[3]))
+					# The gel itself goes under the texture at blit time
+					aero.playing_rows.append(row)
 					# text-shadow: 0 1px 1px rgba(0,40,70,.55), over a soft halo
 					# that keeps it readable on bright gels
 					ddt.text_shadow = ColourRGBA(0, 40, 70, 140)
@@ -46000,8 +46020,10 @@ class StandardPlaylist:
 				if tauon.aero.active:
 					# Candy Factory: the number sits 12px in from the capsule's edge
 					left_trim = round(3 * gui.scale)
+				# Text centres on the row as its highlight rect rasterises (a fractional top rounds half down)
+				row_mid = math.ceil(line_y - 0.5) + gui.playlist_row_height / 2 + prefs.tracklist_y_text_offset
 				tauon.line_render(
-					tr, track_position, gui.playlist_text_offset + line_y,
+					tr, track_position, row_mid,
 					playing, 255, left + inset_left - left_trim, inset_width + left_trim, 1, line_y)
 			else:
 				# NEE ---------------------------------------------------------
@@ -46034,6 +46056,7 @@ class StandardPlaylist:
 					column_width = min(item[1], end - run)
 					y = gui.playlist_text_offset + gui.playlist_top + gui.playlist_row_height * number - gui.playlist_scroll_pixels
 					ry = gui.playlist_top + gui.playlist_row_height * number - gui.playlist_scroll_pixels
+					row_mid = math.ceil(ry - 0.5) + gui.playlist_row_height / 2 + prefs.tracklist_y_text_offset
 
 					# Narrow columns (e.g. ❤) only need their own width to draw
 					if run > end - min(50 * gui.scale, item[1]) and h not in magnet_layout:
@@ -46354,24 +46377,26 @@ class StandardPlaylist:
 
 							if item[0] == "Title" and n_track.title:
 								tauon.draw_track_title(
-									(text_x, y + y_off), text, colour, font, wid,
-									playing=this_line_playing is True)
+									(text_x, row_mid + y_off), text, colour, font, wid,
+									playing=this_line_playing is True, anchor=TextAnchor.MIDDLE)
 							else:
 								ddt.text(
-									(text_x, y + y_off),
+									(text_x, row_mid + y_off),
 									text,
 									colour,
 									font,
-									max_w=wid)
+									max_w=wid,
+									anchor=TextAnchor.MIDDLE)
 
 							# Magnet Mode: draw a " - " separator after this column when
 							# the next packed column shares its colour (readability).
 							if h in magnet_seps:
 								ddt.text(
-									(magnet_seps[h], y + y_off),
+									(magnet_seps[h], row_mid + y_off),
 									" - ",
 									colour,
-									font)
+									font,
+									anchor=TextAnchor.MIDDLE)
 
 							if ddt.was_truncated:
 								#logging.info(text)
@@ -47738,12 +47763,13 @@ class RadioBox:
 		# if (self.coll(rect) and self.gui.level_2_click) or (input.key_tab_press and self.radio_field_active == 2):
 		#     self.radio_field_active = 1
 		#     input.key_tab_press = False
+		field_mid = rect[1] + rect[3] / 2
 		if not self.radio_field_search.text and not self.gui.editline:
-			self.ddt.text((x + 14 * self.gui.scale, yy), _("Search text…"), self.colours.box_text_label, 312)
+			self.ddt.text((x + 14 * self.gui.scale, field_mid), _("Search text…"), self.colours.box_text_label, 312, anchor=TextAnchor.MIDDLE)
 		self.radio_field_search.draw(
-			x + 14 * self.gui.scale, yy, self.colours.box_input_text,
+			x + 14 * self.gui.scale, field_mid, self.colours.box_input_text,
 			active=True,
-			width=width, click=self.gui.level_2_click)
+			width=width, click=self.gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		self.ddt.rect_s(rect, self.colours.box_text_border, 1 * self.gui.scale)
 
@@ -48001,12 +48027,13 @@ class RadioBox:
 		if (self.coll(rect) and self.gui.level_2_click) or (self.inp.key_tab_press and self.radio_field_active == 2):
 			self.radio_field_active = 1
 			self.inp.key_tab_press = False
+		field_mid = rect[1] + rect[3] / 2
 		if not self.radio_field_title.text and not (self.radio_field_active == 1 and self.gui.editline):
-			self.ddt.text((x + 14 * self.gui.scale, yy), _("Name / Title"), self.colours.box_text_label, 312)
+			self.ddt.text((x + 14 * self.gui.scale, field_mid), _("Name / Title"), self.colours.box_text_label, 312, anchor=TextAnchor.MIDDLE)
 		self.radio_field_title.draw(
-			x + 14 * self.gui.scale, yy, self.colours.box_input_text,
+			x + 14 * self.gui.scale, field_mid, self.colours.box_input_text,
 			active=self.radio_field_active == 1,
-			width=width, click=self.gui.level_2_click)
+			width=width, click=self.gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		self.ddt.rect_s(rect, self.colours.box_text_border, 1 * self.gui.scale)
 
@@ -48019,11 +48046,14 @@ class RadioBox:
 			self.radio_field_active = 2
 			self.inp.key_tab_press = False
 
+		field_mid = rect[1] + rect[3] / 2
 		if not self.radio_field.text and not (self.radio_field_active == 2 and self.gui.editline):
-			self.ddt.text((x + 14 * self.gui.scale, yy), _("Raw Stream URL http://example.stream:1234"), self.colours.box_text_label, 312)
+			self.ddt.text(
+				(x + 14 * self.gui.scale, field_mid), _("Raw Stream URL http://example.stream:1234"), self.colours.box_text_label, 312,
+				anchor=TextAnchor.MIDDLE)
 		self.radio_field.draw(
-			x + 14 * self.gui.scale, yy, self.colours.box_input_text, active=self.radio_field_active == 2,
-			width=width, click=self.gui.level_2_click)
+			x + 14 * self.gui.scale, field_mid, self.colours.box_input_text, active=self.radio_field_active == 2,
+			width=width, click=self.gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		yy += round(34 * self.gui.scale)
 		self.ddt.text((x + 10 * self.gui.scale, yy), _("Station image override"), self.colours.box_text_label, 312)
@@ -49487,11 +49517,12 @@ class AddMusicBox:
 				else:
 					ddt.bordered_rect(box, bg, self._mix(90), self._line_px)
 				text_x = left + round(10 * s)
+				field_mid = yy + field_h / 2
 				if not self._filter_box.text:
-					ddt.text((text_x, yy + round(6 * s)), _("Filter"), self._ink(110), 13, bg=bg)
+					ddt.text((text_x, field_mid), _("Filter"), self._ink(110), 13, bg=bg, anchor=TextAnchor.MIDDLE)
 				self._filter_box.draw(
-					text_x, yy + round(6 * s), self._ink(230), active=True, font=13,
-					width=inner - round(20 * s), click=self.click and self.coll(box))
+					text_x, field_mid, self._ink(230), active=True, font=13,
+					width=inner - round(20 * s), click=self.click and self.coll(box), anchor=TextAnchor.MIDDLE)
 			yy += field_h + round(8 * s)
 
 		items = self.filtered_items()
@@ -55179,7 +55210,7 @@ class RadioView:
 		search_gap = round(8 * s)
 		field_w = w - search_button_w - search_gap
 		field_rect = (x, search_y, field_w, round(30 * s))
-		search_text_y = search_y + round(6 * s)
+		search_text_y = field_rect[1] + field_rect[3] / 2
 		search_active = layer_interactive and not self.radiobox.active and not self.filter_open
 		if not self.tauon.glass_field(field_rect):
 			self.ddt.bordered_rect(field_rect, surface, border, max(1, round(s)))
@@ -55193,6 +55224,7 @@ class RadioView:
 				312,
 				max_w=field_w - round(18 * s),
 				bg=surface,
+				anchor=TextAnchor.MIDDLE,
 			)
 		self.radiobox.radio_field_search.draw(
 			x + round(10 * s),
@@ -55201,6 +55233,7 @@ class RadioView:
 			active=search_active,
 			width=field_w - round(16 * s),
 			click=self.inp.mouse_click and search_active,
+			anchor=TextAnchor.MIDDLE,
 		)
 		if search_active:
 			self.inp.input_text = ""
@@ -55369,7 +55402,7 @@ class RadioView:
 			self.ddt.bordered_rect(search_rect, surface, border, line)
 		if layer_interactive:
 			self.fields.add(search_rect)
-		search_text_y = search_y + round(6 * s)
+		search_text_y = search_rect[1] + search_rect[3] / 2
 		if not self.country_search.text and not self.gui.editline:
 			self.ddt.text(
 				(search_rect[0] + round(10 * s), search_text_y),
@@ -55378,6 +55411,7 @@ class RadioView:
 				312,
 				max_w=search_rect[2] - round(18 * s),
 				bg=surface,
+				anchor=TextAnchor.MIDDLE,
 			)
 		self.country_search.draw(
 			search_rect[0] + round(10 * s),
@@ -55386,6 +55420,7 @@ class RadioView:
 			active=layer_interactive,
 			width=search_rect[2] - round(16 * s),
 			click=self.inp.mouse_click and layer_interactive,
+			anchor=TextAnchor.MIDDLE,
 		)
 		return_pressed = layer_interactive and self.inp.key_return_press
 		if layer_interactive:
@@ -73430,9 +73465,10 @@ def main(holder: Holder) -> None:
 
 					tauon.rename_folder.draw(
 						x + 14 * gui.scale,
-						y + 41 * gui.scale,
+						folder_field[1] + folder_field[3] / 2,
 						input_colour,
 						width=300 * gui.scale,
+						anchor=TextAnchor.MIDDLE,
 					)
 
 					if not folder_glass:

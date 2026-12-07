@@ -54,3 +54,11 @@ class GuiMode(IntEnum):
 class QueueType(IntEnum):
 	TRACK = 0
 	ALBUM = 1
+
+
+class TextAnchor(IntEnum):
+	"""What the y given to TDraw.text() means."""
+	LEGACY = 0    # Baseline about 13px (scaled) below y, the old convention
+	BASELINE = 1  # y is the baseline
+	CAP = 2       # y is the top of a capital H
+	MIDDLE = 3    # y is where the middle of the capitals sits, to centre in a box

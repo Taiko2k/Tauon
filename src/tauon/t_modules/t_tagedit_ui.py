@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from PIL import Image
 
 from tauon.t_modules.t_draw import QuickThumbnail
+from tauon.t_modules.t_enums import TextAnchor
 from tauon.t_modules.t_extra import ColourRGBA, alpha_blend, rgb_add_hls, shooter
 from tauon.t_modules.t_lookup_cache import LookupCache
 from tauon.t_modules.t_musicbrainz_lookup import (
@@ -1320,24 +1321,27 @@ class TransEditBox:
 		filter_rect = (px + round(9 * scale), py + round(29 * scale), pw - round(18 * scale), round(23 * scale))
 		self._field(filter_rect, scale, self.colours.box_thumb_background)
 		filter_background = alpha_blend(self.colours.box_thumb_background, self.colours.box_background)
+		filter_mid = filter_rect[1] + filter_rect[3] / 2
 		if not self.scope_filter.text:
 			self.ddt.text(
-				(px + round(16 * scale), py + round(33 * scale)),
+				(px + round(16 * scale), filter_mid),
 				_("Filter by filename or title"),
 				self.label_colour,
 				11,
 				max_w=pw - round(32 * scale),
 				bg=filter_background,
+				anchor=TextAnchor.MIDDLE,
 			)
 		previous_background = self.ddt.text_background_colour
 		self.ddt.text_background_colour = filter_background
 		try:
 			self.scope_filter.draw(
 				px + round(12 * scale),
-				py + round(30 * scale),
+				filter_mid,
 				self.input_colour,
 				active=True,
 				width=pw - round(24 * scale),
+				anchor=TextAnchor.MIDDLE,
 			)
 		finally:
 			self.ddt.text_background_colour = previous_background
@@ -1883,20 +1887,22 @@ class TransEditBox:
 			self.active_field = index
 		box.draw(
 			x + round(4 * scale),
-			y + round(4 * scale),
+			rect[1] + rect[3] / 2,
 			self.input_colour,
 			active=self.input_enabled and self.active_field == index,
 			width=width - round(8 * scale) - control_width,
+			anchor=TextAnchor.MIDDLE,
 		)
 		mixed = self.value_lists[field] is None if field in VALUE_FIELDS else self.effective[field] is None
 		if not box.text and mixed:
 			self.ddt.text(
-				(x + round(5 * scale), y + round(4 * scale)),
+				(x + round(5 * scale), rect[1] + rect[3] / 2),
 				_("Different values"),
 				self.label_colour,
 				12,
 				max_w=width - round(10 * scale) - control_width,
 				bg=self.colours.box_background,
+				anchor=TextAnchor.MIDDLE,
 			)
 		if self._field_edited(field):
 			self._edited_outline(rect)
@@ -2151,10 +2157,11 @@ class TransEditBox:
 			self.key_active = True
 		self.new_key.draw(
 			add_x + round(3 * scale),
-			add_y + round(4 * scale),
+			rect[1] + rect[3] / 2,
 			self.input_colour,
 			active=self.input_enabled and self.key_active,
 			width=rect[2] - round(6 * scale),
+			anchor=TextAnchor.MIDDLE,
 		)
 		presets_open = self.presets_menu is not None and self.presets_menu.active
 		if self.draw.dropdown(
@@ -2402,8 +2409,8 @@ class TransEditBox:
 		self.fields.add(rect)
 		self._field(rect, scale, bg)
 		box.draw(
-			x + round(4 * scale), y + round(4 * scale), self.input_colour,
-			active=self.input_enabled, width=input_width - round(8 * scale))
+			x + round(4 * scale), rect[1] + rect[3] / 2, self.input_colour,
+			active=self.input_enabled, width=input_width - round(8 * scale), anchor=TextAnchor.MIDDLE)
 		if box.text != default and self.draw.button(
 			_("Default"), x + input_width + round(8 * scale), y, w=button_width, h=input_height,
 			press=self.input_enabled and self.inp.mouse_click,
