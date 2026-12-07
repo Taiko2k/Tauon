@@ -254,6 +254,9 @@ def discord_loop_entrypoint(main) -> None:
                 prefs.discord_keep_idle,
                 prefs.discord_atmrip_upload,
                 prefs.discord_litterbox_upload,
+                prefs.discord_art_musicbrainz,
+                prefs.discord_art_deezer,
+                prefs.discord_art_itunes,
             )
             force_update = prefs_sig != last_prefs_sig
             if force_update:
@@ -461,7 +464,7 @@ def discord_loop_entrypoint(main) -> None:
                     if state_now != PlayingState.URL_STREAM and not rapid_skip:
                         url = None
                         # None whenever the art isn't ours to publish or the
-                        # upload budget is spent, so CAA below is the fallback
+                        # upload budget is spent, so the online lookup below is the fallback
                         if prefs.discord_atmrip_upload:
                             try:
                                 url = get_atmrip_art_url(main, tr)

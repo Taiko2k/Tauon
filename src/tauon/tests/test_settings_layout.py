@@ -46,6 +46,7 @@ def settings() -> t_main.Over:
 	owner.settings_track_section_key = "section"
 	owner.settings_doc_origin = 0
 	owner.settings_flash_key = ""
+	owner.font_list_rect = None
 	owner.settings_flash_timer = SimpleNamespace(get=lambda: 99)
 	owner.settings_surveying = False
 	owner.settings_content_scroll = 0.0

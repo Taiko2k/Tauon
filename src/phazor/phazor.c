@@ -4090,6 +4090,15 @@ static inline int64_t mono_ns(void) {
 	return (int64_t) ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
+// Under buffer_lock. Forget what the old output played, e.g. once it has
+// drained before the device is reopened at another rate. Its anchors would
+// otherwise report the old track's end, scaled to the new rate, until the new
+// stream's first callback.
+static void heard_clear(void) {
+	heard_count = 0;
+	heard_next = 0;
+}
+
 // Under buffer_lock. Output frames [out_start, out_end) of this callback played
 // positions pos_start to pos_end.
 static void heard_note(int out_start, int out_end, int pos_start, int pos_end) {
@@ -4440,6 +4449,7 @@ int get_audio(int max_frames, float* buff) {
 		if (current_sample_rate > 0 && current_sample_rate != rate && position_count > 0) {
 			position_count = (int) (position_count * ((double) rate / current_sample_rate));
 		}
+		if (current_sample_rate != rate) heard_clear();
 		sample_rate_out = rate;
 		current_sample_rate = rate;
 		arm_pre_roll(rate);
@@ -5299,6 +5309,7 @@ void connect_pulse() {
 	}
 
 	buffer_lock();
+	if (current_sample_rate != sample_rate_out) heard_clear();
 	current_sample_rate = sample_rate_out;
 	#ifdef MINI
 		arm_pre_roll(current_sample_rate);
@@ -5422,7 +5433,10 @@ int load_next_inner() {
 	}
 	load_file_size = (off_t) bs_length();
 
-	if (memcmp(peak, "fLaC", 4) == 0) {
+	if (ext != NULL && (strcmp(ext, ".bin") == 0 || strcmp(ext, ".BIN") == 0)) {
+		// Headerless CD image from a CUE sheet; FFmpeg is told its format (#2481)
+		codec = FFMPEG;
+	} else if (memcmp(peak, "fLaC", 4) == 0) {
 		codec = FLAC;
 		//log_msg(LOG_INFO, "Detected flac");
 	} else if (memcmp(peak, "RIFF", 4) == 0) {
@@ -6147,6 +6161,9 @@ void pump_decode() {
 		reset_set_value = 0;
 		reset_set = false;
 		buff_reset();
+		buffer_lock();
+		heard_clear();
+		buffer_unlock();
 		if (dsd_active) {
 			pipe_set_samplerate = dsd_want_rate;
 			// Nothing about the PCM rate survives the switch, so make sure the
@@ -6206,6 +6223,9 @@ void pump_decode() {
 		fade_position = 0;
 		reset_set_value = 0;
 		buff_reset();
+		buffer_lock();
+		heard_clear();
+		buffer_unlock();
 		pipe_requested_rate = sample_rate_src;
 		pipe_set_samplerate = sample_rate_src;
 		// The buffer is empty here, so move both audio generation and position
@@ -7959,7 +7979,8 @@ EXPORT int get_spectrum(int n_bins, float* bins) {
 		float frame[PCM_SPEAKERS], analysis[2];
 		for (int c = 0; c < PCM_SPEAKERS; c++) frame[c] = pcm_buffer[c][base];
 		pcm_mixer_process(&spectrum_mixer, frame, pcm_mask[base], analysis);
-		rbuf[i] = analysis[0] * 0.5 * (1 - cos(2*3.1415926*i/samples));
+		// Mono mix of left and right
+		rbuf[i] = (analysis[0] + analysis[1]) * 0.25 * (1 - cos(2*3.1415926*i/samples));
 		i++;
 		base += 1;
 	}
@@ -8028,7 +8049,8 @@ EXPORT int get_spectrum_hires(int n_bins, float* bins) {
 		float frame[PCM_SPEAKERS], analysis[2];
 		for (int c = 0; c < PCM_SPEAKERS; c++) frame[c] = pcm_buffer[c][base];
 		pcm_mixer_process(&spectrum_mixer, frame, pcm_mask[base], analysis);
-		rbuf_hi[i] = analysis[0] * 0.5 * (1 - cos(2 * 3.1415926 * i / samples));
+		// Mono mix of left and right
+		rbuf_hi[i] = (analysis[0] + analysis[1]) * 0.25 * (1 - cos(2 * 3.1415926 * i / samples));
 		i++;
 		base += 1;
 	}

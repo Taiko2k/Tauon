@@ -47,7 +47,7 @@ from requests.models import PreparedRequest
 
 import tauon as tauon_package
 from tauon.t_modules.t_enums import PlayerState, PlayingState
-from tauon.t_modules.t_extra import Timer, describe_error, describe_http_status, shooter, tmp_cache_dir
+from tauon.t_modules.t_extra import Timer, describe_error, describe_http_status, ffmpeg_input_format, is_cdda_image, shooter, tmp_cache_dir
 from tauon.t_modules.t_replaygain import replaygain_multiplier
 from tauon.t_modules.t_tidal import is_manifest
 
@@ -219,6 +219,7 @@ class FFRun:
 		# float32 out: PHAzOR's mixing buffers are float, so this avoids a quantisation
 		# step and keeps sources deeper than 16 bit (DSD, 24 bit FLAC, hi-res ALAC) intact.
 		# WAV carries the channel layout FFmpeg settles on.
+		cmd += ffmpeg_input_format(uri.decode())
 		cmd += [
 			"-i", uri.decode(), "-vn", "-sn", "-dn", "-af", FFMPEG_LAYOUT_FILTER,
 			"-acodec", "pcm_f32le", "-f", "wav"]
@@ -2553,7 +2554,8 @@ def player4(tauon: Tauon) -> None:
 						target_path = path
 						target_growing = status == 1 and cachement.downloading is target_object
 
-				elif prefs.precache:
+				# A cached copy loses the .bin name FFmpeg needs to read a CD image raw
+				elif prefs.precache and not is_cdda_image(target_object.fullpath):
 					timer = Timer()
 					timer.set()
 					while True:

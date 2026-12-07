@@ -593,6 +593,21 @@ def hms_to_seconds(time_str: str) -> int:
 	return seconds
 
 
+# A CUE sheet's BINARY image: headerless CD audio, 2352 byte sectors at 75 a second
+CDDA_BYTES_PER_SECOND = 44100 * 2 * 2
+
+
+def is_cdda_image(path: str | Path) -> bool:
+	return str(path).lower().endswith(".bin")
+
+
+def ffmpeg_input_format(path: str | Path) -> list[str]:
+	"""FFmpeg input options for sources it can't probe, to go before -i."""
+	if is_cdda_image(path):
+		return ["-f", "s16le", "-ar", "44100", "-ac", "2"]
+	return []
+
+
 def get_filesize_string(file_bytes: int, rounding: int = 2) -> str:
 	"""Creates a string from number of bytes to X MB/kB etc with Locale adjustment"""
 	if not file_bytes:
@@ -1767,6 +1782,13 @@ def process_odat(nt: TrackFile, odat: str) -> None:
 
 def clean_string(s: str) -> str:
 	return s.encode("utf-8", "surrogatepass").decode("utf-8", "replace")
+
+
+def display_path(path: str) -> str:
+	"""A stored path (always "/" separated) as the user's OS writes it, for display or copying."""
+	if os.name == "nt":
+		return path.replace("/", "\\")
+	return path
 
 
 def uri_parse(s: str) -> str:

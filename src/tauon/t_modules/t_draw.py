@@ -22,12 +22,14 @@ import io
 import logging
 import math
 import re
+import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from PIL import Image, ImageFilter
 
 from tauon.t_modules import t_native as sdl3
+from tauon.t_modules.t_enums import TextAnchor
 from tauon.t_modules.t_extra import ColourRGBA, Timer, alpha_blend, coll_rect
 from tauon.t_modules.t_image import ImageData
 
@@ -63,6 +65,59 @@ from gi.repository import Pango, PangoCairo
 
 # Characters Pango starts a new paragraph at
 _PARAGRAPH_BREAK = re.compile("[\n\r\u2029]")
+
+
+def font_family_has_condensed(name: str) -> bool:
+	"""Whether an installed family has a face narrower than normal width."""
+	for family in PangoCairo.FontMap.get_default().list_families():
+		if family.get_name() == name:
+			return any(face.describe().get_stretch() < Pango.Stretch.NORMAL for face in family.list_faces())
+	return False
+
+
+class FontCatalogue:
+	"""Installed families that can set the interface text: ones that draw Latin
+	letters and digits themselves, leaving out hidden, symbol and other-script
+	fonts. Checking every family takes around half a second, so step() does it
+	a few at a time."""
+
+	def __init__(self) -> None:
+		self.families: list[tuple[str, bool]] = []  # (name, monospace), sorted by name
+		self.done = False
+		self._pending: list[Pango.FontFamily] | None = None
+		self._context: Pango.Context | None = None
+
+	def step(self, budget: float = 0.006) -> bool:
+		"""Check families for up to budget seconds. Returns True once all are in."""
+		if self.done:
+			return True
+		fontmap = PangoCairo.FontMap.get_default()
+		if self._pending is None:
+			self._pending = sorted(fontmap.list_families(), key=lambda f: f.get_name().casefold(), reverse=True)
+			self._context = fontmap.create_context()
+		end = time.perf_counter() + budget
+		while self._pending and time.perf_counter() < end:
+			family = self._pending.pop()
+			name = family.get_name()
+			if self._usable(fontmap, name):
+				self.families.append((name, family.is_monospace()))
+		if not self._pending:
+			self.done = True
+			self._context = None
+		return self.done
+
+	def _usable(self, fontmap: Pango.FontMap, name: str) -> bool:
+		if name.startswith(".") or "," in name:
+			return False
+		# set_family, as a parsed string would read trailing words like "Roman" as a style
+		desc = Pango.FontDescription()
+		desc.set_family(name)
+		desc.set_size(11 * Pango.SCALE)
+		font = fontmap.load_font(self._context, desc)
+		# A substitute coming back means the family can't be used by name
+		if font is None or font.describe().get_family() != name:
+			return False
+		return all(font.has_char(c) for c in "Aa0")
 
 # Font options a layout was set up for
 _TEXT_DEFAULT = 0
@@ -168,12 +223,22 @@ class TDraw:
 		# under it, like Aero's text glow, so text reads on bright surfaces
 		self.text_glow: tuple[ColourRGBA, float] | None = None
 		self._glow_cache: OrderedDict = OrderedDict()
+		# When set, a blur radius in px: text is drawn as a soft, out-of-focus copy
+		self.text_blur: float = 0
+		# Opacity multiplier for text (and its glow and shadow), 0 to 1
+		self.text_fade: float = 1.0
+		# Fractional px added to text's y, for smooth motion (textures are linear filtered)
+		self.text_y_offset: float = 0
+		self._blur_cache: OrderedDict = OrderedDict()
 		self.pretty_rect: tuple[int, int, int, int] | None = None
 		self.real_bg: bool = False
 		self.alpha_bg: bool = False
 		self.force_gray: bool = False
 		self.f_dict: dict[float, tuple[str, int, float]] = {}
 		self.font_desc_cache: dict[float, Pango.FontDescription] = {}
+		# Per font handle: (baseline Pango units, baseline px, cap height px), see font_metrics
+		self._font_metrics_cache: dict[float, tuple[int, int, int]] = {}
+		self._layout_baseline_units = 0  # set by get_y_offset
 		# Rendered-text textures, in LRU order (oldest first).
 		self.ttc: OrderedDict[
 			tuple[int, str, int, int, int, int, int, int, int, int],
@@ -344,6 +409,9 @@ class TDraw:
 
 		self.ttc.clear()
 		self.text_wh_cache.clear()
+		for so in self._blur_cache.values():
+			sdl3.destroy_texture(so[0])
+		self._blur_cache.clear()
 
 	def new_frame(self) -> None:
 		"""Resize the text-texture cache to fit the text on screen.
@@ -353,6 +421,10 @@ class TDraw:
 		last render, with 50% headroom, so everything visible stays cached
 		instead of thrashing against a fixed limit."""
 		self.max_text_texture_cache_items = int((self._frame_text_draws + self._tracklist_text_draws) * 1.5)
+		# Never carry a blur into the next frame if a draw was interrupted
+		self.text_blur = 0
+		self.text_fade = 1.0
+		self.text_y_offset = 0
 		self._frame_text_draws = 0
 		self._counting_tracklist = False
 
@@ -367,7 +439,75 @@ class TDraw:
 	def prime_font(self, name: str, size: float, user_handle: float, offset: int = 0) -> None:
 		self.f_dict[user_handle] = (name + " " + str(size * self.scale), offset, size * self.scale)
 		self.font_desc_cache[user_handle] = Pango.FontDescription(self.f_dict[user_handle][0])
+		self._font_metrics_cache.pop(user_handle, None)
 		self.text_wh_cache.clear()
+
+	def font_metrics(self, font: float) -> tuple[int, int, int]:
+		"""(baseline in Pango units, baseline px, cap height px) for a font handle.
+
+		The cap height is measured from a rendered H, so it includes hinting."""
+		cached = self._font_metrics_cache.get(font)
+		if cached is not None:
+			return cached
+		if font not in self.f_dict:
+			return 0, round(13 * self.scale), round(10 * self.scale)
+
+		layout = PangoCairo.create_layout(self.context)
+		layout.set_font_description(self._font_description(font))
+		layout.set_text("H", -1)
+		w, h = layout.get_pixel_size()
+		baseline_units = layout.get_baseline()
+		baseline = round(baseline_units / Pango.SCALE)
+		surf = cairo.ImageSurface(cairo.FORMAT_A8, max(1, w), max(1, h))
+		context = cairo.Context(surf)
+		PangoCairo.update_layout(context, layout)
+		PangoCairo.show_layout(context, layout)
+		surf.flush()
+		data = surf.get_data()
+		stride = surf.get_stride()
+		top = None
+		for row in range(min(baseline, h)):
+			if max(data[row * stride: row * stride + w]) >= 128:
+				top = row
+				break
+		surf.finish()
+		if top is None:
+			# Nothing over half coverage (tiny sizes): fall back to Pango's ink extents
+			ink, _logical = layout.get_pixel_extents()
+			top = ink.y
+		result = (baseline_units, baseline, max(1, baseline - top))
+		self._font_metrics_cache[font] = result
+		return result
+
+	def text_baseline(self, font: float, y: float, anchor: TextAnchor) -> int:
+		"""The whole-pixel baseline text() uses for y under anchor. Exact halves
+		round up the screen. LEGACY gives the baseline for text in the font itself."""
+		baseline_units, baseline, cap = self.font_metrics(font)
+		if anchor == TextAnchor.BASELINE:
+			return math.ceil(y - 0.5)
+		if anchor == TextAnchor.CAP:
+			return math.ceil(y + cap - 0.5)
+		if anchor == TextAnchor.MIDDLE:
+			return math.ceil(y + cap / 2 - 0.5)
+		return round(y) - round(round(baseline_units / 1000) - 13 * self.scale) + baseline
+
+	def cap_height(self, font: float) -> int:
+		return self.font_metrics(font)[2]
+
+	def caps_span(self, font: float, baseline: int, height: float) -> int:
+		"""Top of a band `height` tall centred on the capitals of text on baseline."""
+		return math.ceil(baseline - self.cap_height(font) / 2 - height / 2 - 0.5)
+
+	def caret_span(self, font: float, baseline: int) -> tuple[int, int]:
+		"""(top, height) of a text caret: the cap height plus a margin above and below."""
+		cap = self.cap_height(font)
+		pad = max(1, round(cap * 0.2))
+		return baseline - cap - pad, cap + pad * 2
+
+	def legacy_top_room(self, font: float) -> int:
+		"""How far a LEGACY text texture for font reaches above its y."""
+		baseline_units, baseline, _cap = self.font_metrics(font)
+		return baseline - self.text_baseline(font, 0, TextAnchor.LEGACY)
 
 	def _font_description(self, font: int) -> Pango.FontDescription:
 		cached = self.font_desc_cache.get(font)
@@ -466,7 +606,8 @@ class TDraw:
 			logging.exception(f"Exception in get_y_offset for: {text}")
 			self.layout.set_text(text.encode("utf-8", "replace").decode("utf-8"), -1)
 
-		y_off = self.layout.get_baseline() / 1000
+		self._layout_baseline_units = self.layout.get_baseline()
+		y_off = self._layout_baseline_units / 1000
 		y_off = round(round(y_off) - 13 * self.scale)  # 13 for compat with way text position used to work
 
 		return y_off
@@ -476,6 +617,9 @@ class TDraw:
 
 		if sd[3]:
 			self.was_truncated = True
+
+		# Callers reset y on every draw, so the shift doesn't accumulate
+		sd[0].y += self.text_y_offset
 
 		if align == 1:
 			sd[0].x = round(x) - sd[0].w
@@ -522,7 +666,9 @@ class TDraw:
 		key: tuple[int, str, int, int, int, int, int, int, int, int] | None = None,
 		centre: bool = False,
 		line_gap: int = 0,
+		baseline: int | None = None,
 	) -> int:
+		"""baseline: when set, where the text's baseline goes, in place of location's y."""
 		# perf.set()
 		force_cache = False
 		if key:
@@ -547,7 +693,7 @@ class TDraw:
 
 		if self.pretty_rect:
 			w, h = self.get_text_wh(text, font, max_x, wrap, line_gap)
-			quick_box = [x, y, w, h]
+			quick_box = [x, y if baseline is None else baseline - self.font_metrics(font)[1], w, h]
 
 			if align == 1:
 				quick_box[0] = x - quick_box[2]
@@ -588,7 +734,7 @@ class TDraw:
 			sd = self.ttc.get(key)
 			if sd:
 				sd[0].x = round(x)
-				sd[0].y = round(y) - sd[2]
+				sd[0].y = round(y) - sd[2] if baseline is None else baseline - sd[4]
 
 				self.__render_text(sd, x, y, range_top, range_height, align)
 				self.ttc.move_to_end(key)
@@ -618,10 +764,14 @@ class TDraw:
 		layout = None
 		c = None
 		y_off = 0
+		text_baseline = 0
 
 		try:
 			if real_bg:
-				box = sdl3.Rect(x, y - self.get_y_offset(text, font, max_x, wrap), w, h)
+				box_y = y - self.get_y_offset(text, font, max_x, wrap)
+				if baseline is not None:
+					box_y = baseline - round(self._layout_baseline_units / Pango.SCALE)
+				box = sdl3.Rect(x, box_y, w, h)
 
 				if align == 1:
 					box.x = x - box.w
@@ -713,8 +863,10 @@ class TDraw:
 
 			# logging.info(layout.get_direction(0))
 
-			y_off = layout.get_baseline() / 1000
+			baseline_units = layout.get_baseline()
+			y_off = baseline_units / 1000
 			y_off = round(round(y_off) - 13 * self.scale)  # 13 for compat with way text position used to work
+			text_baseline = round(baseline_units / Pango.SCALE)
 
 			PangoCairo.show_layout(context, layout)
 
@@ -754,9 +906,9 @@ class TDraw:
 		dst = sdl3.FRect(round(x), round(y))
 		dst.w = round(w)
 		dst.h = round(h)
-		dst.y = round(y) - y_off
+		dst.y = round(y) - y_off if baseline is None else baseline - text_baseline
 
-		pack = [dst, c, y_off, self.was_truncated]
+		pack = [dst, c, y_off, self.was_truncated, text_baseline]
 		texture_cached = False
 
 		try:
@@ -790,23 +942,37 @@ class TDraw:
 		real_bg: bool = False,
 		key: tuple[int, str, int, int, int, int, int, int, int, int] | None = None,
 		line_gap: int = 0,
+		anchor: TextAnchor = TextAnchor.LEGACY,
 	) -> int | None:
-		"""line_gap: extra pixels between wrapped rows (align 4 and 5 only)."""
+		"""line_gap: extra pixels between wrapped rows (align 4 and 5 only).
+		anchor: what location's y means; wrapped text anchors on its first line."""
 		# logging.info((text, font))
 
 		if not text:
 			return 0
+
+		baseline = None if anchor == TextAnchor.LEGACY else self.text_baseline(font, location[1], anchor)
 
 		max_w = max(1, max_w)
 
 		if bg is None:
 			bg = self.text_background_colour
 
+		fade = max(0.0, self.text_fade)
+		if fade < 1:
+			colour = ColourRGBA(colour.r, colour.g, colour.b, round(colour.a * fade))
+
+		if self.text_blur > 0:
+			return self.__draw_text_blurred(location, text, colour, font, max_w, line_gap, self.text_blur, baseline)
+
 		# Under everything: the glow, then the shadow (neither drawn for the other)
 		glow = self.text_glow
 		if glow is not None and (len(location) < 3 or location[2] in (0, 1, 2)):
 			align = location[2] if len(location) > 2 else 0
-			self.__draw_text_glow(location[0], location[1], text, font, max_w, align, *glow)
+			glow_colour, radius = glow
+			if fade < 1:
+				glow_colour = ColourRGBA(glow_colour.r, glow_colour.g, glow_colour.b, round(glow_colour.a * fade))
+			self.__draw_text_glow(location[0], location[1], text, font, max_w, align, glow_colour, radius, baseline)
 		if self.text_shadow is not None:
 			shadow = self.text_shadow
 			self.text_shadow = None
@@ -814,7 +980,7 @@ class TDraw:
 			try:
 				drop = max(1, round(self.scale))
 				self.text((location[0], location[1] + drop, *location[2:]), text, shadow, font,
-					max_w, bg, range_top, range_height, real_bg, None, line_gap)
+					max_w, bg, range_top, range_height, real_bg, None, line_gap, anchor)
 			finally:
 				self.text_shadow = shadow
 				self.text_glow = glow
@@ -848,12 +1014,90 @@ class TDraw:
 					range_height=range_height,
 					centre=location[2] == 5,
 					line_gap=line_gap,
+					baseline=baseline,
 				)
 
-		return self.__draw_text_cairo(location, text, colour, font, max_w, bg, align, real_bg=real_bg, key=key)
+		return self.__draw_text_cairo(location, text, colour, font, max_w, bg, align, real_bg=real_bg, key=key, baseline=baseline)
+
+	def __draw_text_blurred(
+		self, location: list[int], text: str, colour: ColourRGBA, font: int, max_w: int, line_gap: int, radius: float,
+		baseline: int | None = None,
+	) -> int:
+		"""text() under text_blur: the glyphs rasterised, blurred and drawn see-through."""
+		align = location[2] if len(location) > 2 else 0
+		wrap = align in (4, 5)
+		max_x = round((location[3] if wrap else max_w) + 12)
+		if not wrap:
+			line_gap = 0
+		key = (text, font, max_x, align, line_gap, colour.r, colour.g, colour.b, colour.a, round(radius * 4))
+		b = self._blur_cache.get(key)
+		if b is None:
+			b = self.__make_text_blurred(text, font, max_x, wrap, align == 5, line_gap, colour, radius)
+			if b is None:
+				return 0
+			self._blur_cache[key] = b
+			while len(self._blur_cache) > 160:
+				_k, old = self._blur_cache.popitem(last=False)
+				sdl3.destroy_texture(old[0])
+		else:
+			self._blur_cache.move_to_end(key)
+		tex, bw, bh, pad, y_off, w, h, text_baseline = b
+		dx = round(location[0])
+		if align == 1:
+			dx -= w
+		elif align == 2:
+			dx -= int(w / 2)
+		top = round(location[1]) - y_off if baseline is None else baseline - text_baseline
+		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, top - pad + self.text_y_offset, bw, bh))
+		return h if wrap else w
+
+	def __make_text_blurred(
+		self, text: str, font: int, max_x: int, wrap: bool, centre: bool, line_gap: int, colour: ColourRGBA, radius: float,
+	):
+		if font not in self.f_dict:
+			return None
+		wh = self.get_text_wh(text, font, max_x, wrap, line_gap)
+		if not wh or wh[0] < 1:
+			return None
+		w, h = wh[0], wh[1] + 4
+		if wrap:
+			w = max_x + 1
+		pad = math.ceil(radius * 2.5) + 1
+		bw, bh = w + pad * 2, h + pad * 2
+		surf = cairo.ImageSurface(cairo.FORMAT_A8, bw, bh)
+		ctx = cairo.Context(surf)
+		layout = PangoCairo.create_layout(ctx)
+		layout.set_auto_dir(False)
+		layout.set_font_description(self._font_description(font))
+		layout.set_spacing(round(line_gap) * Pango.SCALE)
+		layout.set_ellipsize(Pango.EllipsizeMode.END)
+		layout.set_width(max_x * Pango.SCALE)
+		if wrap:
+			layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+			layout.set_height(h * Pango.SCALE + round(400000 * self.scale))
+		else:
+			layout.set_height(-1)
+		layout.set_alignment(Pango.Alignment.CENTER if centre else Pango.Alignment.LEFT)
+		layout.set_text(text.encode("utf-8", "replace").decode(), -1)
+		y_off = round(round(layout.get_baseline() / 1000) - 13 * self.scale)
+		text_baseline = round(layout.get_baseline() / Pango.SCALE)
+		ctx.move_to(pad, pad)
+		PangoCairo.show_layout(ctx, layout)
+		surf.flush()
+		mask = Image.frombuffer("L", (bw, bh), bytes(surf.get_data()), "raw", "L", surf.get_stride(), 1).copy()
+		surf.finish()
+		mask = mask.filter(ImageFilter.GaussianBlur(radius))
+		k = colour.a / 255
+		img = Image.new("RGBA", (bw, bh), (colour.r, colour.g, colour.b, 0))
+		img.putalpha(mask.point(lambda v: min(255, round(v * k))))
+		tex = sdl3.create_texture_from_rgba(self.renderer, bw, bh, img.tobytes())
+		sdl3.set_texture_blend_mode(tex, sdl3.SDL_BLENDMODE_BLEND)
+		# See __make_text_glow: never identity mods
+		sdl3.set_texture_color_mod(tex, 255, 255, 254)
+		return tex, bw, bh, pad, y_off, w, h, text_baseline
 
 	def __draw_text_glow(self, x: float, y: float, text: str, font: int, max_w: int, align: int,
-			colour: ColourRGBA, radius: float) -> None:
+			colour: ColourRGBA, radius: float, baseline: int | None = None) -> None:
 		"""The text_glow halo for one line of text, placed to match it."""
 		max_x = round(max_w + 12)
 		key = (max_x, text, font, colour.r, colour.g, colour.b, colour.a, round(radius * 4))
@@ -868,13 +1112,14 @@ class TDraw:
 				sdl3.destroy_texture(old[0])
 		else:
 			self._glow_cache.move_to_end(key)
-		tex, gw, gh, pad, y_off, w = g
+		tex, gw, gh, pad, y_off, w, text_baseline = g
 		dx = round(x)
 		if align == 1:
 			dx -= w
 		elif align == 2:
 			dx -= int(w / 2)
-		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, round(y) - y_off - pad, gw, gh))
+		top = round(y) - y_off if baseline is None else baseline - text_baseline
+		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, top - pad + self.text_y_offset, gw, gh))
 
 	def __make_text_glow(self, text: str, font: int, max_x: int, colour: ColourRGBA, radius: float):
 		"""Rasterise the glyphs (thickened a little so the halo fills in behind
@@ -897,6 +1142,7 @@ class TDraw:
 		layout.set_height(-1)
 		layout.set_text(text.encode("utf-8", "replace").decode(), -1)
 		y_off = round(round(layout.get_baseline() / 1000) - 13 * self.scale)
+		text_baseline = round(layout.get_baseline() / Pango.SCALE)
 		ctx.move_to(pad, pad)
 		PangoCairo.layout_path(ctx, layout)
 		ctx.set_line_width(max(1.0, radius * 0.8))
@@ -915,7 +1161,7 @@ class TDraw:
 		# Never identity mods: SDL's software renderer then writes opaque
 		# alpha into transparent targets (the cached tracklist)
 		sdl3.set_texture_color_mod(tex, 255, 255, 254)
-		return tex, gw, gh, pad, y_off, w
+		return tex, gw, gh, pad, y_off, w, text_baseline
 
 	def get_wrapped_lines(self, text: str, font: int, max_x: int) -> list[str]:
 		"""Preserve paragraph separators while splitting rendered lines."""

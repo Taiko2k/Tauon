@@ -150,7 +150,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 	GridGalleryWidget,
 	draw_layout_glyph,
 )
-from tauon.t_modules.t_draw import QuickThumbnail, TDraw  # noqa: E402
+from tauon.t_modules.t_draw import FontCatalogue, QuickThumbnail, TDraw, font_family_has_condensed  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
 from tauon.t_modules.t_text_input import TextInputFocus, key_text  # noqa: E402
@@ -169,8 +169,10 @@ from tauon.t_modules.t_enums import (  # noqa: E402
 	PlayingState,
 	QueueType,
 	StopMode,
+	TextAnchor,
 )
 from tauon.t_modules.t_extra import (  # noqa: E402
+	CDDA_BYTES_PER_SECOND,
 	ColourGenCache,
 	ColourRGBA,
 	FPSCounter,
@@ -193,6 +195,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	colour_value,
 	commonprefix,
 	contrast_ratio,
+	display_path,
 	ensure_contrast,
 	d_date_display,
 	describe_error,
@@ -227,6 +230,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	hms_to_seconds,
 	hsl_to_rgb,
 	hue_matched,
+	is_cdda_image,
 	is_grey,
 	is_http_url,
 	is_light,
@@ -262,6 +266,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 from tauon.t_modules.t_window_state import WINDOW_STATE_FILENAME, WindowState, serialize_window_state
 from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
+from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
 from tauon.t_modules.t_atmrip import AtmRipCache  # noqa: E402
 from tauon.t_modules.t_litterbox import LitterboxCache, get_uploaded_art_url  # noqa: E402
 from tauon.t_modules.t_locale import get_translation_languages  # noqa: E402
@@ -778,6 +783,18 @@ class DConsole:
 			self.show = True
 			self.fps.reset()
 
+# Tracklist font handles: base + the Font size setting (about px at 1x)
+TRACKLIST_FONT = 7000
+TRACKLIST_TITLE_FONT = 7100
+TRACKLIST_BOLD_FONT = 7200
+TRACKLIST_FONT_SIZES = range(10, 21)
+
+
+def tracklist_font_pt(size: int) -> float:
+	"""Point size for a tracklist Font size setting: 0.75pt (1px) per step, 15 = 11pt."""
+	return 11 + (size - 15) * 0.75
+
+
 class GuiVar:
 	"""Use to hold any variables for use in relation to UI"""
 
@@ -1099,7 +1116,10 @@ class GuiVar:
 
 		self.playlist_row_height:    int = 16
 		self.playlist_text_offset: float = 0
-		self.row_font_size:          int = 13
+		self.row_font_px:            int = 15
+		self.row_font_size:          int = TRACKLIST_FONT + 15
+		self.row_title_font:         int = TRACKLIST_TITLE_FONT + 15
+		self.row_bold_font:          int = TRACKLIST_BOLD_FONT + 15
 		self.compact_bar: bool = False
 		self.tracklist_texture_rect: sdl3.FRect = tracklist_texture_rect
 		self.tracklist_texture = tracklist_texture
@@ -1109,7 +1129,6 @@ class GuiVar:
 		self.theme_temp_current = -1
 
 		self.pl_title_y_offset = 0
-		self.pl_title_font_offset = -1
 
 		self.playlist_box_d_click = -1
 
@@ -8534,11 +8553,15 @@ class ThumbTracks:
 			with Image.open(source_image) as im:
 				if im.mode != "RGB":
 					im = im.convert("RGB")
-				im.thumbnail((512, 512), Image.Resampling.LANCZOS)
-				width, height = im.size
+				# The Flatpak notification portal drops icons that aren't square or exceed 512px (#2479)
+				side = min(im.width, im.height)
+				left = (im.width - side) // 2
+				top = (im.height - side) // 2
+				size = min(side, 512)
+				im = im.resize((size, size), Image.Resampling.LANCZOS, box=(left, top, left + side, top + side))
 				data = im.tobytes()
 			source_image.close()
-			return GdkPixbuf.Pixbuf.new_from_data(data, GdkPixbuf.Colorspace.RGB, False, 8, width, height, width * 3)
+			return GdkPixbuf.Pixbuf.new_from_data(data, GdkPixbuf.Colorspace.RGB, False, 8, size, size, size * 3)
 		except Exception:
 			logging.exception("Error create pixbuf of album art")
 			return None
@@ -8902,6 +8925,7 @@ class Tauon:
 		self.aero:                                      Aero = Aero(self)
 		self.album_art_gen:                         AlbumArt = self.style_overlay.album_art_gen
 		self.litterbox:                      LitterboxCache = LitterboxCache(self.user_directory)
+		self.art_catalogue:                    ArtCatalogue = ArtCatalogue(self.t_agent)
 		self.atmrip:                           AtmRipCache = AtmRipCache(self.user_directory)
 		self.tool_tip:                               ToolTip = ToolTip(tauon=self)
 		self.tool_tip2:                              ToolTip = ToolTip(tauon=self)
@@ -10041,15 +10065,75 @@ class Tauon:
 		self.prefs.lyrics_word_estimate ^= True
 		self.gui.request_frame()
 
+	def toggle_lyrics_blur(self, _ref: object = None) -> None:
+		self.prefs.lyrics_blur ^= True
+		self.gui.request_frame()
+
+	def toggle_lyrics_glide(self, _ref: object = None) -> None:
+		self.prefs.lyrics_glide ^= True
+		self.gui.request_frame()
+
+	def lyrics_blur_on(self) -> bool:
+		"""Distant synced lines blur only under Candy Factory, where the setting is offered."""
+		return bool(self.prefs.aero) and self.prefs.lyrics_blur
+
+	def lyrics_blur_radius(self, distance: int) -> float:
+		"""Blur for a synced line this many lines from the active one (#2474)."""
+		if distance <= 0:
+			return 0
+		# An even ramp over six lines, so no step between neighbours stands out
+		return 1.6 * min(distance, 6) / 6 * self.gui.scale
+
+	def lyrics_fade(self, distance: int) -> float:
+		"""Opacity for a synced line: faded, more so further from the active one."""
+		if distance <= 0:
+			return 1.0
+		return 0.5 - 0.3 * min(distance, 6) / 6
+
 	def set_lyrics_reading(self, mode: str) -> None:
 		"""Pick how Japanese lyrics are shown; it stays for later tracks too."""
 		if mode in READING_MODES and mode != self.prefs.lyrics_reading:
 			self.prefs.lyrics_reading = mode
 			self.tauon_lyrics_relayout()
 
+	def font_stacks(self) -> tuple[str, str, str, str, str]:
+		"""Pango font strings for regular, medium, bold, condensed and condensed bold
+		text: tauon.conf's, led by the family picked in settings unless that's off."""
+		prefs = self.prefs
+		stacks = (
+			prefs.linux_font, prefs.linux_font_semibold, prefs.linux_font_bold,
+			prefs.linux_font_condensed, prefs.linux_font_condensed_bold)
+		family = prefs.ui_font_family.strip()
+		if prefs.use_custom_fonts or not family:
+			return stacks
+		# Followed by a comma, so Pango won't read a last word like "Roman" as a style.
+		# The condensed slots keep Noto Sans unless the family has a narrow face.
+		lead = family + ", "
+		condensed = font_family_has_condensed(family)
+		return tuple(lead + stack if i < 3 or condensed else stack for i, stack in enumerate(stacks))
+
+	def set_ui_font(self, family: str) -> None:
+		"""Switch the interface font family ("" for the default) and redraw with it."""
+		if family == self.prefs.ui_font_family:
+			return
+		self.prefs.ui_font_family = family
+		self.reload_fonts()
+
+	def reload_fonts(self) -> None:
+		self.prime_fonts()
+		self.ddt.clear_text_cache()
+		# Popups share the font handles but keep their own rendered text
+		for popup in (self.tip_popup, self.menu_popup, self.submenu_popup):
+			if popup is not None and popup.ddt is not None:
+				popup.ddt.clear_text_cache()
+		self.gui.update_layout = True
+		self.gui.request_tracklist_redraw()
+		self.gui.request_frame()
+
 	def prime_fonts(self) -> None:
 		self.lyric_fonts.clear()
-		standard_font = self.prefs.linux_font
+		regular, medium, bold, condensed, condensed_bold = self.font_stacks()
+		standard_font = regular
 		# if self.windows:
 		#	 standard_font = self.prefs.linux_font + ", Sans"  # The CJK ones dont appear to be working
 		self.ddt.prime_font(standard_font, 8, 9)
@@ -10071,7 +10155,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 9, 412)
 		self.ddt.prime_font(standard_font, 10, 413)
 
-		standard_font = self.prefs.linux_font_semibold
+		standard_font = medium
 		# if self.windows:
 		#	 standard_font = self.prefs.linux_font_semibold + ", Noto Sans Med, Sans" #, Noto Sans CJK JP Medium, Noto Sans CJK Medium, Sans"
 
@@ -10088,7 +10172,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 13, 319)
 		self.ddt.prime_font(standard_font, 24, 330)
 
-		standard_font = self.prefs.linux_font_bold
+		standard_font = bold
 		# if self.windows:
 		#	 standard_font = self.prefs.linux_font_bold + ", Noto Sans, Sans Bold"
 
@@ -10106,7 +10190,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 20, 220)
 		self.ddt.prime_font(standard_font, 25, 228)
 
-		standard_font = self.prefs.linux_font_condensed
+		standard_font = condensed
 		# if self.windows:
 		#	 standard_font = "Noto Sans ExtCond, Sans"
 		self.ddt.prime_font(standard_font, 10, 413)
@@ -10114,7 +10198,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 12, 415)
 		self.ddt.prime_font(standard_font, 13, 416)
 
-		standard_font = self.prefs.linux_font_condensed_bold  # "Noto Sans, ExtraCondensed Bold"
+		standard_font = condensed_bold  # "Noto Sans, ExtraCondensed Bold"
 		# if self.windows:
 		#	 standard_font = "Noto Sans ExtCond, Sans Bold"
 		# self.ddt.prime_font(standard_font, 9, 512)
@@ -10122,6 +10206,13 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 11, 514)
 		self.ddt.prime_font(standard_font, 12, 515)
 		self.ddt.prime_font(standard_font, 13, 516)
+
+		# Tracklist rows and album titles, one evenly spaced size per setting step
+		for size in TRACKLIST_FONT_SIZES:
+			pt = tracklist_font_pt(size)
+			self.ddt.prime_font(regular, pt, TRACKLIST_FONT + size)
+			self.ddt.prime_font(regular, pt - 1, TRACKLIST_TITLE_FONT + size)
+			self.ddt.prime_font(bold, pt, TRACKLIST_BOLD_FONT + size)
 
 		qw, qh = self.ddt.get_text_wh("Q", self.touch_input_tracker.font, 3000)
 		self.touch_input_tracker.Q_halfwidth = round(qw/2)
@@ -10873,6 +10964,19 @@ class Tauon:
 			return self.custom.has_visible_widget("playback_panel_feux")
 		return self.prefs.feux_panel
 
+	def waveform_bar_showing(self) -> bool:
+		"""Whether a playback panel that can draw a seek bar waveform is on
+		screen: the Feux panel, or under Candy Factory either of its bars."""
+		if self.aero.active and not self.prefs.shuffle_lock:
+			if self.gui.custom_mode:
+				return self.custom.has_visible_widget("playback_panel") or self.feux_panel_showing()
+			return True
+		return self.feux_panel_showing()
+
+	def waveform_showing(self) -> bool:
+		"""Whether the seek bar waveform is on screen (and worth scanning for)."""
+		return self.prefs.feux_panel_waveform and self.waveform_bar_showing()
+
 	def toggle_feux_art(self) -> None:
 		"""Show or hide the Feux panel's cover art. The title and artist fall
 		back against the panel's left edge while it is hidden."""
@@ -11222,7 +11326,7 @@ class Tauon:
 			return
 
 		if len(target_base) < 4:
-			self.show_message(_("Safety interrupt! The source path seems oddly short."), target_base, mode="error")
+			self.show_message(_("Safety interrupt! The source path seems oddly short."), display_path(target_base), mode="error")
 			return
 
 		protect = ("", "Documents", "Music", "Desktop", "Downloads")
@@ -11234,7 +11338,7 @@ class Tauon:
 				return
 
 		if directory_size(move_folder) > 3000000000:
-			self.show_message(_("Folder size safety limit reached! (3GB)"), move_folder, mode="warning")
+			self.show_message(_("Folder size safety limit reached! (3GB)"), display_path(move_folder), mode="warning")
 			return
 
 		# Use target folder if it already is an artist folder
@@ -11291,7 +11395,7 @@ class Tauon:
 		load_order.notify = True
 		load_order.playlist = track_ref.playlist_id
 		self.load_orders.append(copy.deepcopy(load_order))
-		self.show_message(_("Rescanning folder…"), self.pctl.get_track(track_ref.track_id).parent_folder_path, mode="info")
+		self.show_message(_("Rescanning folder…"), display_path(self.pctl.get_track(track_ref.track_id).parent_folder_path), mode="info")
 
 	def re_import3(self, stem) -> None:
 		p = None
@@ -11310,7 +11414,7 @@ class Tauon:
 		load_order.notify = True
 		load_order.playlist = self.pctl.multi_playlist[self.pctl.active_playlist_viewing].uuid_int
 		self.load_orders.append(copy.deepcopy(load_order))
-		self.show_message(_("Rescanning folder…"), stem, mode="info")
+		self.show_message(_("Rescanning folder…"), display_path(stem), mode="info")
 
 	def collapse_tree_deco(self) -> Decorator:
 		pl_id = self.tree_view_box.get_pl_id()
@@ -14841,15 +14945,15 @@ class Tauon:
 				logging.info(f"Upper folder is: {upper}")
 
 				if len(move_path) < 4:
-					self.show_message(_("Safety interrupt! The source path seems oddly short."), move_path, mode="error")
+					self.show_message(_("Safety interrupt! The source path seems oddly short."), display_path(move_path), mode="error")
 					return
 
 				if not os.path.isdir(upper):
-					self.show_message(_("The target directory is missing!"), upper, mode="warning")
+					self.show_message(_("The target directory is missing!"), display_path(upper), mode="warning")
 					return
 
 				if not os.path.isdir(move_path):
-					self.show_message(_("The source directory is missing!"), move_path, mode="warning")
+					self.show_message(_("The source directory is missing!"), display_path(move_path), mode="warning")
 					return
 
 				protect = ("", "Documents", "Music", "Desktop", "Downloads")
@@ -14860,11 +14964,11 @@ class Tauon:
 						return
 
 				if directory_size(move_path) > 3000000000:
-					self.show_message(_("Folder size safety limit reached! (3GB)"), move_path, mode="warning")
+					self.show_message(_("Folder size safety limit reached! (3GB)"), display_path(move_path), mode="warning")
 					return
 
 				if len(next(os.walk(move_path))[2]) > max(20, len(to_move) * 2):
-					self.show_message(_("Safety interrupt! The source folder seems to have many files."), move_path, mode="warning")
+					self.show_message(_("Safety interrupt! The source folder seems to have many files."), display_path(move_path), mode="warning")
 					return
 
 				artist = move_track.artist
@@ -15052,7 +15156,7 @@ class Tauon:
 		self.remove_deleted_tracks({t for t, tr in tracks.items() if not tr.is_network and tr.fullpath in gone}, pl_id)
 		if len(removed) < len(paths):
 			if len(paths) == 1:
-				self.show_message(_("Error deleting file"), paths[0], mode="error")
+				self.show_message(_("Error deleting file"), display_path(paths[0]), mode="error")
 			else:
 				self.show_message(
 					_("Error deleting one or more files"),
@@ -15682,9 +15786,9 @@ class Tauon:
 
 			if not os.path.exists(old):
 				if force:
-					self.show_message(_("Folder deleted."), old, mode="done")
+					self.show_message(_("Folder deleted."), display_path(old), mode="done")
 				else:
-					self.show_message(_("Folder sent to trash."), old, mode="done")
+					self.show_message(_("Folder sent to trash."), display_path(old), mode="done")
 			else:
 				self.show_message(_("Hmm, it's still there"), old, mode="error")
 
@@ -16966,6 +17070,11 @@ class Tauon:
 			or self.prefs.enable_lb or self.prefs.maloja_enable)
 
 	def get_album_art_url(self, tr: TrackClass) -> str | None:
+		"""A public URL of the track's album cover, for Discord rich presence.
+
+		Only asks the services switched on in the Discord album art settings.
+		"""
+		prefs = self.prefs
 		artist = tr.album_artist
 		if not tr.album:
 			return None
@@ -16973,40 +17082,64 @@ class Tauon:
 			artist = tr.artist
 		if not artist:
 			return None
+		tagged = bool(tr.musicbrainz_albumid or tr.musicbrainz_releasegroupid)
 
-		# Embedded MBIDs are the most accurate source, check first
-		release_id = tr.musicbrainz_albumid
-		release_group_id = tr.musicbrainz_releasegroupid
+		# Tagged MBIDs identify the exact release, so they go first
+		if tagged and prefs.discord_art_musicbrainz:
+			url = self.caa_art_url(artist, tr.album, tr.musicbrainz_albumid, tr.musicbrainz_releasegroupid)
+			if url:
+				return url
+
+		services = set()
+		if prefs.discord_art_deezer:
+			services.add("deezer")
+		if prefs.discord_art_itunes:
+			services.add("itunes")
+		if services:
+			try:
+				url = self.art_catalogue.find(artist, tr.album, services)
+			except Exception:
+				logging.exception("Catalogue art lookup failed")
+				url = None
+			if url:
+				return url
+
+		if tagged or not prefs.discord_art_musicbrainz:
+			return None
+		return self.caa_art_url(artist, tr.album, None, None)
+
+	def caa_art_url(self, artist: str, album: str, release_id: str | None, release_group_id: str | None) -> str | None:
+		"""Cover Art Archive art by MBID, searching MusicBrainz by name without one."""
 		had_embedded_mbid = bool(release_id or release_group_id)
+		cache_key = (artist, album)
 
 		# If no embedded MBIDs, fall back to the name-based cache
 		if not had_embedded_mbid:
-			cache_key = (artist, tr.album)
 			if cache_key in self.pctl.album_mbid_release_cache or cache_key in self.pctl.album_mbid_release_group_cache:
 				release_id = self.pctl.album_mbid_release_cache.get(cache_key)
 				release_group_id = self.pctl.album_mbid_release_group_cache.get(cache_key)
 				if release_id is None and release_group_id is None:
 					return None
 
+		# Name search hits stay in the cache only: they are a guess, so they
+		# must not be written onto the track as if they were tagged MBIDs
 		if not release_group_id:
 			try:
-				s = musicbrainz_call(musicbrainzngs.search_release_groups, tr.album, artist=artist, limit=1)
+				s = musicbrainz_call(musicbrainzngs.search_release_groups, album, artist=artist, limit=1)
 				release_group_id = s["release-group-list"][0]["id"]
-				tr.musicbrainz_releasegroupid = release_group_id
 			except Exception:
 				logging.exception("Error lookup mbid for discord")
 				if not had_embedded_mbid:
-					self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = None
+					self.pctl.album_mbid_release_group_cache[cache_key] = None
 
 		if not release_id:
 			try:
-				s = musicbrainz_call(musicbrainzngs.search_releases, tr.album, artist=artist, limit=1)
+				s = musicbrainz_call(musicbrainzngs.search_releases, album, artist=artist, limit=1)
 				release_id = s["release-list"][0]["id"]
-				tr.musicbrainz_albumid = release_id
 			except Exception:
 				logging.exception("Error lookup mbid for discord")
 				if not had_embedded_mbid:
-					self.pctl.album_mbid_release_cache[(artist, tr.album)] = None
+					self.pctl.album_mbid_release_cache[cache_key] = None
 
 		image_data = None
 		final_id = None
@@ -17026,7 +17159,7 @@ class Tauon:
 				final_id = release_group_id
 			except (requests.RequestException, ValueError):
 				logging.exception("No image found for release group")
-				self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = None
+				self.pctl.album_mbid_release_group_cache[cache_key] = None
 			except Exception:
 				logging.exception("Unknown error finding image for release group")
 
@@ -17045,15 +17178,15 @@ class Tauon:
 				final_id = release_id
 			except (requests.RequestException, ValueError):
 				logging.exception("No image found for album id")
-				self.pctl.album_mbid_release_cache[(artist, tr.album)] = None
+				self.pctl.album_mbid_release_cache[cache_key] = None
 			except Exception:
 				logging.exception("Unknown error getting image found for album id")
 
 		if image_data:
 			for image in image_data["images"]:
 				if image.get("front") and ("250" in image["thumbnails"] or "small" in image["thumbnails"]):
-					self.pctl.album_mbid_release_cache[(artist, tr.album)] = release_id
-					self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = release_group_id
+					self.pctl.album_mbid_release_cache[cache_key] = release_id
+					self.pctl.album_mbid_release_group_cache[cache_key] = release_group_id
 
 					url = image["thumbnails"].get("250")
 					if url is None:
@@ -17066,8 +17199,8 @@ class Tauon:
 						self.pctl.mbid_image_url_cache[final_id] = url
 						return url
 
-		self.pctl.album_mbid_release_cache[(artist, tr.album)] = None
-		self.pctl.album_mbid_release_group_cache[(artist, tr.album)] = None
+		self.pctl.album_mbid_release_cache[cache_key] = None
+		self.pctl.album_mbid_release_group_cache[cache_key] = None
 
 		return None
 
@@ -18563,7 +18696,10 @@ class Tauon:
 
 			# Tracklist row size and text positioning ---------------------------------
 			gui.playlist_row_height = prefs.playlist_row_height
-			gui.row_font_size = prefs.playlist_font_size  # 13
+			gui.row_font_px = min(max(prefs.playlist_font_size, TRACKLIST_FONT_SIZES[0]), TRACKLIST_FONT_SIZES[-1])
+			gui.row_font_size = TRACKLIST_FONT + gui.row_font_px
+			gui.row_title_font = TRACKLIST_TITLE_FONT + gui.row_font_px
+			gui.row_bold_font = TRACKLIST_BOLD_FONT + gui.row_font_px
 
 			gui.playlist_text_offset = round(gui.playlist_row_height * 0.55) + 4 - 13 * gui.scale
 
@@ -18581,7 +18717,6 @@ class Tauon:
 				else:
 					gui.playlist_text_offset = round(((gui.playlist_row_height - real_font_px) / 2) - 1.8 * gui.scale)
 
-			gui.playlist_text_offset += prefs.tracklist_y_text_offset
 
 			gui.pl_title_real_height = round(gui.playlist_row_height * 0.55) + 4 - 12
 
@@ -22158,7 +22293,8 @@ class Tauon:
 		# Shared with the gallery prefetch, which predicts where this would scroll
 		self.gui.album_scroll_px, re = locate_scroll(
 			self.album_dex, playlist_no, row_len, self.album_mode_art_size + self.gui.album_v_gap,
-			self.gui.album_scroll_px, self.gui.album_v_slide_value, self.window_size[1], force=force)
+			self.gui.album_scroll_px, self.gui.album_v_slide_value, self.window_size[1], force=force,
+			band=(self.gui.panelY, self.window_size[1] - self.gui.panelBY), trim=round(12 * self.gui.scale))
 
 		if len(self.album_dex) > 0:
 			return self.album_dex[re]
@@ -22967,6 +23103,13 @@ class Tauon:
 					nt.disc_total = audio.disc_total
 					nt.comment = audio.comment
 					copy_trackfile_metadata(nt, audio)
+			elif is_cdda_image(nt.fullpath):
+				# Headerless CD image a CUE sheet points to; any data track is counted in
+				nt.size = os.path.getsize(nt.fullpath)
+				nt.length = nt.size / CDDA_BYTES_PER_SECOND
+				nt.samplerate = 44100
+				nt.bit_depth = 16
+				nt.bitrate = 1411
 			else:
 				# Use MUTAGEN
 				try:
@@ -23305,7 +23448,7 @@ class Tauon:
 
 	def draw_track_title(
 		self, location: tuple[float, float], title: str, colour: ColourRGBA, font: int,
-		max_w: int, prefix: str = "", playing: bool = False,
+		max_w: int, prefix: str = "", playing: bool = False, anchor: TextAnchor = TextAnchor.LEGACY,
 	) -> int:
 		"""Draw a tracklist title, with bracketed parts in a muted neutral
 		when the dim-brackets setting is on. Returns the drawn width and leaves
@@ -23314,7 +23457,7 @@ class Tauon:
 		runs = split_title_brackets(title) if self.prefs.tracklist_dim_brackets else []
 		# Candy Factory's playing gel isn't the background the ink is derived from
 		if len(runs) < 2 or (playing and self.aero.active):
-			return ddt.text(location, prefix + title, colour, font, max_w=max_w)
+			return ddt.text(location, prefix + title, colour, font, max_w=max_w, anchor=anchor)
 
 		dim = self.muted_ink(colour, ddt.text_background_colour)
 
@@ -23325,14 +23468,16 @@ class Tauon:
 			if left < 1:
 				ddt.was_truncated = True
 				break
-			w = ddt.text((x, y), text, dim if bracketed else colour, font, max_w=left)
+			w = ddt.text((x, y), text, dim if bracketed else colour, font, max_w=left, anchor=anchor)
 			x += w
 			left -= w
 			if ddt.was_truncated:
 				break
 		return round(x - location[0])
 
-	def line_render(self, n_track: TrackClass, p_track: TrackClass, y: int, this_line_playing, album_fade: int, start_x: int, width: int, style: int = 1, ry=None) -> None:
+	def line_render(self, n_track: TrackClass, p_track: TrackClass, mid_y: float, this_line_playing, album_fade: int, start_x: int, width: int, style: int = 1, ry=None) -> None:
+		"""Draw a standard track row. mid_y: the row's middle, which the text is centred on."""
+		middle = TextAnchor.MIDDLE
 		timec   = self.colours.bar_time
 		titlec  = self.colours.title_text
 		indexc  = self.colours.index_text
@@ -23368,9 +23513,8 @@ class Tauon:
 		artistoffset = 0
 		indexLine = ""
 
-		offset_font_extra = 0
-		if self.gui.row_font_size > 14:
-			offset_font_extra = 8
+		# Room for the wider time text at larger sizes, 8px at the default 15
+		offset_font_extra = max(0, self.gui.row_font_px - 13) * 4
 
 		# In windows (arial?) draws numbers too high (hack fix)
 		num_y_offset = 0
@@ -23406,11 +23550,12 @@ class Tauon:
 					line0 = n_track.artist
 
 					artistoffset = self.ddt.text(
-						(start_x + 27 * self.gui.scale, y),
+						(start_x + 27 * self.gui.scale, mid_y),
 						line0,
 						alpha_mod(artistc, album_fade),
 						self.gui.row_font_size,
-						int(width / 2))
+						int(width / 2),
+						anchor=middle)
 
 					line = n_track.title
 				else:
@@ -23433,7 +23578,7 @@ class Tauon:
 				if ratio > 0.55:
 					star_x = int(ratio * 4 * self.gui.scale)
 					star_x = min(star_x, 60 * self.gui.scale)
-					sp = y - 0 - self.gui.playlist_text_offset + int(self.gui.playlist_row_height / 2)
+					sp = ry + int(self.gui.playlist_row_height / 2)
 					if self.gui.playlist_row_height > 17 * self.gui.scale:
 						sp -= 1
 
@@ -23559,16 +23704,16 @@ class Tauon:
 					colour = ColourRGBA(220, 40, 40, 255)
 
 				self.ddt.text(
-					(start_x + 5 * self.gui.scale, y, 2),
-					li, colour, self.gui.row_font_size + 200 - 1)
+					(start_x + 5 * self.gui.scale, mid_y, 2),
+					li, colour, self.gui.row_bold_font, anchor=middle)
 			elif len(indexLine) > 2:
 				self.ddt.text(
-					(start_x + 5 * self.gui.scale, y, 2), indexLine,
-					alpha_mod(indexc, album_fade), self.gui.row_font_size)
+					(start_x + 5 * self.gui.scale, mid_y, 2), indexLine,
+					alpha_mod(indexc, album_fade), self.gui.row_font_size, anchor=middle)
 			else:
 				self.ddt.text(
-					(start_x, y), indexLine,
-					alpha_mod(indexc, album_fade), self.gui.row_font_size)
+					(start_x, mid_y), indexLine,
+					alpha_mod(indexc, album_fade), self.gui.row_font_size, anchor=middle)
 
 			prefix = ""
 			if dash and n_track.artist and n_track.title:
@@ -23577,22 +23722,22 @@ class Tauon:
 			# Without an artist, the title starts where the artist would have
 			title_shift = 6 * self.gui.scale if hide_artist else 0
 			title_max_w = width - 71 * self.gui.scale + title_shift - artistoffset - star_x - 20 * self.gui.scale - 2
-			title_location = (start_x + 33 * self.gui.scale - title_shift + artistoffset, y)
+			title_location = (start_x + 33 * self.gui.scale - title_shift + artistoffset, mid_y)
 			if n_track.title:
 				self.draw_track_title(
 					title_location, n_track.title, alpha_mod(titlec, album_fade),
-					self.gui.row_font_size, title_max_w, prefix, playing=this_line_playing is True)
+					self.gui.row_font_size, title_max_w, prefix, playing=this_line_playing is True, anchor=middle)
 			else:
 				self.ddt.text(
 					title_location, line, alpha_mod(titlec, album_fade),
-					self.gui.row_font_size, title_max_w)
+					self.gui.row_font_size, title_max_w, anchor=middle)
 
 			line = get_display_time(n_track.length)
 
 			self.ddt.text(
 				(width + start_x - (round(36 * self.gui.scale) + offset_font_extra),
-				y + num_y_offset, 0), line,
-				alpha_mod(timec, album_fade), self.gui.row_font_size)
+				mid_y + num_y_offset, 0), line,
+				alpha_mod(timec, album_fade), self.gui.row_font_size, anchor=middle)
 
 			self.f_store.recall_all()
 
@@ -23946,6 +24091,8 @@ class Tauon:
 			prefs.lyrics_word_estimate,  # 218
 			[(uuid, list(ids)) for uuid, ids in list(self.import_resorts)],  # 219
 			prefs.lyrics_reading,  # 220
+			prefs.lyrics_blur,  # 221
+			prefs.lyrics_glide,  # 222
 		]
 
 		for slot, value in db_snapshot.items():
@@ -26928,6 +27075,16 @@ class TimedLyricsRen:
 		self.loading = False
 
 		self.scroll_position: int = 0
+		# The user scrolled away from the active line; lines stay sharp until it recentres
+		self.browsing = False
+
+		# Animated content offset placed at the centre: line tops ease from
+		# anim_from to anim_to over SCROLL_SECONDS. view_ready False snaps it.
+		self.line_tops: list[int] = [0]
+		self.view_ready = False
+		self.anim_from = 0.0
+		self.anim_to = 0.0
+		self.anim_start = 0.0
 
 		self.recenter_timeout = Timer()
 		self.temp_line: int = -1
@@ -26944,6 +27101,8 @@ class TimedLyricsRen:
 		self.ready = False
 		self.index = track.index
 		self.scroll_position = 0
+		self.browsing = False
+		self.view_ready = False
 		self.data.clear()
 		self.words = []
 		self.estimated = {}
@@ -27115,6 +27274,26 @@ class TimedLyricsRen:
 				self.gui.request_frame()
 				return
 
+	# Lines glide to the next one over this long, starting a little before it's sung
+	SCROLL_SECONDS = 0.42
+	SCROLL_LEAD = 0.12
+
+	def view_now(self, now: float) -> float:
+		if not self.prefs.lyrics_glide:
+			return self.anim_to
+		p = (now - self.anim_start) / self.SCROLL_SECONDS
+		if p >= 1:
+			return self.anim_to
+		p = max(0.0, p)
+		return self.anim_from + (self.anim_to - self.anim_from) * (1 - (1 - p) ** 3)
+
+	def set_scroll(self, new: float, now: float) -> None:
+		"""Change scroll_position without the lines jumping; they ease to it instead."""
+		if self.view_ready:
+			self.anim_from = self.view_now(now) + (new - self.scroll_position)
+			self.anim_start = now
+		self.scroll_position = new
+
 	def render(self, index: int, x: int, y: int, side_panel: bool = False, w: int = 0, h: int = 0) -> bool | None:
 		if index != self.index or self.lrm.to_reload:
 			self.ready = False
@@ -27157,29 +27336,39 @@ class TimedLyricsRen:
 			sdl3.set_render_clip_rect(self.tauon.renderer, sdl3.Rect(left, top, max(1, right - left), max(1, bottom - top)))
 			# Resting position starts below the chips
 			y += max(25 * self.gui.scale, reserved)
-			y_center = y + (h/2) - (spacing)
+			y_center = round(y + (h/2) - (spacing))
 			allowed_width = round(w - 20 * self.gui.scale)
 		else:
-			scroll_to = 0
 			bg = self.colours.lyrics_panel_background
 			font_size = self.tauon.lyric_font(20)
 			spacing = round(10 * self.gui.scale)
-			y_center = self.window_size[1]/2
+			y_center = round(self.window_size[1]/2)
+			# Active line rests in the upper middle of the lyrics area
+			area_h = h or self.window_size[1] - self.gui.panelY - self.gui.panelBY
+			scroll_to = round(self.gui.panelY + area_h * 0.38 - 20 * self.gui.scale - y_center)
 			# w is the width from x to the right margin
 			allowed_width = round(w)
 
+		now = time.monotonic()
 		# reset scroll position after 5 seconds
 		if self.recenter_timeout.get() > 5 and self.pctl.playing_state == PlayingState.PLAYING:
-			self.scroll_position = scroll_to
+			if self.scroll_position != scroll_to:
+				self.set_scroll(scroll_to, now)
+			self.browsing = False
 
 
 		test_time = self.tauon.get_real_time()
+		is_playing_track = self.pctl.track_queue[self.pctl.queue_step] == index
+		# The line the view moves to: the active one, or while playing, the
+		# next one shortly before it starts
+		scroll_line = -1
 		if self.teleport_line:
 			line_active = self.teleport_line
+			scroll_line = line_active
 			self.teleport_line = None
 		else:
 			# determine active lyric
-			if self.pctl.track_queue[self.pctl.queue_step] == index:
+			if is_playing_track:
 				for i, line in enumerate(self.data):
 					if line[0] <= test_time:
 						last = i
@@ -27190,6 +27379,13 @@ class TimedLyricsRen:
 						break
 				else:
 					line_active = len(self.data) - 1
+				scroll_line = line_active
+				if self.prefs.lyrics_glide and self.pctl.playing_state == PlayingState.PLAYING and line_active + 1 < len(self.data):
+					start = self.data[line_active + 1][0] - self.SCROLL_LEAD
+					if start <= test_time:
+						scroll_line = line_active + 1
+					elif start < self.pctl.wake_past_time:
+						self.pctl.wake_past_time = start
 
 		# Room above each row for furigana
 		gap = self.tauon.lyric_ruby.gap(font_size) if any(self.ruby) else 0
@@ -27204,6 +27400,8 @@ class TimedLyricsRen:
 				else:
 					drop_w, line_h = self.ddt.get_text_wh(line[1], font_size, allowed_width, True, gap)
 				self.line_heights.append( line_h + gap + spacing )
+			self.line_tops = []
+			self.view_ready = False
 			self.temp_scale = self.gui.scale
 			self.temp_w = w
 			self.temp_side_panel = side_panel
@@ -27214,43 +27412,68 @@ class TimedLyricsRen:
 			self.word_layout_key = word_layout_key
 			self.word_spans = {}
 
-		# don't autoscroll if the new active line is not visible
-		if ( self.scroll_position > h/2 or self.scroll_position < -h/2 ) and self.temp_line != line_active:
-			self.scroll_position -= ( self.temp_line - line_active ) * self.line_heights[line_active]
-			self.temp_line = line_active
+		if len(self.line_tops) != len(self.line_heights) + 1:
+			self.line_tops = [0]
+			for line_h in self.line_heights:
+				self.line_tops.append(self.line_tops[-1] + line_h)
+		total = self.line_tops[-1]
+		target = self.line_tops[max(0, min(scroll_line, len(self.line_heights) - 1))]
 
+		if not self.view_ready:
+			self.anim_from = self.anim_to = target
+			self.view_ready = True
+		elif target != self.anim_to:
+			if self.scroll_position > h/2 or self.scroll_position < -h/2:
+				# Scrolled well away: keep the lines where they are
+				self.scroll_position += target - self.view_now(now)
+				self.anim_from = target
+			else:
+				self.anim_from = self.view_now(now)
+				self.anim_start = now
+			self.anim_to = target
+		self.temp_line = line_active
 
 		scroll = self.scroll_position
 		self.scroll_position -= self.smooth_scroll.get_scroll("timed lyrics",(x,y,w,h),30*self.gui.scale)
-		if self.scroll_position != scroll:
+		user_scrolled = self.scroll_position != scroll
+		if user_scrolled:
 			self.recenter_timeout.set()
+			self.browsing = True
+			self.scroll_position = round(self.scroll_position)
 
+		view = self.view_now(now)
+		moving = view != self.anim_to
+		if moving:
+			self.gui.request_frame()
 
-		self.scroll_position = round(self.scroll_position)
-
+		# Limits move with the view and land on whole pixels at rest. Clamped
+		# positions stay fractional, so held lines don't wobble while it moves.
 		if side_panel:
-			top_position =     sum( self.line_heights[ :max(0,line_active) ]) - h/2
-			bottom_position = -sum( self.line_heights[ max(0,line_active): ]) + h/2 - self.gui.panelBY
+			top_position =     view - round(h/2)
+			bottom_position =  view - total + round(h/2 - self.gui.panelBY)
 		else:
-			top_position =     sum( self.line_heights[ :max(0,line_active) ]) - self.window_size[1]/2 + y/2
-			bottom_position = -sum( self.line_heights[ max(0,line_active): ]) + self.window_size[1]/2 - self.gui.panelBY
+			# The first line starts at the resting spot, not the top
+			top_position =     view + scroll_to
+			# ...and the last lines don't pull it down to the bottom
+			bottom_position = min(scroll_to, view - total + round(self.window_size[1]/2 - self.gui.panelBY))
 
-		if self.scroll_position < bottom_position:
-			self.scroll_position = int(bottom_position)
-		if self.scroll_position > top_position:
-			self.scroll_position = int(top_position)
+		# Clamp for drawing only, so the resting offset isn't lost; a scroll
+		# past the ends is kept at the end
+		shown = max(bottom_position, min(top_position, self.scroll_position))
+		if user_scrolled:
+			self.scroll_position = round(shown)
 
-
-		center = y_center + self.scroll_position
-		# scroll position refers to y offset (in pixels) from the active lyric
+		center = y_center + shown
+		# scroll position refers to y offset (in pixels) from the view's line
 
 		if self.loading:
 			self.tauon.lyric_ruby.spinner(x + allowed_width / 2, y_center, self.colours.lyrics, bg)
+		# Lines fade by distance from the active line; with the setting on, they blur too
+		focus = is_playing_track and not self.browsing
+		blur = focus and self.tauon.lyrics_blur_on()
 		for i, line in enumerate([] if self.loading else self.data):
 			# determine y val
-			possible_y = center - \
-				sum( self.line_heights[i: max(0,line_active) ] ) + \
-				sum( self.line_heights[ max(line_active,0) :i] )
+			possible_y = center + self.line_tops[i] - view
 
 			if possible_y > 0 and possible_y < self.window_size[1]:
 				colour = self.colours.lyrics
@@ -27262,12 +27485,19 @@ class TimedLyricsRen:
 				if i == line_active and highlight:
 					colour = self.colours.active_lyric
 
-				location = [ round(x), round(possible_y + gap), 5 if self.prefs.lyrics_centre else 4, allowed_width - 12 ]
+				# Whole pixels for layout; the remainder shifts the drawn text while moving
+				base_y = math.floor(possible_y)
+				self.ddt.text_y_offset = possible_y - base_y
+				location = [ round(x), base_y + gap, 5 if self.prefs.lyrics_centre else 4, allowed_width - 12 ]
 				# see t_draw.py -> __draw_text_cairo -> line that says #Hack
 				text = line[1]
 				if text.rstrip() == "":
 					text = "♪♪♪"
 				words = self.line_words(i) if i == line_active and highlight else []
+				# Before the first line every line counts from just above it
+				distance = abs(i - line_active) if line_active >= 0 else i + 1
+				self.ddt.text_blur = self.tauon.lyrics_blur_radius(distance) if blur else 0
+				self.ddt.text_fade = self.tauon.lyrics_fade(distance) if focus else 1.0
 				if self.has_small_original(i):
 					# Kana mode: the original smaller, with any word highlight, then its kana
 					original, below = text.split("\n", 1)
@@ -27280,6 +27510,9 @@ class TimedLyricsRen:
 					self.ddt.text(location, text, colour, font_size, allowed_width, bg, line_gap=gap)
 				if gap and i < len(self.ruby):
 					self.tauon.lyric_ruby.draw(location, text, font_size, self.ruby[i], colour, bg, gap)
+				self.ddt.text_blur = 0
+				self.ddt.text_fade = 1.0
+				self.ddt.text_y_offset = 0
 				if words:
 					self.word_wake(words, test_time)
 
@@ -27295,7 +27528,8 @@ class TimedLyricsRen:
 			for rendered_line in line_positions:
 				if self.coll(rendered_line[0]):
 					self.pctl.seek_time(rendered_line[1][0] + self.prefs.sync_lyrics_time_offset/1000)
-					self.scroll_position = scroll_to
+					self.set_scroll(scroll_to, now)
+					self.browsing = False
 					self.teleport_line = rendered_line[2]
 					self.temp_line = rendered_line[2]
 					break
@@ -28884,8 +29118,21 @@ class TextBox2:
 		"""Allow specialized text boxes to normalize input before measuring it."""
 
 	def draw(
-			self, x: int, y: int, colour: ColourRGBA, active: bool = True, secret: bool = False, font: int = 13, width: int = 0, click: bool = False, selection_height: int = 18, big: bool = False, headroom: int = 0) -> None:
+			self, x: int, y: int, colour: ColourRGBA, active: bool = True, secret: bool = False, font: int = 13, width: int = 0, click: bool = False, selection_height: int = 18, big: bool = False, headroom: int = 0,
+			anchor: TextAnchor = TextAnchor.LEGACY) -> None:
+		"""anchor: what y means, as for TDraw.text(); MIDDLE centres the text, caret and
+		selection on y. The caret and selection always centre on the text's capitals."""
 		# Flynn addition: headroom is a hacky way of dealing with bug where larger text will get shaved down from the top
+		ddt = self.ddt
+		legacy = anchor == TextAnchor.LEGACY
+		if not legacy:
+			# Room above the text inside the canvas, so tall fonts aren't cut off
+			headroom = max(headroom, ddt.legacy_top_room(font))
+		# Text is drawn into the canvas LEGACY at (0, headroom); the canvas then goes
+		# where that puts the baseline on screen
+		baseline = ddt.text_baseline(font, y, anchor)
+		local_baseline = ddt.text_baseline(font, headroom, TextAnchor.LEGACY)
+		canvas_top = baseline - local_baseline
 
 		# A little bit messy
 		# For now, this is set up so where 'width' is set > 0, the cursor position becomes editable,
@@ -28908,8 +29155,9 @@ class TextBox2:
 		if self.inp.mouse_down:
 			self.gui.request_frame()  # TODO(Taiko): more elegant fix
 
-		rect = (x - 3, y - 2, width - 3, 21 * self.gui.scale)
-		select_rect = (x - 20 * self.gui.scale, y - 2, width + 20 * self.gui.scale, 21 * self.gui.scale)
+		field_top = y - 2 if legacy else ddt.caps_span(font, baseline, 21 * self.gui.scale)
+		rect = (x - 3, field_top, width - 3, 21 * self.gui.scale)
+		select_rect = (x - 20 * self.gui.scale, field_top, width + 20 * self.gui.scale, 21 * self.gui.scale)
 
 		self.fields.add(rect)
 
@@ -29104,7 +29352,7 @@ class TextBox2:
 			if big:
 				top -= 12 * self.gui.scale
 
-			self.ddt.rect([a, 0, b - a, selection_height], ColourRGBA(40, 120, 180, 255))
+			self.ddt.rect([a, ddt.caps_span(font, local_baseline, selection_height), b - a, selection_height], ColourRGBA(40, 120, 180, 255))
 
 			if self.selection != self.cursor_position:
 				inf_comp = 0
@@ -29132,8 +29380,8 @@ class TextBox2:
 			space = self.ddt.get_text_w(text, font)
 
 			if TextBox.cursor and self.selection == self.cursor_position:
-				# ddt.line(x + space, y + 2, x + space, y + 15, colour)
-				self.ddt.rect((0 + space, 0  + headroom, 1 * self.gui.scale, 14 * self.gui.scale), colour)
+				caret_top, caret_h = ddt.caret_span(font, local_baseline)
+				self.ddt.rect((0 + space, caret_top, 1 * self.gui.scale, caret_h), colour)
 
 			if click:
 				self.selection = self.cursor_position
@@ -29152,9 +29400,12 @@ class TextBox2:
 			tw, th = self.ddt.get_text_wh(self.gui.editline, font, max_x=2000)
 			if self.gui.editline not in ("", self.inp.input_text):
 				ex = self.ddt.text((space + round(4 * self.gui.scale), headroom), self.gui.editline, ColourRGBA(240, 230, 230, 255), font)
-				self.ddt.rect((space + round(4 * self.gui.scale), th + round(2 * self.gui.scale), ex, round(1 * self.gui.scale)), ColourRGBA(245, 245, 245, 255))
+				caret_top, caret_h = ddt.caret_span(font, local_baseline)
+				self.ddt.rect((space + round(4 * self.gui.scale), caret_top + caret_h, ex, round(1 * self.gui.scale)), ColourRGBA(245, 245, 245, 255))
 
-			self.tauon.set_text_input_area(x, y, max(tw, width), max(th, selection_height), space, field=self, field_rect=rect)
+			area_h = max(th, selection_height)
+			area_top = y if legacy else ddt.caps_span(font, baseline, area_h)
+			self.tauon.set_text_input_area(x, area_top, max(tw, width), area_h, space, field=self, field_rect=rect)
 
 		self.tauon.animate_monitor_timer.set()
 
@@ -29177,7 +29428,7 @@ class TextBox2:
 		sdl3.set_render_target(self.renderer, previous_target)
 
 		self.tauon.text_box_canvas_rect.x = round(x)
-		self.tauon.text_box_canvas_rect.y = round(y) - headroom
+		self.tauon.text_box_canvas_rect.y = canvas_top
 		sdl3.render_texture(self.renderer, self.tauon.text_box_canvas, None, self.tauon.text_box_canvas_rect)
 
 class TextBox:
@@ -29268,10 +29519,15 @@ class TextBox:
 	def draw(
 		self, x: int, y: int, colour: list[int], active: bool = True, secret: bool = False,
 		font: int = 13, width: int = 0, click: bool = False, selection_height: float = 18, big: bool = False,
-		view_width: int = 0, arrow_keys_need_modifier: bool = False) -> None:
+		view_width: int = 0, arrow_keys_need_modifier: bool = False, anchor: TextAnchor = TextAnchor.LEGACY) -> None:
+		"""anchor: what y means, as for TDraw.text(); MIDDLE centres the text, caret and
+		selection on y. The caret and selection always centre on the text's capitals."""
 		inp = self.inp
 		ddt = self.ddt
 		gui = self.gui
+		legacy = anchor == TextAnchor.LEGACY
+		baseline = ddt.text_baseline(font, y, anchor)
+		caret_top, caret_h = ddt.caret_span(font, baseline)
 
 		# A little bit messy
 		# For now, this is set up so where 'width' is set > 0, the cursor position becomes editable,
@@ -29291,6 +29547,10 @@ class TextBox:
 			if big:
 				rect = (x - 3, y - 15 * gui.scale, width - 3, 35 * gui.scale)
 				select_rect = (x - 50 * gui.scale, y - 15 * gui.scale, width + 50 * gui.scale, 35 * gui.scale)
+			if not legacy:
+				field_top = ddt.caps_span(font, baseline, rect[3])
+				rect = (rect[0], field_top, rect[2], rect[3])
+				select_rect = (select_rect[0], field_top, select_rect[2], select_rect[3])
 
 			self.cursor_position = min(max(self.cursor_position, 0), len(self.text))
 			self.selection = min(max(self.selection, 0), len(self.text))
@@ -29457,32 +29717,22 @@ class TextBox:
 			dx = x - self.offset
 			old_clip = self.clip(x, view_w)
 
-			top = y
-			if big:
-				top -= 12 * gui.scale
-
-			ddt.rect([dx + a, top, b - a, selection_height], ColourRGBA(40, 120, 180, 255))
+			ddt.rect([dx + a, ddt.caps_span(font, baseline, selection_height), b - a, selection_height], ColourRGBA(40, 120, 180, 255))
 
 			if self.selection != self.cursor_position:
 				inf_comp = 0
-				space = ddt.text((dx, y), self.get_selection(0), colour, font, max_w=self.MAX_W)
+				space = ddt.text((dx, y), self.get_selection(0), colour, font, max_w=self.MAX_W, anchor=anchor)
 				space += ddt.text(
 					(dx + space - inf_comp, y), self.get_selection(1), ColourRGBA(240, 240, 240, 255), font,
-					max_w=self.MAX_W, bg=ColourRGBA(40, 120, 180, 255))
-				ddt.text((dx + space - (inf_comp * 2), y), self.get_selection(2), colour, font, max_w=self.MAX_W)
+					max_w=self.MAX_W, bg=ColourRGBA(40, 120, 180, 255), anchor=anchor)
+				ddt.text((dx + space - (inf_comp * 2), y), self.get_selection(2), colour, font, max_w=self.MAX_W, anchor=anchor)
 			else:
-				ddt.text((dx, y), self.text, colour, font, max_w=self.MAX_W)
+				ddt.text((dx, y), self.text, colour, font, max_w=self.MAX_W, anchor=anchor)
 
 			space = a
 
 			if TextBox.cursor and self.selection == self.cursor_position:
-				# ddt.line(x + space, y + 2, x + space, y + 15, colour)
-
-				if big:
-					# ddt.rect_r((xx + 1 , yy - 12 * gui.scale, 2 * gui.scale, 27 * gui.scale), colour, True)
-					ddt.rect((dx + space, y - 15 * gui.scale + 2, 1 * gui.scale, 30 * gui.scale), colour)
-				else:
-					ddt.rect((dx + space, y + 2, 1 * gui.scale, 14 * gui.scale), colour)
+				ddt.rect((dx + space, caret_top, 1 * gui.scale, caret_h), colour)
 
 			if click:
 				self.selection = self.cursor_position
@@ -29507,30 +29757,28 @@ class TextBox:
 			dx = x - self.offset
 			old_clip = self.clip(x, view_w)
 
-			ddt.text((dx, y), text, colour, font, max_w=self.MAX_W)
+			ddt.text((dx, y), text, colour, font, max_w=self.MAX_W, anchor=anchor)
 
 			if active and TextBox.cursor:
 				xx = dx + space + 1
-				yy = y + 3
 				if big:
-					ddt.rect((xx + 1, yy - 12 * gui.scale, 2 * gui.scale, 27 * gui.scale), colour)
+					ddt.rect((xx + 1, caret_top, 2 * gui.scale, caret_h), colour)
 				else:
-					ddt.rect((xx, yy, 1 * gui.scale, 14 * gui.scale), colour)
+					ddt.rect((xx, caret_top, 1 * gui.scale, caret_h), colour)
 
 		if active:
 			tw, th = ddt.get_text_wh(self.gui.editline, font, max_x=2000)
 			if self.gui.editline not in ("", self.inp.input_text):
-				ex = ddt.text((dx + space + round(4 * gui.scale), y), self.gui.editline, ColourRGBA(240, 230, 230, 255), font)
+				ex = ddt.text((dx + space + round(4 * gui.scale), y), self.gui.editline, ColourRGBA(240, 230, 230, 255), font, anchor=anchor)
 
-				ddt.rect((dx + space + round(4 * gui.scale), (y + th) - round(4 * gui.scale), ex, round(1 * gui.scale)),
+				ddt.rect((dx + space + round(4 * gui.scale), caret_top + caret_h, ex, round(1 * gui.scale)),
 					ColourRGBA(245, 245, 245, 255))
 
-			if big:
-				self.tauon.set_text_input_area(x, y - 15 * gui.scale, view_w, 30 * gui.scale, dx + space - x, field=self,
-					field_rect=select_rect if width > 0 else None)
-			else:
-				self.tauon.set_text_input_area(x, y, view_w, max(th, selection_height), dx + space - x, field=self,
-					field_rect=select_rect if width > 0 else None)
+			area_top, area_h = (y - 15 * gui.scale, 30 * gui.scale) if big else (y, max(th, selection_height))
+			if not legacy:
+				area_top = ddt.caps_span(font, baseline, area_h)
+			self.tauon.set_text_input_area(x, area_top, view_w, area_h, dx + space - x, field=self,
+				field_rect=select_rect if width > 0 else None)
 
 		if old_clip is not False:
 			sdl3.set_render_clip_rect(self.renderer, old_clip)
@@ -31557,8 +31805,8 @@ class SubLyricsBox:
 			self.inp.key_tab_press = False
 
 		self.sub_lyrics_a.draw(
-			xx + round(4 * self.gui.scale), y, self.colours.box_input_text, self.active_field == 1,
-			width=rect1[2] - 8 * self.gui.scale)
+			xx + round(4 * self.gui.scale), rect1[1] + rect1[3] / 2, self.colours.box_input_text, self.active_field == 1,
+			width=rect1[2] - 8 * self.gui.scale, anchor=TextAnchor.MIDDLE)
 
 		y += round(28 * self.gui.scale)
 
@@ -31580,7 +31828,8 @@ class SubLyricsBox:
 		if not self.tauon.glass_field(rect1):
 			self.ddt.bordered_rect(rect1, self.colours.box_background, self.colours.box_text_border, round(1 * self.gui.scale))
 		self.sub_lyrics_b.draw(
-			xx + round(4 * self.gui.scale), y, self.colours.box_input_text, self.active_field == 2, width=rect1[2] - 8 * self.gui.scale)
+			xx + round(4 * self.gui.scale), rect1[1] + rect1[3] / 2, self.colours.box_input_text, self.active_field == 2,
+			width=rect1[2] - 8 * self.gui.scale, anchor=TextAnchor.MIDDLE)
 
 class ExportPlaylistBox:
 
@@ -31678,8 +31927,8 @@ class ExportPlaylistBox:
 
 		self.directory_text_box.text = playlist.playlist_file
 		self.directory_text_box.draw(
-			x + round(4 * gui.scale), y, colours.box_input_text, True,
-			width=rect1[2] - 8 * gui.scale, click=gui.level_2_click)
+			x + round(4 * gui.scale), rect1[1] + rect1[3] / 2, colours.box_input_text, True,
+			width=rect1[2] - 8 * gui.scale, click=gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		text = self.directory_text_box.text
 		playlist.playlist_file = text
@@ -31846,7 +32095,7 @@ class RelocateBox:
 		if not self.active:
 			return False
 		if self.coll(self.box_rect):
-			text = relocate_normalise(target)
+			text = display_path(relocate_normalise(target))
 			self.to_box.text = text
 			self.seen_text = text
 			self.analyse(text)
@@ -32078,7 +32327,7 @@ class RelocateBox:
 		path_x = x + pad + ref_label_w + round(10 * s)
 		path_w = x + w - pad - path_x
 		if self.ref_cache[:2] != (self.anchor_path, path_w):
-			self.ref_cache = (self.anchor_path, path_w, self.tauon.right_trunc(self.anchor_path, 211, path_w))
+			self.ref_cache = (self.anchor_path, path_w, self.tauon.right_trunc(display_path(self.anchor_path), 211, path_w))
 		ref_y = text_top(yy, ref_h, 211)
 		ddt.text((x + pad, ref_y), ref_label, colours.box_text_label, 211)
 		ddt.text((path_x, ref_y), self.ref_cache[2], colours.box_sub_text, 211)
@@ -32090,14 +32339,14 @@ class RelocateBox:
 		if not self.tauon.glass_field(field):
 			ddt.bordered_rect(field, colours.box_background, colours.box_text_border, round(1 * s))
 		text_x = x + pad + round(8 * s)
-		text_y = text_top(yy, field_h, 211) - round(2 * s)
+		field_mid = yy + field_h / 2
 		if not text and not gui.editline:
 			ddt.text(
-				(text_x, text_y), _("New location of the track, its album, or your music folder"),
-				colours.box_text_label, 211, max_w=inner_w - round(16 * s))
+				(text_x, field_mid), _("New location of the track, its album, or your music folder"),
+				colours.box_text_label, 211, max_w=inner_w - round(16 * s), anchor=TextAnchor.MIDDLE)
 		self.to_box.draw(
-			text_x, text_y, colours.box_input_text, True,
-			font=211, width=inner_w - round(16 * s), click=gui.level_2_click)
+			text_x, field_mid, colours.box_input_text, True,
+			font=211, width=inner_w - round(16 * s), click=gui.level_2_click, anchor=TextAnchor.MIDDLE)
 		yy += field_h + round(16 * s)
 
 		# Re-analyse once typing settles
@@ -34572,6 +34821,10 @@ class SettingsEntry:
 	action: Callable[[], None] | None = None
 
 
+# ddt.text lets text run this many pixels past max_w before cutting it short
+DDT_TEXT_SLACK = 12
+
+
 class SettingsRows:
 	"""Stacks a settings card's rows top to bottom, each under a hairline."""
 
@@ -34604,6 +34857,15 @@ class SettingsRows:
 	def row_h(self, hint: str = "") -> int:
 		return round((42 if hint else 32) * self.scale)
 
+	def fit_h(self, title: str, hint: str, control_w: int, restart: bool = False) -> int:
+		"""A row tall enough for its label wrapped beside control_w."""
+		return max(self.row_h(hint), self.over.settings_label_layout(self.w, title, hint, control_w, restart)[4])
+
+	def label_block_h(self, title: str, hint: str, restart: bool = False) -> int:
+		"""Height of a full-width label above a row's controls."""
+		layout_h = self.over.settings_label_layout(self.w, title, hint, 0, restart)[4]
+		return max(round((40 if hint else 26) * self.scale), layout_h - round(2 * self.scale))
+
 	def switch(
 		self,
 		function: Callable[[int], bool | None] | bool,
@@ -34616,8 +34878,8 @@ class SettingsRows:
 		keywords: str = "",
 	) -> bool:
 		return self.over.settings_switch_row(
-			self.row(self.row_h(hint)), function, title, hint, self.accent,
-			disabled=disabled, disabled_click=disabled_click, restart=restart, keywords=keywords)
+			self.row(self.fit_h(title, hint, round(34 * self.scale), restart)), function, title, hint, self.accent,
+			disabled=disabled, disabled_click=disabled_click, restart=restart, keywords=keywords, wrap=True)
 
 	def segmented(
 		self,
@@ -34641,15 +34903,16 @@ class SettingsRows:
 			return
 		stacked = label_w + bar_w + self.pad * 3 > self.w
 		if stacked:
-			h = round((40 if hint else 26) * s) + bar_h + round(10 * s)
+			h = self.label_block_h(title, hint, restart) + bar_h + round(10 * s)
 		else:
-			h = self.row_h(hint)
+			h = self.fit_h(title, hint, bar_w, restart)
 		rect = self.row(h)
 		key = over.settings_track_key(title)
 		active_index = next((i for i, (_label, active, _callback) in enumerate(options) if active), -1)
 		over.settings_track(key, active_index, title, hint, keywords, restart, rect[1])
 		changed = over.settings_is_changed(key, active_index)
-		over.settings_row_label(rect, key, title, hint, self.accent, changed, restart, False, bar_w if not stacked else 0, top_aligned=stacked)
+		over.settings_row_label(
+			rect, key, title, hint, self.accent, changed, restart, False, bar_w if not stacked else 0, top_aligned=stacked, wrap=True)
 		if stacked:
 			bar_y = rect[1] + rect[3] - bar_h - round(8 * s)
 			over.settings_segmented_bar(
@@ -34689,13 +34952,14 @@ class SettingsRows:
 			line_x += chip_w + gap
 		lines = line + 1
 
-		label_h = round((40 if hint else 28) * s) + 1
+		label_h = max(round((40 if hint else 28) * s), self.label_block_h(title, hint, restart)) + 1
 		rect = self.row(label_h + lines * chip_h + (lines - 1) * gap + round(10 * s))
 		key = over.settings_track_key(title)
 		active_index = next((i for i, (_label, active, _callback) in enumerate(options) if active), -1)
 		over.settings_track(key, active_index, title, hint, keywords, restart, rect[1])
 		over.settings_row_label(
-			rect, key, title, hint, self.accent, over.settings_is_changed(key, active_index), restart, False, 0, top_aligned=True)
+			rect, key, title, hint, self.accent, over.settings_is_changed(key, active_index), restart, False, 0,
+			top_aligned=True, wrap=True)
 
 		base = over.ddt.text_background_colour
 		line_px = max(1, round(1 * s))
@@ -34718,7 +34982,7 @@ class SettingsRows:
 			over.ddt.text(
 				(chip[0] + chip_w // 2, chip[1] + (chip_h - round(16 * s)) // 2 - round(1 * s), 2), label,
 				over.colours.box_text if selected or hover else over.colours.box_text_label, font,
-				bg=fill, max_w=chip_w - chip_pad)
+				bg=fill, max_w=chip_w - chip_pad - DDT_TEXT_SLACK)
 			over.fields.add(chip)
 			if hover and over.click and not selected:
 				over.inp.global_clicked = True
@@ -34742,13 +35006,14 @@ class SettingsRows:
 	) -> float:
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h(hint))
-		key = over.settings_track_key(title)
-		over.settings_track(key, value, title, hint, keywords, False, rect[1])
 		value_w = round(64 * s)
 		track_w = round(132 * s)
 		control_w = track_w + value_w + round(10 * s)
-		over.settings_row_label(rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, disabled, control_w)
+		rect = self.row(self.fit_h(title, hint, control_w))
+		key = over.settings_track_key(title)
+		over.settings_track(key, value, title, hint, keywords, False, rect[1])
+		over.settings_row_label(
+			rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, disabled, control_w, wrap=True)
 		track_x = rect[0] + self.w - self.pad - control_w
 		centre_y = rect[1] + rect[3] // 2
 		value = over.settings_slider_track(
@@ -34757,7 +35022,7 @@ class SettingsRows:
 		text_colour = alpha_mod(over.colours.box_text_label, 150) if disabled else over.colours.box_sub_text
 		over.ddt.text(
 			(rect[0] + self.w - self.pad, centre_y - round(8 * s), 1), formatter(value), text_colour, 12,
-			bg=over.ddt.text_background_colour)
+			bg=over.ddt.text_background_colour, max_w=value_w - DDT_TEXT_SLACK)
 		return value
 
 	def stepper(
@@ -34774,15 +35039,16 @@ class SettingsRows:
 	) -> int:
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h(hint))
-		key = over.settings_track_key(title)
-		over.settings_track(key, value, title, hint, keywords, False, rect[1])
 		button_w = round(22 * s)
 		value_w = round(64 * s)
 		gap = round(4 * s)
 		control_h = round(22 * s)
 		control_w = button_w * 2 + value_w + gap * 2
-		over.settings_row_label(rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, False, control_w)
+		rect = self.row(self.fit_h(title, hint, control_w))
+		key = over.settings_track_key(title)
+		over.settings_track(key, value, title, hint, keywords, False, rect[1])
+		over.settings_row_label(
+			rect, key, title, hint, self.accent, over.settings_is_changed(key, value), False, False, control_w, wrap=True)
 		cx = rect[0] + self.w - self.pad - control_w
 		cy = rect[1] + (rect[3] - control_h) // 2
 		if over.settings_small_button((cx, cy, button_w, control_h), "−") and value > low:
@@ -34790,7 +35056,7 @@ class SettingsRows:
 		text = formatter(value) if formatter is not None else str(value)
 		over.ddt.text(
 			(cx + button_w + gap + value_w // 2, cy + round(3 * s), 2), text, over.colours.box_sub_text, 12,
-			bg=over.ddt.text_background_colour)
+			bg=over.ddt.text_background_colour, max_w=value_w - DDT_TEXT_SLACK)
 		if over.settings_small_button((cx + button_w + value_w + gap * 2, cy, button_w, control_h), "+") and value < high:
 			value = min(high, value + step)
 		return value
@@ -34811,17 +35077,18 @@ class SettingsRows:
 		albums across and rows."""
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h())
-		key = over.settings_track_key(title)
-		over.settings_track(key, (first, second), title, "", keywords, False, rect[1])
 		button_w = round(22 * s)
 		value_w = round(64 * s)
 		gap = round(4 * s)
 		group_gap = round(10 * s)
 		control_h = round(22 * s)
 		group_w = button_w * 2 + value_w + gap * 2
+		rect = self.row(self.fit_h(title, "", group_w * 2 + group_gap))
+		key = over.settings_track_key(title)
+		over.settings_track(key, (first, second), title, "", keywords, False, rect[1])
 		over.settings_row_label(
-			rect, key, title, "", self.accent, over.settings_is_changed(key, (first, second)), False, False, group_w * 2 + group_gap)
+			rect, key, title, "", self.accent, over.settings_is_changed(key, (first, second)), False, False,
+			group_w * 2 + group_gap, wrap=True)
 		cy = rect[1] + (rect[3] - control_h) // 2
 		values = []
 		for index, (value, (low, high), formatter) in enumerate(
@@ -34832,7 +35099,7 @@ class SettingsRows:
 				value -= 1
 			over.ddt.text(
 				(cx + button_w + gap + value_w // 2, cy + round(3 * s), 2), formatter(value), over.colours.box_sub_text, 12,
-				bg=over.ddt.text_background_colour, max_w=value_w)
+				bg=over.ddt.text_background_colour, max_w=value_w - DDT_TEXT_SLACK)
 			if over.settings_small_button((cx + button_w + value_w + gap * 2, cy, button_w, control_h), "+") and value < high:
 				value += 1
 			values.append(value)
@@ -34842,19 +35109,30 @@ class SettingsRows:
 		over = self.over
 		rect = self.row(round(30 * self.scale))
 		bg = over.ddt.text_background_colour
+		room = self.w - self.pad * 3
 		title_w = over.ddt.get_text_w(title, 12)
-		over.ddt.text((rect[0] + self.pad, rect[1] + round(7 * self.scale)), title, over.colours.box_text_label, 12, bg=bg)
+		text_w = over.ddt.get_text_w(text, 12)
+		if title_w + text_w > room:
+			# Neither may take more than its share when both are long
+			text_w = min(text_w, max(room // 2, room - title_w))
+			title_w = room - text_w
+		over.ddt.text(
+			(rect[0] + self.pad, rect[1] + round(7 * self.scale)), title, over.colours.box_text_label, 12, bg=bg,
+			max_w=title_w - DDT_TEXT_SLACK)
 		over.ddt.text(
 			(rect[0] + self.w - self.pad, rect[1] + round(7 * self.scale), 1), text,
-			colour or over.colours.box_sub_text, 12, bg=bg, max_w=max(round(40 * self.scale), self.w - self.pad * 3 - title_w))
+			colour or over.colours.box_sub_text, 12, bg=bg, max_w=text_w - DDT_TEXT_SLACK)
 
 	def note(self, text: str, colour: ColourRGBA | None = None, lines: int = 1) -> None:
 		over = self.over
 		s = self.scale
 		line_h = round(15 * s)
-		rect = self.row(round(14 * s) + line_h * lines)
+		text_w = self.w - self.pad * 2
+		# Grows past lines when a translation needs more
+		text_h = max(line_h * lines, over.settings_text_h(text, 11, text_w, line_h))
+		rect = self.row(round(14 * s) + text_h)
 		over.ddt.text(
-			(rect[0] + self.pad, rect[1] + round(7 * s), 4, self.w - self.pad * 2, line_h * lines),
+			(rect[0] + self.pad, rect[1] + round(7 * s), 4, text_w - DDT_TEXT_SLACK, text_h),
 			text, colour or over.colours.box_text_label, 11, bg=over.ddt.text_background_colour)
 
 	def action(
@@ -34869,24 +35147,49 @@ class SettingsRows:
 		"""A labelled row of buttons; returns True when one was pressed."""
 		over = self.over
 		s = self.scale
-		rect = self.row(self.row_h(hint), divider)
 		button_h = round(24 * s)
 		gap = round(6 * s)
-		widths = [over.ddt.get_text_w(label, 12) + round(20 * s) for label, _callback, _emphasis in buttons]
+		max_w = self.w - self.pad * 2
+		widths = [min(over.ddt.get_text_w(label, 12) + round(20 * s), max_w) for label, _callback, _emphasis in buttons]
 		total_w = sum(widths) + gap * max(0, len(widths) - 1)
+		# Long button labels go under the title rather than squeezing it
+		label_w = max(over.ddt.get_text_w(title, 12), over.ddt.get_text_w(hint, 11) if hint else 0)
+		stacked = bool(title) and total_w + min(label_w, round(140 * s)) + self.pad * 3 > self.w
+
+		# Flow the buttons into lines when stacked
+		positions = []
+		line, line_x = 0, 0
+		for bw in widths:
+			if stacked and line_x and line_x + bw > max_w:
+				line += 1
+				line_x = 0
+			positions.append((line_x, line))
+			line_x += bw + gap
+		lines = line + 1
+
+		if stacked:
+			label_h = self.label_block_h(title, hint)
+			rect = self.row(label_h + lines * button_h + (lines - 1) * gap + round(10 * s), divider)
+			left = rect[0] + self.pad
+			top = rect[1] + label_h
+		elif title:
+			rect = self.row(self.fit_h(title, hint, total_w), divider)
+			left = rect[0] + self.w - self.pad - total_w
+			top = rect[1] + (rect[3] - button_h) // 2
+		else:
+			rect = self.row(self.row_h(hint), divider)
+			left = rect[0] + self.pad
+			top = rect[1] + (rect[3] - button_h) // 2
 		if title:
 			key = over.settings_track_key(title)
 			over.settings_index_entry(key, title, hint, keywords, rect[1])
-			over.settings_row_label(rect, key, title, hint, self.accent, False, False, False, total_w)
-			bx = rect[0] + self.w - self.pad - total_w
-		else:
-			bx = rect[0] + self.pad
-		by = rect[1] + (rect[3] - button_h) // 2
+			over.settings_row_label(
+				rect, key, title, hint, self.accent, False, False, False, 0 if stacked else total_w, top_aligned=stacked, wrap=True)
 		hit = False
-		for (label, callback, emphasis), bw in zip(buttons, widths):
-			if over.settings_small_button((bx, by, bw, button_h), label, callback, emphasis=emphasis):
+		for (label, callback, emphasis), bw, (bx, b_line) in zip(buttons, widths, positions):
+			button = (left + bx, top + b_line * (button_h + gap), bw, button_h)
+			if over.settings_small_button(button, label, callback, emphasis=emphasis):
 				hit = True
-			bx += bw + gap
 		return hit
 
 	def tiles(self, items: Sequence[tuple[str, Callable[[], None] | None, bool]], columns: int = 2) -> None:
@@ -34919,13 +35222,14 @@ class SettingsRows:
 	) -> str:
 		over = self.over
 		s = self.scale
-		rect = self.row(round(34 * s))
+		field_w = min(round(230 * s), self.w // 2)
+		rect = self.row(max(round(34 * s), self.fit_h(title, "", field_w)))
 		key = over.settings_track_key(title)
 		over.settings_index_entry(key, title, "", keywords, rect[1])
-		field_w = min(round(230 * s), self.w // 2)
-		over.settings_row_label(rect, key, title, "", self.accent, False, False, False, field_w)
+		over.settings_row_label(rect, key, title, "", self.accent, False, False, False, field_w, wrap=True)
+		field_h = round(24 * s)
 		return over.draw_settings_text_field(
-			(rect[0] + self.w - self.pad - field_w, rect[1] + round(5 * s), field_w, round(24 * s)),
+			(rect[0] + self.w - self.pad - field_w, rect[1] + (rect[3] - field_h) // 2, field_w, field_h),
 			text_box,
 			self.accent,
 			stored_value=stored_value,
@@ -34943,12 +35247,14 @@ class SettingsRows:
 		key = over.settings_track_key(title)
 		over.settings_index_entry(key, title, "", keywords, rect[1], where=where)
 		bg = over.ddt.text_background_colour
-		where_w = over.ddt.get_text_w(where, 11)
+		room = self.w - self.pad * 3
+		where_w = min(over.ddt.get_text_w(where, 11), round(room * 0.55))
 		over.ddt.text(
 			(rect[0] + self.pad, rect[1] + round(8 * self.scale)), title, over.colours.box_text, 12, bg=bg,
-			max_w=self.w - self.pad * 3 - where_w)
+			max_w=room - where_w - DDT_TEXT_SLACK)
 		over.ddt.text(
-			(rect[0] + self.w - self.pad, rect[1] + round(9 * self.scale), 1), where, over.colours.box_text_label, 11, bg=bg)
+			(rect[0] + self.w - self.pad, rect[1] + round(9 * self.scale), 1), where, over.colours.box_text_label, 11, bg=bg,
+			max_w=where_w - DDT_TEXT_SLACK)
 
 	def custom(self, h: int, divider: bool = True) -> tuple[int, int, int, int]:
 		return self.row(h, divider)
@@ -35002,6 +35308,15 @@ class Over:
 		self.right_click = False
 		self.scroll = 0
 		self.lock = False
+
+		# Interface font picker: installed families, gathered on first view
+		self.font_catalogue = FontCatalogue()
+		self.font_filter_box = TextBox2(tauon=tauon)
+		self.font_list_scroll: float = 0
+		self.font_list_scroll_bar = ScrollBox(tauon=tauon, pctl=tauon.pctl)
+		# Where the list was last frame, so the page leaves the wheel to it
+		self.font_list_rect: tuple[int, int, int, int] | None = None
+		self.font_preview_handles: dict[str, tuple[int, float]] = {}  # family: (handle, scale it was primed at)
 
 		self.settings_groups = self.build_settings_groups()
 		self.settings_keywords = self.build_settings_keywords()
@@ -35718,6 +36033,9 @@ class Over:
 			or self.tauon.smooth_scroll.active(scroll_source)
 		)
 		scroll_step = round(56 * self.gui.scale)
+		# The font list scrolls itself
+		if self.font_list_rect is not None and self.coll(self.font_list_rect):
+			wheel_delta = 0
 		if use_smooth_scroll:
 			if self.coll(scroll_area) and wheel_delta:
 				self.tauon.smooth_scroll.add_wheel_motion(scroll_source, -wheel_delta, scroll_step)
@@ -35773,7 +36091,7 @@ class Over:
 
 		text_colour = self.colours.box_text if hover or emphasis else self.colours.box_button_text
 		text_font = 212
-		text_max_w = w - (round(44 * self.gui.scale) if show_arrow else round(28 * self.gui.scale))
+		text_max_w = w - (round(44 * self.gui.scale) if show_arrow else round(28 * self.gui.scale)) - DDT_TEXT_SLACK
 		# text_metrics = self.ddt.get_text_wh(title, text_font, text_max_w)
 		text_y = button_y + round(8 * self.gui.scale)
 		self.ddt.text((x + round(14 * self.gui.scale), text_y), title, text_colour, text_font, bg=fill, max_w=text_max_w)
@@ -35855,11 +36173,12 @@ class Over:
 		text_x = x + round(14 * self.gui.scale)
 		text_y = y + round(7 * self.gui.scale)
 		if title:
-			self.ddt.text((text_x, text_y), title, self.colours.box_text, 212, bg=fill)
+			self.ddt.text((text_x, text_y), title, self.colours.box_text, 212, bg=fill, max_w=w - round(28 * self.gui.scale) - DDT_TEXT_SLACK)
 			text_y += round(17 * self.gui.scale)
 
+		# The box doesn't grow: text that won't fit is cut short inside it
 		self.ddt.text(
-			(text_x, text_y, 4, w - round(24 * self.gui.scale), h - round(14 * self.gui.scale)),
+			(text_x, text_y, 4, w - round(28 * self.gui.scale) - DDT_TEXT_SLACK, y + h - round(5 * self.gui.scale) - text_y),
 			text,
 			self.colours.box_text_label,
 			11,
@@ -35949,25 +36268,27 @@ class Over:
 			fill = self.colours.box_background
 		else:
 			self.ddt.bordered_rect((x, y, w, h), fill, border, round(1 * self.gui.scale))
-		text_y = y + (h - round(16 * self.gui.scale)) // 2
+		mid_y = y + h / 2
 
 		if placeholder and not text_box.text:
 			self.ddt.text(
-				(x + round(5 * self.gui.scale), text_y),
+				(x + round(5 * self.gui.scale), mid_y),
 				placeholder,
 				self.colours.box_text_label,
 				12,
 				bg=fill,
+				anchor=TextAnchor.MIDDLE,
 			)
 
 		text_box.draw(
 			x + round(4 * self.gui.scale),
-			text_y,
+			mid_y,
 			text_colour or self.colours.box_input_text,
 			active,
 			secret=secret,
 			width=w - round(8 * self.gui.scale),
 			click=self.click,
+			anchor=TextAnchor.MIDDLE,
 		)
 		return text_box.text
 
@@ -36247,7 +36568,6 @@ class Over:
 	def small_preset(self) -> None:
 		self.prefs.playlist_row_height = round(22 * self.prefs.ui_scale)
 		self.prefs.playlist_font_size = 15
-		self.prefs.tracklist_y_text_offset = 0
 		self.gui.update_layout = True
 
 	def large_preset(self) -> None:
@@ -37419,6 +37739,7 @@ class Over:
 				SettingsSection("theme", _("Theme"), self.settings_body_theme),
 				SettingsSection("window", _("Window"), self.settings_body_window),
 				SettingsSection("tray", _("Tray"), self.settings_body_tray),
+				SettingsSection("font", _("Font"), self.settings_body_font),
 				SettingsSection("layouts", _("Layouts"), self.settings_body_layouts),
 				SettingsSection("elsewhere", _("In context menus"), self.settings_body_elsewhere),
 			]),
@@ -37440,6 +37761,9 @@ class Over:
 					"scrobbling", _("Scrobbling"), self.settings_body_scrobbling,
 					shown=lambda: self.account_view in self.SCROBBLE_VIEWS, reveal=self.show_scrobble_service),
 				SettingsSection("sharing", _("Sharing"), self.settings_body_sharing),
+				SettingsSection(
+					"discord_art", _("Discord album art"), self.settings_body_discord_art,
+					shown=lambda: self.prefs.discord_enable),
 			]),
 			SettingsGroup("system", _("System"), ColourRGBA(170, 165, 187, 255), [
 				SettingsSection("files", _("Files"), self.settings_body_files),
@@ -37497,6 +37821,7 @@ class Over:
 			_("Glass mode"): "glass transparent transparency translucent see through blur opacity window",
 			_("Glass intensity"): "glass transparency opacity strength amount",
 			_("Darken tracklist"): "glass transparency contrast readability dim tracklist",
+			_("Interface font"): "font fonts typeface family text letters serif sans monospace look",
 			_("Emit track change notifications"): "notification notify popup toast osd desktop alert now playing",
 			_("Draw own window decorations"): "titlebar title bar csd client side decorations frame border borderless chrome",
 			_("Show playing in titlebar"): "titlebar title bar window title now playing caption",
@@ -37565,6 +37890,9 @@ class Over:
 			_("Keep idle"): "discord rich presence idle paused status",
 			_("Upload to atm.rip"): "discord rich presence cover art image upload atm.rip atmrip",
 			_("Upload to catbox.moe"): "discord rich presence cover art image upload catbox litterbox",
+			_("MusicBrainz"): "discord rich presence cover art image album lookup musicbrainz cover art archive caa",
+			_("Deezer"): "discord rich presence cover art image album lookup deezer",
+			_("iTunes Store"): "discord rich presence cover art image album lookup itunes apple music",
 			_("Auto-search lyrics"): "lyrics search fetch automatic download words karaoke",
 			_("Search within lyrics"): "lyrics global search find words slow lag performance",
 			_("Enable scrobbling"): "scrobble scrobbling lastfm last.fm listenbrainz maloja history",
@@ -37658,8 +37986,13 @@ class Over:
 		control_w: int,
 		top_aligned: bool = False,
 		flash: bool = True,
+		wrap: bool = False,
 	) -> None:
-		"""Draw a row's label block: title, restart badge and hint."""
+		"""Draw a row's label block: title, restart badge and hint.
+
+		With wrap, a title or hint too long for one line wraps, and the row must
+		be sized for it with settings_label_layout. Without, they're cut short.
+		"""
 		s = self.gui.scale
 		ddt = self.ddt
 		colours = self.colours
@@ -37670,23 +38003,62 @@ class Over:
 			bg = self.settings_over(alpha_mod(accent, 40), bg)
 			ddt.rect((x, y + max(1, round(1 * s)), w, h - max(1, round(1 * s))), bg)
 			self.gui.request_frame()
-		pad = round(12 * s)
-		text_x = x + pad
-		title_y = y + round(6 * s) if hint or top_aligned else y + (h - round(16 * s)) // 2
-		max_w = max(round(40 * s), w - (text_x - x) - pad - control_w - round(10 * s))
+		line_h = round(16 * s)
+		title_w, hint_w, title_h, hint_h, _block_h = self.settings_label_layout(w, title, hint, control_w, restart)
+		wrap_title = wrap and title_h > line_h
+		if not wrap_title:
+			title_h = line_h
+		text_x = x + round(12 * s)
+		title_y = y + round(6 * s) if hint or top_aligned or wrap_title else y + (h - line_h) // 2
 		title_colour = alpha_mod(colours.box_text_label, 150) if disabled else colours.box_text
-		ddt.text((text_x, title_y), title, title_colour, 12, bg=bg, max_w=max_w)
+		if wrap_title:
+			ddt.text((text_x, title_y, 4, title_w - DDT_TEXT_SLACK), title, title_colour, 12, bg=bg)
+		else:
+			ddt.text((text_x, title_y), title, title_colour, 12, bg=bg, max_w=title_w - DDT_TEXT_SLACK)
 		if restart and changed:
-			after_x = text_x + min(ddt.get_text_w(title, 12), max_w) + round(8 * s)
+			after_x = text_x + min(ddt.get_text_w(title, 12), title_w) + round(8 * s)
 			tag = _("restart").upper()
-			tag_w = ddt.get_text_w(tag, 210) + round(8 * s)
+			tag_w = self.settings_restart_tag_w()
 			tag_rect = (after_x, title_y + round(2 * s), tag_w, round(13 * s))
 			tag_colour = self.settings_readable_colour(ColourRGBA(255, 180, 90, 255), bg, 3.0)
 			ddt.rect_s(tag_rect, alpha_mod(tag_colour, 140), max(1, round(1 * s)))
 			ddt.text((tag_rect[0] + tag_w // 2, tag_rect[1] - round(2 * s), 2), tag, tag_colour, 210, bg=bg)
 		if hint:
 			hint_colour = alpha_mod(colours.box_text_label, 130) if disabled else colours.box_text_label
-			ddt.text((text_x, y + round(22 * s)), hint, hint_colour, 11, bg=bg, max_w=max_w)
+			hint_y = title_y + title_h
+			if wrap and hint_h > round(14 * s):
+				ddt.text((text_x, hint_y, 4, hint_w - DDT_TEXT_SLACK), hint, hint_colour, 11, bg=bg)
+			else:
+				ddt.text((text_x, hint_y), hint, hint_colour, 11, bg=bg, max_w=hint_w - DDT_TEXT_SLACK)
+
+	def settings_restart_tag_w(self) -> int:
+		return self.ddt.get_text_w(_("restart").upper(), 210) + round(8 * self.gui.scale)
+
+	def settings_text_h(self, text: str, font: int, width: int, line_h: int) -> int:
+		"""Height of text wrapped to width as ddt.text's align 4 draws it; line_h if it fits on one line."""
+		if self.ddt.get_text_w(text, font) <= width:
+			return line_h
+		return max(line_h, self.ddt.get_text_wh(text, font, width, wrap=True)[1])
+
+	def settings_label_layout(
+		self, w: int, title: str, hint: str, control_w: int, restart: bool = False,
+	) -> tuple[int, int, int, int, int]:
+		"""Fit a row's title and hint into the room left of its control.
+
+		Returns (title_w, hint_w, title_h, hint_h, height): the widths they may
+		fill, their heights wrapped to those widths, and the height the label
+		needs from the row's top, padding included.
+		"""
+		s = self.gui.scale
+		hint_w = w - round(24 * s) - (control_w + round(10 * s) if control_w else 0)
+		hint_w = max(round(40 * s), hint_w)
+		title_w = hint_w
+		if restart:
+			# Room for the badge shown while the setting differs
+			title_w = max(round(40 * s), title_w - self.settings_restart_tag_w() - round(8 * s))
+		title_h = self.settings_text_h(title, 12, title_w, round(16 * s))
+		hint_h = self.settings_text_h(hint, 11, hint_w, round(14 * s)) if hint else 0
+		return title_w, hint_w, title_h, hint_h, round(12 * s) + title_h + hint_h
 
 	def settings_small_button(
 		self,
@@ -37711,9 +38083,9 @@ class Over:
 		colour = self.colours.box_text if hover or emphasis else self.colours.box_button_text
 		text_y = y + (h - round(16 * s)) // 2
 		if align_left:
-			self.ddt.text((x + round(10 * s), text_y), label, colour, 12, bg=fill, max_w=w - round(16 * s))
+			self.ddt.text((x + round(10 * s), text_y), label, colour, 12, bg=fill, max_w=w - round(18 * s) - DDT_TEXT_SLACK)
 		else:
-			self.ddt.text((x + w // 2, text_y, 2), label, colour, 12, bg=fill, max_w=w - round(8 * s))
+			self.ddt.text((x + w // 2, text_y, 2), label, colour, 12, bg=fill, max_w=w - round(12 * s) - DDT_TEXT_SLACK)
 		if hover and self.click:
 			self.inp.global_clicked = True
 			if callback is not None:
@@ -37782,6 +38154,7 @@ class Over:
 		disabled_click: bool = False,
 		restart: bool = False,
 		keywords: str = "",
+		wrap: bool = False,
 	) -> bool:
 		if accent is None:
 			accent = self.settings_page_accent()
@@ -37806,7 +38179,8 @@ class Over:
 		switch_w = round(34 * s)
 		switch_h = round(18 * s)
 		self.settings_row_label(
-			(x, y, w, h), key, title, subtitle, accent, self.settings_is_changed(key, active), restart, disabled, switch_w, flash=False)
+			(x, y, w, h), key, title, subtitle, accent, self.settings_is_changed(key, active), restart, disabled, switch_w,
+			flash=False, wrap=wrap)
 
 		self.fields.add((x, y, w, h))
 		if (self.click or click) and self.coll((x, y, w, h)):
@@ -38566,6 +38940,132 @@ class Over:
 				self.colours.box_text if active or hover else self.colours.box_text_label, 11,
 				max_w=item[0] + column_w - text_x - round(4 * s), bg=text_bg)
 
+	def font_preview_handle(self, family: str) -> int:
+		"""A font handle that shows family ("" for the default) in the font list."""
+		ddt = self.ddt
+		entry = self.font_preview_handles.get(family)
+		if entry is not None and entry[1] == ddt.scale:
+			return entry[0]
+		handle = entry[0] if entry is not None else 880000 + len(self.font_preview_handles)
+		# The comma keeps a last word like "Roman" in the family name
+		ddt.prime_font(family + "," if family else self.prefs.linux_font, 10, handle)
+		self.font_preview_handles[family] = (handle, ddt.scale)
+		return handle
+
+	def settings_body_font(self, rows: SettingsRows) -> None:
+		prefs = self.prefs
+		ddt = self.ddt
+		colours = self.colours
+		s = self.gui.scale
+		title = _("Interface font")
+		key = self.settings_track_key(title)
+		current = prefs.ui_font_family
+		self.settings_track(key, current, title, "", "", False, rows.y)
+		if prefs.use_custom_fonts:
+			self.font_list_rect = None
+			rows.note(_("Fonts are set in tauon.conf while use-custom-fonts is on."), lines=2)
+			return
+
+		# The current family, written in itself, and a way back to the default
+		bg = ddt.text_background_colour
+		rect = rows.custom(round(34 * s))
+		default_label = _("Default")
+		button_h = round(24 * s)
+		button_w = ddt.get_text_w(default_label, 12) + round(20 * s) if current else 0
+		name_w = min(round(220 * s), rect[2] // 2)
+		control_w = name_w + (button_w + round(8 * s) if current else 0)
+		self.settings_row_label(
+			rect, key, title, "", rows.accent, self.settings_is_changed(key, current), False, False, control_w)
+		right = rect[0] + rect[2] - rows.pad
+		if current:
+			button = (right - button_w, rect[1] + (rect[3] - button_h) // 2, button_w, button_h)
+			self.settings_small_button(button, default_label, lambda: self.tauon.set_ui_font(""))
+			right = button[0] - round(8 * s)
+		ddt.text(
+			(right, rect[1] + rect[3] / 2, 1), current or default_label, colours.box_text,
+			self.font_preview_handle(current), max_w=name_w, bg=bg, anchor=TextAnchor.MIDDLE)
+
+		field_row = rows.custom(round(36 * s), divider=False)
+		self.draw_settings_text_field(
+			(field_row[0] + rows.pad, field_row[1] + round(4 * s), field_row[2] - rows.pad * 2, round(26 * s)),
+			self.font_filter_box, rows.accent, placeholder=_("Filter fonts"))
+
+		catalogue = self.font_catalogue
+		if not catalogue.done and not self.settings_surveying:
+			catalogue.step()
+			self.gui.request_frame()
+		needle = self.font_filter_box.text.strip().casefold()
+		items: list[tuple[str, bool]] = []
+		if not needle or needle in default_label.casefold():
+			items.append(("", False))
+		items += [item for item in catalogue.families if needle in item[0].casefold()]
+
+		row_h = round(28 * s)
+		list_h = row_h * 8
+		block = rows.custom(list_h + round(10 * s), divider=False)
+		scrollbar_w = round(8 * s)
+		view = (block[0] + rows.pad, block[1] + round(2 * s), block[2] - rows.pad * 2, list_h)
+		if not self.settings_surveying:
+			self.font_list_rect = view
+		max_scroll = max(0, len(items) * row_h - list_h)
+		wheel = self.scroll if self.scroll else self.inp.mouse_wheel
+		if wheel and self.coll(view):
+			self.font_list_scroll -= wheel * row_h
+		self.font_list_scroll = min(max(self.font_list_scroll, 0), max_scroll)
+
+		ddt.rect_s(view, self.settings_overlay(bg, 30), max(1, round(s)))
+		row_w = view[2] - (scrollbar_w + round(4 * s) if max_scroll else 0)
+		old_clip = sdl3.get_render_clip_rect(self.renderer)
+		left, top, right_edge, bottom = view[0], view[1], view[0] + view[2], view[1] + view[3]
+		if old_clip is not None:
+			left, top = max(left, old_clip.x), max(top, old_clip.y)
+			right_edge, bottom = min(right_edge, old_clip.x + old_clip.w), min(bottom, old_clip.y + old_clip.h)
+		sdl3.set_render_clip_rect(self.renderer, sdl3.Rect(left, top, max(0, right_edge - left), max(0, bottom - top)))
+		try:
+			first = int(self.font_list_scroll // row_h)
+			for index in range(first, min(len(items), first + list_h // row_h + 2)):
+				family, monospace = items[index]
+				item = (view[0], view[1] + index * row_h - round(self.font_list_scroll), row_w, row_h)
+				hover = self.coll(item) and self.coll(view)
+				active = family == current
+				fill = bg
+				if active:
+					fill = self.settings_over(alpha_mod(rows.accent, 34), bg)
+				elif hover:
+					fill = self.settings_surface(bg, 5)
+				if fill != bg:
+					ddt.rect(item, fill)
+				mid = item[1] + row_h / 2
+				tag_w = 0
+				if monospace:
+					tag = _("Monospace")
+					tag_w = ddt.get_text_w(tag, 11) + round(10 * s)
+					ddt.text(
+						(item[0] + row_w - round(10 * s), mid, 1), tag, colours.box_text_label, 11,
+						bg=fill, anchor=TextAnchor.MIDDLE)
+				ddt.text(
+					(item[0] + round(10 * s), mid), family or default_label,
+					colours.box_text if active or hover else colours.box_text_label,
+					self.font_preview_handle(family), max_w=row_w - round(20 * s) - tag_w, bg=fill,
+					anchor=TextAnchor.MIDDLE)
+				self.fields.add(item)
+				if hover and self.click and not active:
+					self.tauon.set_ui_font(family)
+		finally:
+			sdl3.set_render_clip_rect(self.renderer, old_clip)
+
+		if not items:
+			message = _("Finding fonts…") if not catalogue.done else _("No fonts match")
+			ddt.text(
+				(view[0] + view[2] // 2, view[1] + row_h / 2, 2), message, colours.box_text_label, 12,
+				bg=bg, anchor=TextAnchor.MIDDLE)
+		if max_scroll:
+			self.font_list_scroll = self.font_list_scroll_bar.draw(
+				view[0] + view[2] - scrollbar_w - round(2 * s), view[1] + round(2 * s), scrollbar_w,
+				view[3] - round(4 * s), self.font_list_scroll, max_scroll, click=self.click,
+				light_background=self.settings_background_is_light(bg),
+				interactive=not self.settings_surveying)
+
 	def settings_body_window(self, rows: SettingsRows) -> None:
 		gui = self.gui
 		prefs = self.prefs
@@ -39138,8 +39638,12 @@ class Over:
 				self.ddt.rect(led_rect, self.settings_readable_colour(ColourRGBA(92, 240, 168, 255), fill, 2.0))
 			else:
 				self.ddt.rect_s(led_rect, self.settings_overlay(fill, 90), max(1, round(1 * s)))
-			self.ddt.text((led_rect[0] + led + round(7 * s), ty + round(6 * s)), title, self.colours.box_text, 212, bg=fill, max_w=tile_w - round(30 * s))
-			self.ddt.text((tx + round(9 * s), ty + round(24 * s)), status, self.colours.box_text_label, 11, bg=fill, max_w=tile_w - round(16 * s))
+			self.ddt.text(
+				(led_rect[0] + led + round(7 * s), ty + round(6 * s)), title, self.colours.box_text, 212, bg=fill,
+				max_w=tile_w - round(32 * s) - DDT_TEXT_SLACK)
+			self.ddt.text(
+				(tx + round(9 * s), ty + round(24 * s)), status, self.colours.box_text_label, 11, bg=fill,
+				max_w=tile_w - round(18 * s) - DDT_TEXT_SLACK)
 			self.fields.add(tile)
 			if hover and self.click:
 				# A second click on the open service closes it again
@@ -39253,8 +39757,23 @@ class Over:
 		prefs.discord_lastfm_button = rows.switch(prefs.discord_lastfm_button, _("Last.fm link button"), _("Show a button linking to Last.fm"))
 		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"), _("Show a button linking to Tauon's website"))
 		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"), _("Show the paused track or \"Idle\" instead of clearing after 30s"))
-		prefs.discord_atmrip_upload = rows.switch(prefs.discord_atmrip_upload, _("Upload to atm.rip"), _("Upload track album art to atm.rip"))
-		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"), _("Upload track album art to catbox.moe"))
+
+	def settings_body_discord_art(self, rows: SettingsRows) -> None:
+		prefs = self.prefs
+		rows.note(_("Discord can only show album art from a public web link. Each service here is only used while switched on."), lines=2)
+		prefs.discord_art_musicbrainz = rows.switch(
+			prefs.discord_art_musicbrainz, _("MusicBrainz"),
+			_("Send artist and album names to MusicBrainz and use art from Cover Art Archive"))
+		prefs.discord_art_deezer = rows.switch(
+			prefs.discord_art_deezer, _("Deezer"), _("Send artist and album names to Deezer to find art"))
+		prefs.discord_art_itunes = rows.switch(
+			prefs.discord_art_itunes, _("iTunes Store"), _("Send artist and album names to Apple to find art"))
+		prefs.discord_litterbox_upload = rows.switch(
+			prefs.discord_litterbox_upload, _("Upload to catbox.moe"),
+			_("Upload the track's own album art to catbox.moe, kept for 3 days"))
+		prefs.discord_atmrip_upload = rows.switch(
+			prefs.discord_atmrip_upload, _("Upload to atm.rip"),
+			_("Upload the track's own album art to atm.rip, kept for 1 day"))
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
@@ -39601,6 +40120,17 @@ class Over:
 					self.settings_go_to(key, entry)
 		return yy + card_h - y
 
+	def settings_rail_width(self) -> int:
+		"""Sidebar width that fits every group and section name, within limits."""
+		s = self.gui.scale
+		ddt = self.ddt
+		need = 0
+		for group in self.settings_groups:
+			need = max(need, ddt.get_text_w(group.name, 212) + round(36 * s))
+			for section in group.sections:
+				need = max(need, ddt.get_text_w(section.title, 11) + round(40 * s))
+		return min(max(round(140 * s), need), round(210 * s))
+
 	def render_settings_window(self) -> None:
 		gui = self.gui
 		inp = self.inp
@@ -39621,7 +40151,11 @@ class Over:
 				self.close()
 				return
 
-		full_w = max(min(round(640 * s), self.window_size[0] - round(40 * s)), round(360 * s))
+		# The sidebar grows to fit long (translated) group and section names,
+		# and the window with it so the pages keep their width
+		rail_w = self.settings_rail_width()
+		full_w = max(min(round(500 * s) + rail_w, self.window_size[0] - round(40 * s)), round(360 * s))
+		rail_w = min(rail_w, max(round(140 * s), round(full_w * 0.32)))
 		full_h = max(min(round(660 * s), self.window_size[1] - round(60 * s)), round(300 * s))
 		header_h = round(46 * s)
 		centre_x = int(self.window_size[0] / 2) - int(full_w / 2)
@@ -39655,7 +40189,6 @@ class Over:
 
 		glass = self.settings_glass
 		aero = self.tauon.aero
-		rail_w = round(140 * s)
 		frame = round(3 * s)
 		if glass:
 			aero.menu_glass((x, y, full_w, full_h), dialog=True)
@@ -39733,6 +40266,8 @@ class Over:
 		sdl3.render_clear(self.renderer)
 
 		max_scroll = self.sync_settings_content_scroll(view_rect, self.settings_doc_height)
+		# Set again below only if the font list is drawn this frame
+		self.font_list_rect = None
 		doc_origin = body_y + pad - round(self.settings_content_scroll)
 		self.settings_doc_origin = doc_origin
 		# Only the visible part of the document takes input
@@ -39854,7 +40389,8 @@ class Over:
 				ddt.rect((rect[0], rect[1], round(3 * s), rect[3]), hue if active else self.settings_over(alpha_mod(hue, 100), fill))
 			ddt.text(
 				(rect[0] + round(12 * s), rect[1] + round(7 * s)), group.name,
-				colours.box_text if active else colours.box_text_label, 212 if active else 12, bg=fill, max_w=item_w - round(16 * s))
+				colours.box_text if active else colours.box_text_label, 212 if active else 12, bg=fill,
+				max_w=item_w - round(18 * s) - DDT_TEXT_SLACK)
 			self.fields.add(rect)
 			if hover and self.click:
 				self.show_settings_section(group.key)
@@ -39886,7 +40422,8 @@ class Over:
 						ddt.rect((srect[0], srect[1], round(2 * s), srect[3]), hue)
 				ddt.text(
 					(srect[0] + round(9 * s), srect[1] + round(3 * s)), section.title,
-					colours.box_text if current or shover else colours.box_text_label, 11, bg=sfill, max_w=srect[2] - round(12 * s))
+					colours.box_text if current or shover else colours.box_text_label, 11, bg=sfill,
+					max_w=srect[2] - round(15 * s) - DDT_TEXT_SLACK)
 				self.fields.add(srect)
 				if shover and self.click:
 					self.settings_pending_scroll = (group.key, "section", section.key)
@@ -40308,7 +40845,7 @@ class TopPanel:
 				ddt.text((round(14 * gui.scale), round(40 * gui.scale)), artist, colours.status_text_normal, 315, max_w=maxx)
 
 		wwx = 0
-		if prefs.left_window_control and not gui.compact_bar:
+		if prefs.left_window_control and tauon.draw_border and not gui.compact_bar:
 			if gui.macstyle:
 				wwx = 24
 				# wwx = round(64 * gui.scale)
@@ -43904,6 +44441,20 @@ class StandardPlaylist:
 		end = starts[index + 1] if index + 1 < len(starts) else len(self.pctl.default_playlist)
 		return starts[index], end
 
+	def title_artist(self, track_position: int) -> str:
+		"""Album artist for a title, else the artist every track in the album shares, else ""."""
+		pctl = self.pctl
+		track = pctl.get_track(pctl.default_playlist[track_position])
+		if track.album_artist:
+			return track.album_artist
+		start, end = self.album_group_bounds(track_position)
+		artist = self._group_artists.get(start)
+		if artist is None:
+			artists = {pctl.get_track(pctl.default_playlist[i]).artist for i in range(start, end)}
+			artist = artists.pop() if len(artists) == 1 else ""
+			self._group_artists[start] = artist
+		return artist
+
 	def _tracklist_row_bounds(self) -> tuple[float, float]:
 		"""Scrollable row range: the whole playlist, or the current album."""
 		self._ensure_tracklist_layout()
@@ -44050,6 +44601,7 @@ class StandardPlaylist:
 		self._album_art_block_starts = block_starts
 		self._album_group_starts = group_starts
 		self._colliding_titles = colliding_album_starts(playlist, group_starts, pctl.get_track)
+		self._group_artists: dict[int, str] = {}
 		# Key last, so a matching key never pairs with old arrays
 		self._tracklist_layout_key = layout_key
 
@@ -44677,7 +45229,7 @@ class StandardPlaylist:
 		if name == "Year":
 			return get_year_from_string(n_track.date)
 		if name == "Filepath":
-			return clean_string(n_track.fullpath)
+			return clean_string(display_path(n_track.fullpath))
 		if name == "Filename":
 			return clean_string(n_track.filename)
 		if name == "Disc":
@@ -45574,9 +46126,10 @@ class StandardPlaylist:
 							pctl.get_track(pctl.default_playlist[track_position + 1]).parent_folder_path == tr.parent_folder_path:
 						line = self.album_folder_name(tr)
 					else:
-						if tr.album_artist and tr.album:
+						title_artist = self.title_artist(track_position)
+						if title_artist and tr.album:
 							album = album_folder_label(tr) if track_position in self._colliding_titles else tr.album
-							line = tr.album_artist + separator + album
+							line = title_artist + separator + album
 
 							if prefs.left_align_album_artist_title and not True:
 								album_artist_mode = True
@@ -45719,27 +46272,27 @@ class StandardPlaylist:
 							was = True
 							run += ddt.text(
 								(ex - run, height, 1), duration, colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 						if d_date:
 							if was:
 								run += ddt.text(
 									(ex - run, height, 1), separator, colour,
-									gui.row_font_size + gui.pl_title_font_offset)
+									gui.row_title_font)
 							was = True
 							run += ddt.text(
 								(ex - run, height, 1), d_date.rstrip(")").lstrip("("), colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 						if tr.genre and prefs.row_title_genre:
 							if was:
 								run += ddt.text(
 									(ex - run, height, 1), separator, colour,
-									gui.row_font_size + gui.pl_title_font_offset)
+									gui.row_title_font)
 							was = True
 							run += ddt.text(
 								(ex - run, height, 1), tr.genre, colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 
-						w2 = ddt.text((xx, height), title_line, folder_title_colour, gui.row_font_size + gui.pl_title_font_offset, max_w=ww - (start_offset + run + round(10 * gui.scale) + folder_title_right_pad + ban_w))
+						w2 = ddt.text((xx, height), title_line, folder_title_colour, gui.row_title_font, max_w=ww - (start_offset + run + round(10 * gui.scale) + folder_title_right_pad + ban_w))
 						if folder_banned:
 							tauon.display_folder_ban_icon(xx + w2 + round(6 * gui.scale), ban_y)
 					else:
@@ -45747,14 +46300,14 @@ class StandardPlaylist:
 						if date:
 							date_w = ddt.text(
 								(ex, height, 1), date, folder_title_colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 							date_w += 4 * gui.scale
 							if qq > 1:
 								date_w -= 1 * gui.scale
 
 						aa = ban_w
 
-						ft_width = ddt.get_text_w(line, gui.row_font_size + gui.pl_title_font_offset)
+						ft_width = ddt.get_text_w(line, gui.row_title_font)
 						left_align = highlight_width - date_w - 13 * gui.scale - light_offset
 						left_align -= star_offset
 						extra = aa
@@ -45765,7 +46318,7 @@ class StandardPlaylist:
 							ddt.text(
 								(left + gui.highlight_left + 8 * gui.scale + extra, height), line,
 								folder_title_colour,
-								gui.row_font_size + gui.pl_title_font_offset,
+								gui.row_title_font,
 								highlight_width - date_w - extra - star_offset - folder_title_right_pad)
 							if folder_banned:
 								tauon.display_folder_ban_icon(left + gui.highlight_left + 8 * gui.scale, ban_y)
@@ -45773,7 +46326,7 @@ class StandardPlaylist:
 							ddt.text(
 								(ex - date_w, height, 1), line,
 								folder_title_colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 							if folder_banned:
 								tauon.display_folder_ban_icon(ex - date_w - ft_width - ban_w, ban_y)
 
@@ -45824,9 +46377,8 @@ class StandardPlaylist:
 				# the selection (no hover highlight)
 				row = aero.row_rect(track_box)
 				if playing:
-					# The gel itself goes under the texture at blit time. The text sits a pixel low
-					# in the row, which shows against the gel's hard midline, so the gel follows it down
-					aero.playing_rows.append((row[0], row[1] + 1, row[2], row[3]))
+					# The gel itself goes under the texture at blit time
+					aero.playing_rows.append(row)
 					# text-shadow: 0 1px 1px rgba(0,40,70,.55), over a soft halo
 					# that keeps it readable on bright gels
 					ddt.text_shadow = ColourRGBA(0, 40, 70, 140)
@@ -45864,8 +46416,10 @@ class StandardPlaylist:
 				if tauon.aero.active:
 					# Candy Factory: the number sits 12px in from the capsule's edge
 					left_trim = round(3 * gui.scale)
+				# Text centres on the row as its highlight rect rasterises (a fractional top rounds half down)
+				row_mid = math.ceil(line_y - 0.5) + gui.playlist_row_height / 2
 				tauon.line_render(
-					tr, track_position, gui.playlist_text_offset + line_y,
+					tr, track_position, row_mid,
 					playing, 255, left + inset_left - left_trim, inset_width + left_trim, 1, line_y)
 			else:
 				# NEE ---------------------------------------------------------
@@ -45898,6 +46452,7 @@ class StandardPlaylist:
 					column_width = min(item[1], end - run)
 					y = gui.playlist_text_offset + gui.playlist_top + gui.playlist_row_height * number - gui.playlist_scroll_pixels
 					ry = gui.playlist_top + gui.playlist_row_height * number - gui.playlist_scroll_pixels
+					row_mid = math.ceil(ry - 0.5) + gui.playlist_row_height / 2
 
 					# Narrow columns (e.g. ❤) only need their own width to draw
 					if run > end - min(50 * gui.scale, item[1]) and h not in magnet_layout:
@@ -46019,7 +46574,7 @@ class StandardPlaylist:
 							if this_line_playing is True:
 								colour = colours.index_playing
 						elif item[0] == "Filepath":
-							text = clean_string(n_track.fullpath)
+							text = clean_string(display_path(n_track.fullpath))
 							colour = colours.index_text
 							norm_colour = colour
 							if this_line_playing is True:
@@ -46218,24 +46773,26 @@ class StandardPlaylist:
 
 							if item[0] == "Title" and n_track.title:
 								tauon.draw_track_title(
-									(text_x, y + y_off), text, colour, font, wid,
-									playing=this_line_playing is True)
+									(text_x, row_mid + y_off), text, colour, font, wid,
+									playing=this_line_playing is True, anchor=TextAnchor.MIDDLE)
 							else:
 								ddt.text(
-									(text_x, y + y_off),
+									(text_x, row_mid + y_off),
 									text,
 									colour,
 									font,
-									max_w=wid)
+									max_w=wid,
+									anchor=TextAnchor.MIDDLE)
 
 							# Magnet Mode: draw a " - " separator after this column when
 							# the next packed column shares its colour (readability).
 							if h in magnet_seps:
 								ddt.text(
-									(magnet_seps[h], y + y_off),
+									(magnet_seps[h], row_mid + y_off),
 									" - ",
 									colour,
-									font)
+									font,
+									anchor=TextAnchor.MIDDLE)
 
 							if ddt.was_truncated:
 								#logging.info(text)
@@ -47602,12 +48159,13 @@ class RadioBox:
 		# if (self.coll(rect) and self.gui.level_2_click) or (input.key_tab_press and self.radio_field_active == 2):
 		#     self.radio_field_active = 1
 		#     input.key_tab_press = False
+		field_mid = rect[1] + rect[3] / 2
 		if not self.radio_field_search.text and not self.gui.editline:
-			self.ddt.text((x + 14 * self.gui.scale, yy), _("Search text…"), self.colours.box_text_label, 312)
+			self.ddt.text((x + 14 * self.gui.scale, field_mid), _("Search text…"), self.colours.box_text_label, 312, anchor=TextAnchor.MIDDLE)
 		self.radio_field_search.draw(
-			x + 14 * self.gui.scale, yy, self.colours.box_input_text,
+			x + 14 * self.gui.scale, field_mid, self.colours.box_input_text,
 			active=True,
-			width=width, click=self.gui.level_2_click)
+			width=width, click=self.gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		self.ddt.rect_s(rect, self.colours.box_text_border, 1 * self.gui.scale)
 
@@ -47865,12 +48423,13 @@ class RadioBox:
 		if (self.coll(rect) and self.gui.level_2_click) or (self.inp.key_tab_press and self.radio_field_active == 2):
 			self.radio_field_active = 1
 			self.inp.key_tab_press = False
+		field_mid = rect[1] + rect[3] / 2
 		if not self.radio_field_title.text and not (self.radio_field_active == 1 and self.gui.editline):
-			self.ddt.text((x + 14 * self.gui.scale, yy), _("Name / Title"), self.colours.box_text_label, 312)
+			self.ddt.text((x + 14 * self.gui.scale, field_mid), _("Name / Title"), self.colours.box_text_label, 312, anchor=TextAnchor.MIDDLE)
 		self.radio_field_title.draw(
-			x + 14 * self.gui.scale, yy, self.colours.box_input_text,
+			x + 14 * self.gui.scale, field_mid, self.colours.box_input_text,
 			active=self.radio_field_active == 1,
-			width=width, click=self.gui.level_2_click)
+			width=width, click=self.gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		self.ddt.rect_s(rect, self.colours.box_text_border, 1 * self.gui.scale)
 
@@ -47883,11 +48442,14 @@ class RadioBox:
 			self.radio_field_active = 2
 			self.inp.key_tab_press = False
 
+		field_mid = rect[1] + rect[3] / 2
 		if not self.radio_field.text and not (self.radio_field_active == 2 and self.gui.editline):
-			self.ddt.text((x + 14 * self.gui.scale, yy), _("Raw Stream URL http://example.stream:1234"), self.colours.box_text_label, 312)
+			self.ddt.text(
+				(x + 14 * self.gui.scale, field_mid), _("Raw Stream URL http://example.stream:1234"), self.colours.box_text_label, 312,
+				anchor=TextAnchor.MIDDLE)
 		self.radio_field.draw(
-			x + 14 * self.gui.scale, yy, self.colours.box_input_text, active=self.radio_field_active == 2,
-			width=width, click=self.gui.level_2_click)
+			x + 14 * self.gui.scale, field_mid, self.colours.box_input_text, active=self.radio_field_active == 2,
+			width=width, click=self.gui.level_2_click, anchor=TextAnchor.MIDDLE)
 
 		yy += round(34 * self.gui.scale)
 		self.ddt.text((x + 10 * self.gui.scale, yy), _("Station image override"), self.colours.box_text_label, 312)
@@ -48402,7 +48964,7 @@ class TracklistLayoutPanel:
 		prefs = self.prefs
 		if prefs.playlist_font_size != 15:
 			return ""
-		if prefs.playlist_row_height == round(22 * prefs.ui_scale) and prefs.tracklist_y_text_offset == 0:
+		if prefs.playlist_row_height == round(22 * prefs.ui_scale):
 			return "thin"
 		if prefs.playlist_row_height == round(27 * prefs.ui_scale):
 			return "thick"
@@ -48414,7 +48976,6 @@ class TracklistLayoutPanel:
 		return [
 			(_("Font size"), "playlist_font_size", 12, 17),
 			(_("Row height"), "playlist_row_height", round(15 * ui), round(45 * ui)),
-			(_("Baseline"), "tracklist_y_text_offset", -10, 10),
 		]
 
 	def chip_rows(self) -> list[list[tuple[str, str, list[tuple[str, Callable[[], object], Callable[[], bool]]]]]]:
@@ -49351,11 +49912,12 @@ class AddMusicBox:
 				else:
 					ddt.bordered_rect(box, bg, self._mix(90), self._line_px)
 				text_x = left + round(10 * s)
+				field_mid = yy + field_h / 2
 				if not self._filter_box.text:
-					ddt.text((text_x, yy + round(6 * s)), _("Filter"), self._ink(110), 13, bg=bg)
+					ddt.text((text_x, field_mid), _("Filter"), self._ink(110), 13, bg=bg, anchor=TextAnchor.MIDDLE)
 				self._filter_box.draw(
-					text_x, yy + round(6 * s), self._ink(230), active=True, font=13,
-					width=inner - round(20 * s), click=self.click and self.coll(box))
+					text_x, field_mid, self._ink(230), active=True, font=13,
+					width=inner - round(20 * s), click=self.click and self.coll(box), anchor=TextAnchor.MIDDLE)
 			yy += field_h + round(8 * s)
 
 		items = self.filtered_items()
@@ -55043,7 +55605,7 @@ class RadioView:
 		search_gap = round(8 * s)
 		field_w = w - search_button_w - search_gap
 		field_rect = (x, search_y, field_w, round(30 * s))
-		search_text_y = search_y + round(6 * s)
+		search_text_y = field_rect[1] + field_rect[3] / 2
 		search_active = layer_interactive and not self.radiobox.active and not self.filter_open
 		if not self.tauon.glass_field(field_rect):
 			self.ddt.bordered_rect(field_rect, surface, border, max(1, round(s)))
@@ -55057,6 +55619,7 @@ class RadioView:
 				312,
 				max_w=field_w - round(18 * s),
 				bg=surface,
+				anchor=TextAnchor.MIDDLE,
 			)
 		self.radiobox.radio_field_search.draw(
 			x + round(10 * s),
@@ -55065,6 +55628,7 @@ class RadioView:
 			active=search_active,
 			width=field_w - round(16 * s),
 			click=self.inp.mouse_click and search_active,
+			anchor=TextAnchor.MIDDLE,
 		)
 		if search_active:
 			self.inp.input_text = ""
@@ -55233,7 +55797,7 @@ class RadioView:
 			self.ddt.bordered_rect(search_rect, surface, border, line)
 		if layer_interactive:
 			self.fields.add(search_rect)
-		search_text_y = search_y + round(6 * s)
+		search_text_y = search_rect[1] + search_rect[3] / 2
 		if not self.country_search.text and not self.gui.editline:
 			self.ddt.text(
 				(search_rect[0] + round(10 * s), search_text_y),
@@ -55242,6 +55806,7 @@ class RadioView:
 				312,
 				max_w=search_rect[2] - round(18 * s),
 				bg=surface,
+				anchor=TextAnchor.MIDDLE,
 			)
 		self.country_search.draw(
 			search_rect[0] + round(10 * s),
@@ -55250,6 +55815,7 @@ class RadioView:
 			active=layer_interactive,
 			width=search_rect[2] - round(16 * s),
 			click=self.inp.mouse_click and layer_interactive,
+			anchor=TextAnchor.MIDDLE,
 		)
 		return_pressed = layer_interactive and self.inp.key_return_press
 		if layer_interactive:
@@ -61912,7 +62478,6 @@ def save_prefs(bag: Bag) -> None:
 
 	cf.update_value("ui-scale", prefs.scale_want)
 	cf.update_value("auto-scale", prefs.x_scale)
-	cf.update_value("tracklist-y-text-offset", prefs.tracklist_y_text_offset)
 	cf.update_value("theme-name", prefs.theme_name)
 	cf.update_value("transparent-style", prefs.transparent_mode)
 	cf.update_value("aqua-style", prefs.aero)
@@ -61961,6 +62526,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("gallery-center-text", prefs.center_gallery_text)
 	cf.update_value("gallery-show-year", prefs.gallery_show_year)
 
+	cf.update_value("font-family", prefs.ui_font_family)
 	cf.update_value("use-custom-fonts", prefs.use_custom_fonts)
 	cf.update_value("font-main-standard", prefs.linux_font)
 	cf.update_value("font-main-medium", prefs.linux_font_semibold)
@@ -62029,6 +62595,9 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("discord-keep-idle",            prefs.discord_keep_idle)
 	cf.update_value("discord-atmrip-upload",        prefs.discord_atmrip_upload)
 	cf.update_value("discord-litterbox-upload",     prefs.discord_litterbox_upload)
+	cf.update_value("discord-art-musicbrainz",      prefs.discord_art_musicbrainz)
+	cf.update_value("discord-art-deezer",           prefs.discord_art_deezer)
+	cf.update_value("discord-art-itunes",           prefs.discord_art_itunes)
 	cf.update_value("auto-search-lyrics", prefs.auto_lyrics)
 	cf.update_value("search-lyrics", prefs.search_lyrics)
 	cf.update_value("shortcuts-ignore-keymap", prefs.use_scancodes)
@@ -62277,9 +62846,6 @@ def load_prefs(bag: Bag) -> None:
 		"float", "ui-scale", prefs.scale_want,
 		"UI scale factor. Default is 1.0, try increase if using a HiDPI display.")
 	prefs.x_scale = cf.sync_add("bool", "auto-scale", prefs.x_scale, "Automatically choose above setting")
-	prefs.tracklist_y_text_offset = cf.sync_add(
-		"int", "tracklist-y-text-offset", prefs.tracklist_y_text_offset,
-		"If you're using a UI scale, you may need to tweak this.")
 
 	cf.br()
 	cf.add_text("[ui]")
@@ -62404,7 +62970,10 @@ def load_prefs(bag: Bag) -> None:
 
 	cf.br()
 	cf.add_text("[fonts]")
-	cf.add_comment("Changes will require app restart.")
+	prefs.ui_font_family = cf.sync_add(
+		"string", "font-family", prefs.ui_font_family,
+		"Interface font family, as picked in Settings. Leave empty for the default")
+	cf.add_comment("Changes below will require app restart.")
 	prefs.use_custom_fonts = cf.sync_add(
 		"bool", "use-custom-fonts", prefs.use_custom_fonts,
 		"Setting to false will reset below settings to default on restart")
@@ -62564,6 +63133,15 @@ def load_prefs(bag: Bag) -> None:
 	prefs.discord_litterbox_upload = cf.sync_add(
 		"bool", "discord-litterbox-upload", prefs.discord_litterbox_upload,
 		"Upload local album art to litterbox.catbox.moe (3 day expiry) for Discord rich presence")
+	prefs.discord_art_musicbrainz = cf.sync_add(
+		"bool", "discord-art-musicbrainz", prefs.discord_art_musicbrainz,
+		"Look up Discord rich presence album art on MusicBrainz and Cover Art Archive")
+	prefs.discord_art_deezer = cf.sync_add(
+		"bool", "discord-art-deezer", prefs.discord_art_deezer,
+		"Look up Discord rich presence album art on Deezer by artist and album name")
+	prefs.discord_art_itunes = cf.sync_add(
+		"bool", "discord-art-itunes", prefs.discord_art_itunes,
+		"Look up Discord rich presence album art in the iTunes Store by artist and album name")
 	if prefs.discord_card_layout not in ("title_artist", "artist_title"):
 		prefs.discord_card_layout = "title_artist"
 	if prefs.discord_member_list_display not in ("song", "artist"):
@@ -63526,10 +64104,13 @@ def worker1(tauon: Tauon) -> None:
 							return 1
 
 				if line.startswith("TRACK "):
-					line = line[6:]
-					line = line.removesuffix("AUDIO")
+					# "TRACK 01 AUDIO"; data tracks (MODE1/2352, MODE2/2352, ...) of mixed mode discs are skipped (#2481)
+					parts = line.split()
+					if len(parts) < 2 or not parts[1].isdigit() or (len(parts) > 2 and parts[2].upper() != "AUDIO"):
+						continue
+					track_number = int(parts[1])
 
-					c = loaded_cue_cache.get((file_path.replace("\\", "/"), int(line.strip())))
+					c = loaded_cue_cache.get((file_path.replace("\\", "/"), track_number))
 					if c is not None:
 						nt = c
 					else:
@@ -63551,8 +64132,8 @@ def worker1(tauon: Tauon) -> None:
 					nt.genre = cue_genre
 					nt.album = cue_album
 					nt.date = cue_date.replace('"', "")
-					nt.track_number = int(line.strip())
-					if nt.track_number == 1:
+					nt.track_number = track_number
+					if not cds and not cd:
 						nt.size = os.path.getsize(nt.fullpath)
 					nt.parent_size = os.path.getsize(nt.fullpath)
 
@@ -63574,7 +64155,8 @@ def worker1(tauon: Tauon) -> None:
 						if line.startswith("INDEX 01 ") and ":" in line:
 							line = line[9:]
 							times = line.split(":")
-							nt.start_time = int(times[0]) * 60 + int(times[1]) + int(times[2]) / 100
+							# mm:ss:ff, 75 frames a second
+							nt.start_time = int(times[0]) * 60 + int(times[1]) + int(times[2]) / 75
 
 					i -= 1
 					cd.append(nt)
@@ -63606,6 +64188,12 @@ def worker1(tauon: Tauon) -> None:
 					last_end = track.start_time
 
 					# inherit missing metadata
+					if not track.title:
+						# The file's own title only names the track when it holds just this one
+						if len(cd) == 1 and end_track.title:
+							track.title = end_track.title
+						else:
+							track.title = f"Track {track.track_number:02d}"
 					if not track.date:
 						track.date = end_track.date
 					if not track.album_artist:
@@ -65702,6 +66290,10 @@ def main(holder: Holder) -> None:
 				prefs.lyrics_word_estimate = save[218]
 			if len(save) > 220 and save[220] in READING_MODES:
 				prefs.lyrics_reading = save[220]
+			if len(save) > 221 and save[221] is not None:
+				prefs.lyrics_blur = save[221]
+			if len(save) > 222 and save[222] is not None:
+				prefs.lyrics_glide = save[222]
 
 			del save
 			state_loaded = True
@@ -66687,6 +67279,11 @@ def main(holder: Holder) -> None:
 			check_test=lambda: tauon.prefs.lyrics_word_estimate,
 			disable_test=lambda: tauon.prefs.lyrics_word_style == "line"))
 
+	def add_lyrics_motion_items(menu: Menu) -> None:
+		menu.add(MenuItem(_("Glide Lyrics"), tauon.toggle_lyrics_glide, check_test=lambda: tauon.prefs.lyrics_glide))
+		menu.add(MenuItem(_("Blur Distant Lines"), tauon.toggle_lyrics_blur, check_test=lambda: tauon.prefs.lyrics_blur,
+			show_test=lambda _ref=None: bool(prefs.aero)))
+
 	def add_showcase_lyrics_items(menu: Menu) -> None:
 		"""Add the shared lyrics items (fresh MenuItems per menu)"""
 		menu.add(MenuItem(_("Search for Lyrics"), tauon.get_lyric_wiki, tauon.search_lyrics_deco, pass_ref=True, pass_ref_deco=True))
@@ -66700,6 +67297,7 @@ def main(holder: Holder) -> None:
 			check_test=lambda: tauon.prefs.prefer_synced_lyrics))
 		add_lyrics_text_items(menu)
 		add_word_sync_sub(menu)
+		add_lyrics_motion_items(menu)
 		menu.add(MenuItem(_("Lyrics Editor"), tauon.enter_timed_lyrics_edit, tauon.edit_lyrics_deco, pass_ref=True, pass_ref_deco=True))
 		misc_sub = menu.sub_number
 		menu.add_sub(_("Misc…"), 150)
@@ -66738,6 +67336,7 @@ def main(holder: Holder) -> None:
 	center_info_menu.add(MenuItem(_("Prefer Synced Lyrics"), tauon.toggle_synced_lyrics, tauon.toggle_synced_lyrics_deco, pass_ref=True, pass_ref_deco=True,
 		check_test=lambda: tauon.prefs.prefer_synced_lyrics))
 	add_lyrics_text_items(center_info_menu)
+	add_lyrics_motion_items(center_info_menu)
 	center_info_menu.add(MenuItem(_("Lyrics Editor"), tauon.enter_timed_lyrics_edit, tauon.edit_lyrics_deco, pass_ref=True, pass_ref_deco=True))
 
 	center_info_menu.add_sub(_("Misc…"), 150)
@@ -67458,10 +68057,9 @@ def main(holder: Holder) -> None:
 	mode_menu.add(MenuItem(_("Show Album Art"), tauon.toggle_feux_art,
 		check_test=lambda: prefs.feux_panel_art,
 		show_test=lambda ref=None: tauon.feux_panel_showing()))
-	# Candy Factory's bar has no waveform
 	mode_menu.add(MenuItem(_("Show Waveform"), tauon.toggle_feux_waveform,
 		check_test=lambda: prefs.feux_panel_waveform,
-		show_test=lambda ref=None: tauon.feux_panel_showing() and not tauon.aero.active))
+		show_test=lambda ref=None: tauon.waveform_bar_showing()))
 	# Candy Factory always moves smoothly
 	mode_menu.add(MenuItem(_("Smooth Progress"), tauon.toggle_smooth_progress,
 		check_test=lambda: prefs.smooth_progress,
@@ -72731,6 +73329,22 @@ def main(holder: Holder) -> None:
 					h = round(240 * gui.scale)
 					comment_mode = 0
 
+					# Names get full rows under Album rather than a squeezed middle column
+					show_album_artist = bool(tc.album_artist) and tc.album_artist != tc.artist
+					show_composer = bool(tc.composer) and tc.composer != tc.artist
+					extra_rows = int(show_album_artist) + int(show_composer)
+					h += extra_rows * 16 * gui.scale
+
+					# Size the label column to the (translated) labels; widen the box to match
+					left_labels = (
+						_("Title"), _("Artist"), _("Album"), _("Album Artist"), _("Composer"), _("Path"),
+						_("Samplerate"), _("Bitrate"), _("Duration"), _("File size"), _("Genre"), _("Date"),
+						_("Play count"), _("Play time"), _("Comment"))
+					label_w = max(ddt.get_text_w(label, 212) for label in left_labels) + 14 * gui.scale
+					label_w = round(min(max(label_w, 80 * gui.scale), 150 * gui.scale))
+					w += label_w - round(80 * gui.scale)
+					w = min(w, max(round(540 * gui.scale), window_size[0] - round(20 * gui.scale)))
+
 					if len(tc.comment) > 0:
 						h += 22 * gui.scale
 						if window_size[0] > 599:
@@ -72745,7 +73359,8 @@ def main(holder: Holder) -> None:
 					y = round((window_size[1] / 2) - (h / 2))
 
 					x1 = int(x + 18 * gui.scale)
-					x2 = int(x + 98 * gui.scale)
+					x2 = x1 + label_w
+					label_max_w = label_w - 8 * gui.scale
 
 					value_font_a = 312
 					value_font = 12
@@ -72796,7 +73411,8 @@ def main(holder: Holder) -> None:
 							tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="small")
 						if comment_mode == 1:
 							tauon.album_art_gen.display(
-								tc, (int(x + w - 135 * gui.scale), int(y + 105 * gui.scale)), (art_size, art_size),
+								tc, (int(x + w - 135 * gui.scale), int(y + (105 + extra_rows * 16) * gui.scale)),
+								(art_size, art_size),
 								no_theme=True,
 							)
 						else:
@@ -72871,99 +73487,64 @@ def main(holder: Holder) -> None:
 								bg=colour,
 							)
 
-						rect = [x1, y1 + int(2 * gui.scale), 450 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Title"), key_colour_on, 212)
-							if inp.mouse_click:
+						value_right = ext_rect[0] - 14 * gui.scale
+						art_left = x + w - 135 * gui.scale
+
+						def info_label(label: str, rect: list[float], copy_text: str | None, row_y: float) -> bool:
+							"""Draw a field label; hovering highlights it and a click copies copy_text."""
+							over = False
+							if copy_text is not None:
+								tauon.fields.add(rect)
+								over = tauon.coll(rect)
+							ddt.text((x1, row_y), label, key_colour_on if over else key_colour_off, 212, max_w=label_max_w)
+							if over and inp.mouse_click:
 								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.title)
+								copy_to_clipboard(copy_text)
 								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Title"), key_colour_off, 212)
-						q = ddt.text(
-							(x2, y1 - int(2 * gui.scale)), tc.title, value_colour, 314, max_w=w - 170 * gui.scale
-						)
+							return over
 
-						if tauon.coll(rect):
-							tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.title, 314)
+						def name_row(label: str, text: str, row_y: float, font: int, *, nudge: int, max_w: float) -> None:
+							rect = [x1, row_y + 2 * gui.scale, value_right - x1, 14 * gui.scale]
+							over = info_label(label, rect, text, row_y)
+							q = ddt.text((x2, row_y - nudge * gui.scale), text, value_colour, font, max_w=max_w)
+							if over:
+								tauon.ex_tool_tip(x2 + 185 * gui.scale, row_y, q, text, font)
 
+						name_row(_("Title"), tc.title, y1, 314, nudge=2, max_w=value_right - x2 - 20 * gui.scale)
 						y1 += int(16 * gui.scale)
-
-						rect = [x1, y1 + (2 * gui.scale), 450 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Artist"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.artist)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Artist"), key_colour_off, 212)
-
-						q = ddt.text(
-							(x2, y1 - (1 * gui.scale)), tc.artist, value_colour, value_font_a, max_w=390 * gui.scale
-						)
-
-						if tauon.coll(rect):
-							tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.artist, value_font_a)
-
+						name_row(_("Artist"), tc.artist, y1, value_font_a, nudge=1, max_w=value_right - x2)
 						y1 += int(16 * gui.scale)
-
-						rect = [x1, y1 + (2 * gui.scale), 450 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Album"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.album)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Album"), key_colour_off, 212)
-
-						q = ddt.text(
-							(x2, y1 - 1 * gui.scale), tc.album, value_colour, value_font_a, max_w=390 * gui.scale
-						)
-
-						if tauon.coll(rect):
-							tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.album, value_font_a)
+						name_row(_("Album"), tc.album, y1, value_font_a, nudge=1, max_w=value_right - x2)
+						if show_album_artist:
+							y1 += int(16 * gui.scale)
+							name_row(_("Album Artist"), tc.album_artist, y1, value_font_a, nudge=1, max_w=value_right - x2)
+						if show_composer:
+							y1 += int(16 * gui.scale)
+							name_row(_("Composer"), tc.composer, y1, value_font_a, nudge=1, max_w=value_right - x2)
 
 						y1 += int(26 * gui.scale)
 
-						rect = [x1, y1, 450 * gui.scale, 16 * gui.scale]
-						tauon.fields.add(rect)
-						path = tc.fullpath
-						if tauon.windows:
-							path = path.replace("/", "\\")
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Path"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(path)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Path"), key_colour_off, 212)
-
+						rect = [x1, y1, value_right - x1, 16 * gui.scale]
+						path = display_path(tc.fullpath)
+						over = info_label(_("Path"), rect, path, y1)
 						q = ddt.text(
-							(x2, y1 - int(3 * gui.scale)), clean_string(path), path_colour, 210, max_w=425 * gui.scale
+							(x2, y1 - int(3 * gui.scale)), clean_string(path), path_colour, 210,
+							max_w=x + w - 17 * gui.scale - x2,
 						)
 
-						if tauon.coll(rect):
+						if over:
 							gui.frame_callback_list.append(TestTimer(0.71))
 							if tauon.track_box_path_tool_timer.get() > 0.7:
-								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, clean_string(tc.fullpath), 210)
+								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, clean_string(path), 210)
 						else:
 							tauon.track_box_path_tool_timer.set()
 
 						y1 += int(15 * gui.scale)
 
 						if tc.samplerate != 0:
-							ddt.text((x1, y1), _("Samplerate"), key_colour_off, 212, max_w=70 * gui.scale)
-
+							info_label(_("Samplerate"), [], None, y1)
 							line = get_samplerate_string(tc.samplerate)
-
 							off = ddt.text((x2, y1), line, value_colour, value_font)
-
 							if tc.bit_depth > 0:
 								line = str(tc.bit_depth) + " bit"
 								ddt.text((x2 + off + 9 * gui.scale, y1), line, value_colour, 311)
@@ -72971,133 +73552,64 @@ def main(holder: Holder) -> None:
 						y1 += int(15 * gui.scale)
 
 						if tc.bitrate not in (0, "", "0"):
-							ddt.text((x1, y1), _("Bitrate"), key_colour_off, 212, max_w=70 * gui.scale)
+							info_label(_("Bitrate"), [], None, y1)
 							line = str(tc.bitrate)
 							if tc.file_ext in ("FLAC", "OPUS", "APE", "WV"):
 								line = "≈" + line
 							line += " kbps"
 							ddt.text((x2, y1), line, value_colour, 312)
 
-						# -----------
-						if tc.artist != tc.album_artist:
-							x += int(170 * gui.scale)
-							rect = [x + 7 * gui.scale, y1 + (2 * gui.scale), 220 * gui.scale, 14 * gui.scale]
-							tauon.fields.add(rect)
-							if tauon.coll(rect):
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Album Artist"), key_colour_on, 212)
-								if inp.mouse_click:
-									tauon.show_message(_("Copied text to clipboard"))
-									copy_to_clipboard(tc.album_artist)
-									inp.mouse_click = False
-							else:
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Album Artist"), key_colour_off, 212)
-
-							q = ddt.text(
-								(x + (8 + 88) * gui.scale, y1),
-								tc.album_artist,
-								value_colour,
-								value_font,
-								max_w=120 * gui.scale,
-							)
-							if tauon.coll(rect):
-								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.album_artist, value_font)
-
-							x -= int(170 * gui.scale)
-
 						y1 += int(15 * gui.scale)
 
-						rect = [x1, y1, 150 * gui.scale, 16 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Duration"), key_colour_on, 212)
-							if inp.mouse_click:
-								copy_to_clipboard(time.strftime("%M:%S", time.gmtime(tc.length)).lstrip("0"))
-								tauon.show_message(_("Copied text to clipboard"))
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Duration"), key_colour_off, 212)
-						line = time.strftime("%M:%S", time.gmtime(tc.length))
-						ddt.text((x2, y1), line, value_colour, value_font)
-
-						# -----------
-						if tc.track_total not in ("", "0"):
-							x += int(170 * gui.scale)
-							line = str(tc.track_number) + _(" of ") + str(tc.track_total)
-							ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Track"), key_colour_off, 212)
-							ddt.text((x + (8 + 88) * gui.scale, y1), line, value_colour, value_font)
-							x -= int(170 * gui.scale)
-
-						y1 += int(15 * gui.scale)
-						# logging.info(tc.size)
+						duration_line = time.strftime("%M:%S", time.gmtime(tc.length))
+						size_line = ""
 						if tc.is_cue and (tc.parent_length if tc.parent_length is not None else 0) > 0 and (tc.parent_size if tc.parent_size is not None else 0) > 0:
-							ddt.text((x1, y1), _("File size"), key_colour_off, 212, max_w=70 * gui.scale)
 							estimate = (tc.length / tc.parent_length) * tc.parent_size
-							line = f"≈{get_filesize_string(estimate, rounding=0)} / {get_filesize_string(tc.parent_size)}"
-							ddt.text((x2, y1), line, value_colour, value_font)
-
+							size_line = f"≈{get_filesize_string(estimate, rounding=0)} / {get_filesize_string(tc.parent_size)}"
 						elif tc.size != 0:
-							ddt.text((x1, y1), _("File size"), key_colour_off, 212, max_w=70 * gui.scale)
-							ddt.text((x2, y1), get_filesize_string(tc.size), value_colour, value_font)
+							size_line = get_filesize_string(tc.size)
 
-						# -----------
+						# Track and Disc get their own label column beside Duration and File size,
+						# placed clear of those values and of the art
+						side_label_w = max(ddt.get_text_w(_("Track"), 212), ddt.get_text_w(_("Disc"), 212)) + 12 * gui.scale
+						side_label_w = min(side_label_w, 90 * gui.scale)
+						left_value_w = max(ddt.get_text_w(duration_line, value_font), ddt.get_text_w(size_line, value_font))
+						side_x = max(x2 + 130 * gui.scale, x2 + left_value_w + 24 * gui.scale)
+						side_x = min(side_x, art_left - 70 * gui.scale - side_label_w)
+						side_value_x = side_x + side_label_w
+						side_value_w = art_left - 10 * gui.scale - side_value_x
+
+						rect = [x1, y1, side_x - x1 - 10 * gui.scale, 16 * gui.scale]
+						info_label(_("Duration"), rect, duration_line.lstrip("0"), y1)
+						ddt.text((x2, y1), duration_line, value_colour, value_font)
+
+						if tc.track_total not in ("", "0"):
+							line = str(tc.track_number) + _(" of ") + str(tc.track_total)
+							ddt.text((side_x, y1), _("Track"), key_colour_off, 212, max_w=side_label_w - 6 * gui.scale)
+							ddt.text((side_value_x, y1), line, value_colour, value_font, max_w=side_value_w)
+
+						y1 += int(15 * gui.scale)
+
+						if size_line:
+							info_label(_("File size"), [], None, y1)
+							ddt.text((x2, y1), size_line, value_colour, value_font)
+
 						if tc.disc_total not in ("", "0", 0):
-							x += int(170 * gui.scale)
 							line = str(tc.disc_number) + _(" of ") + str(tc.disc_total)
-							ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Disc"), key_colour_off, 212)
-							ddt.text((x + (8 + 88) * gui.scale, y1), line, value_colour, value_font)
-							x -= int(170 * gui.scale)
+							ddt.text((side_x, y1), _("Disc"), key_colour_off, 212, max_w=side_label_w - 6 * gui.scale)
+							ddt.text((side_value_x, y1), line, value_colour, value_font, max_w=side_value_w)
 
 						y1 += int(23 * gui.scale)
 
-						rect = [x1, y1 + (2 * gui.scale), 150 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Genre"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.genre)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Genre"), key_colour_off, 212)
-						ddt.text((x2, y1), tc.genre, value_colour, value_font, max_w=290 * gui.scale)
+						rect = [x1, y1 + (2 * gui.scale), side_x - x1 - 10 * gui.scale, 14 * gui.scale]
+						info_label(_("Genre"), rect, tc.genre, y1)
+						ddt.text((x2, y1), tc.genre, value_colour, value_font, max_w=min(290 * gui.scale, art_left - 10 * gui.scale - x2))
 
 						y1 += int(15 * gui.scale)
 
-						rect = [x1, y1 + (2 * gui.scale), 150 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Date"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.date)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Date"), key_colour_off, 212)
+						rect = [x1, y1 + (2 * gui.scale), side_x - x1 - 10 * gui.scale, 14 * gui.scale]
+						info_label(_("Date"), rect, tc.date, y1)
 						ddt.text((x2, y1), d_date_display(tc), value_colour, value_font)
-
-						if tc.composer and tc.composer != tc.artist:
-							x += int(170 * gui.scale)
-							rect = [x + 7 * gui.scale, y1 + (2 * gui.scale), 220 * gui.scale, 14 * gui.scale]
-							tauon.fields.add(rect)
-							if tauon.coll(rect):
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Composer"), key_colour_on, 212)
-								if inp.mouse_click:
-									tauon.show_message(_("Copied text to clipboard"))
-									copy_to_clipboard(tc.album_artist)
-									inp.mouse_click = False
-							else:
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Composer"), key_colour_off, 212)
-							q = ddt.text(
-								(x + (8 + 88) * gui.scale, y1),
-								tc.composer,
-								value_colour,
-								value_font,
-								max_w=120 * gui.scale,
-							)
-							if tauon.coll(rect):
-								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.composer, value_font_a)
-
-							x -= int(170 * gui.scale)
 
 						y1 += int(23 * gui.scale)
 
@@ -73109,7 +73621,7 @@ def main(holder: Holder) -> None:
 							ratio = total / (tc.length - 1)
 						ratio = max(ratio, tc.server_plays)
 
-						ddt.text((x1, y1), _("Play count"), key_colour_off, 212, max_w=70 * gui.scale)
+						ddt.text((x1, y1), _("Play count"), key_colour_off, 212, max_w=label_max_w)
 						ddt.text((x2, y1), str(int(ratio)), value_colour, value_font)
 
 						y1 += int(15 * gui.scale)
@@ -73121,7 +73633,7 @@ def main(holder: Holder) -> None:
 
 						line = time.strftime("%H:%M:%S", time.gmtime(total))
 
-						ddt.text((x1, y1), _("Play time"), key_colour_off, 212, max_w=70 * gui.scale)
+						ddt.text((x1, y1), _("Play time"), key_colour_off, 212, max_w=label_max_w)
 						ddt.text((x2, y1), str(line), value_colour, value_font)
 
 						# -------
@@ -73129,7 +73641,7 @@ def main(holder: Holder) -> None:
 							if glass:
 								label = _("Lyrics")
 								lrect = (
-									round(x1 + 200 * gui.scale), round(y1 - 11 * gui.scale),
+									round(side_x), round(y1 - 11 * gui.scale),
 									ddt.get_text_w(label, 211) + round(24 * gui.scale), round(22 * gui.scale))
 								tauon.fields.add(lrect)
 								over = tauon.coll(lrect)
@@ -73139,7 +73651,7 @@ def main(holder: Holder) -> None:
 									key_colour_on if over else value_colour, 211)
 								lyrics_hit = over and inp.mouse_click
 							else:
-								lyrics_hit = pctl.draw.button(_("Lyrics"), x1 + 200 * gui.scale, y1 - 10 * gui.scale)
+								lyrics_hit = pctl.draw.button(_("Lyrics"), side_x, y1 - 10 * gui.scale)
 							if lyrics_hit:
 								prefs.show_lyrics_showcase = True
 								gui.track_box = False
@@ -73152,13 +73664,13 @@ def main(holder: Holder) -> None:
 							# ddt.rect_r((x2, y1, 335, 10), [255, 20, 20, 255])
 							tauon.fields.add(rect)
 							if tauon.coll(rect):
-								ddt.text((x1, y1), _("Comment"), key_colour_on, 212)
+								ddt.text((x1, y1), _("Comment"), key_colour_on, 212, max_w=label_max_w)
 								if inp.mouse_click:
 									tauon.show_message(_("Copied text to clipboard"))
 									copy_to_clipboard(tc.comment)
 									inp.mouse_click = False
 							else:
-								ddt.text((x1, y1), _("Comment"), key_colour_off, 212)
+								ddt.text((x1, y1), _("Comment"), key_colour_off, 212, max_w=label_max_w)
 							# ddt.draw_text((x1, y1), "Comment", key_colour_off, 12)
 
 							if (
@@ -73168,7 +73680,7 @@ def main(holder: Holder) -> None:
 							):
 								link_pa = tauon.draw_linked_text((x2, y1), tc.comment, value_colour, 12)
 								link_rect = [
-									x + 98 * gui.scale + link_pa[0],
+									x2 + link_pa[0],
 									y1 - 2 * gui.scale,
 									link_pa[1],
 									20 * gui.scale,
@@ -73281,9 +73793,10 @@ def main(holder: Holder) -> None:
 
 					tauon.rename_folder.draw(
 						x + 14 * gui.scale,
-						y + 41 * gui.scale,
+						folder_field[1] + folder_field[3] / 2,
 						input_colour,
 						width=300 * gui.scale,
+						anchor=TextAnchor.MIDDLE,
 					)
 
 					if not folder_glass:

@@ -40,7 +40,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
 from tauon.t_modules.t_cast_audio import audio_mime_type
 from tauon.t_modules.t_enums import Backend, PlayingState, StopMode
-from tauon.t_modules.t_extra import Timer
+from tauon.t_modules.t_extra import Timer, ffmpeg_input_format
 from tauon.t_modules.t_tidal import is_manifest
 
 try:
@@ -773,7 +773,9 @@ def webserve2(pctl: PlayerCtl, album_art_gen: AlbumArt, tauon: Tauon) -> None:
 			command = [str(ffmpeg_path), "-v", "error"]
 			if track.start_time:
 				command.extend(["-ss", str(track.start_time)])
-			command.extend(["-i", source_path if source_path is not None else track.fullpath])
+			source = source_path if source_path is not None else track.fullpath
+			command.extend(ffmpeg_input_format(source))
+			command.extend(["-i", source])
 			if (track.is_cue or track.start_time) and track.length > 0:
 				command.extend(["-t", str(track.length)])
 			command.append("-vn")

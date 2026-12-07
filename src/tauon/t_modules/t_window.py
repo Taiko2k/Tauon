@@ -202,6 +202,7 @@ class SecondaryWindow:
 		# so sharing the references keeps the popup's fonts in sync for free.
 		self.ddt.f_dict = self.tauon.ddt.f_dict
 		self.ddt.font_desc_cache = self.tauon.ddt.font_desc_cache
+		self.ddt._font_metrics_cache = self.tauon.ddt._font_metrics_cache
 
 		self.w = int(w)
 		self.h = int(h)

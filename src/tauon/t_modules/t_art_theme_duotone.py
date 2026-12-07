@@ -31,6 +31,7 @@ from tauon.t_modules.t_art_theme import (
 	_readable_tint,
 	_rgb_to_hls,
 	_rgb_tuple,
+	warm_dark_hue,
 )
 
 if TYPE_CHECKING:
@@ -51,6 +52,13 @@ FLAT_CHROMA = 0.22
 # was too pale to have driven a better result.
 LIGHT_THEME_LIGHTNESS = 0.55
 PALE_ARTWORK = 0.35
+# A block cover (#2315): one vivid mid-tone hue over this much of the artwork.
+BLOCK_COVERAGE = 0.40
+BLOCK_SATURATION = 0.55
+BLOCK_COLOURFULNESS = 0.55
+BLOCK_LIGHTNESS = (0.28, 0.75)
+# Mostly dark artwork keeps the routed theme, whose deep tones already suit it.
+BLOCK_DARK_ARTWORK = 0.22
 
 
 @dataclass(frozen=True)
@@ -373,6 +381,39 @@ def generate_duotone_art_theme(image: Image.Image, summary: ArtSummary | None = 
 	return ArtTheme(background, side, title, artist, accent, light_mode)
 
 
+def block_family(summary: ArtSummary) -> HueFamily | None:
+	"""The hue a cover is a solid block of, if it is one."""
+	if summary.median_lightness < BLOCK_DARK_ARTWORK or not summary.families:
+		return None
+	family = max(summary.families, key=lambda candidate: candidate.coverage)
+	if (
+		family.coverage >= BLOCK_COVERAGE
+		and family.saturation >= BLOCK_SATURATION
+		and family.colourfulness >= BLOCK_COLOURFULNESS
+		and BLOCK_LIGHTNESS[0] <= family.lightness <= BLOCK_LIGHTNESS[1]
+	):
+		return family
+	return None
+
+
+def generate_block_art_theme(family: HueFamily) -> ArtTheme:
+	"""Put the cover's own colour on the side panels beside a near-black track list.
+
+	Moving a vivid colour onto a pale or dark surface changes what it is:
+	yellow becomes cream, orange becomes brown. So the colour is kept as it is
+	and given the side panels, and the reading surface goes to ink instead.
+	"""
+	hue = family.hue
+	side = _hls_to_colour(hue, _clamp(family.lightness, 0.40, 0.62), min(family.saturation, 0.88))
+	ink_hue = warm_dark_hue(hue, prefer_light=False)
+	background = _hls_to_colour(ink_hue, 0.11, 0.30 if ink_hue == hue else 0.18)
+	accent_saturation = _clamp(family.saturation, 0.55, 0.85)
+	title = _readable_tint((background,), hue, 0.06, True, 5.4)
+	artist = _readable_tint((background,), hue, 0.10, True, 4.5)
+	accent = _readable_identity((background,), hue, accent_saturation, True, 4.5)
+	return ArtTheme(background, side, title, artist, accent, light_mode=False, block=True)
+
+
 def _surface_support(summary: ArtSummary, colour: ColourRGBA) -> float:
 	"""How much of the artwork sits near this surface's hue."""
 	hue, _lightness, _saturation = _rgb_to_hls(colour)
@@ -459,8 +500,9 @@ def is_flat_theme(theme: ArtTheme, summary: ArtSummary) -> bool:
 def select_art_theme(image: Image.Image) -> tuple[ArtTheme, str]:
 	"""Correct a flat theme, otherwise keep the routed generator's result.
 
-	The routed generator keeps every cover it already handles. Only when it
-	returns a flat result are Duotone and the legacy generator considered.
+	A block cover takes the block theme. Otherwise the routed generator keeps
+	every cover it already handles; only when it returns a flat result are
+	Duotone and the legacy generator considered.
 	"""
 	# Imported here because t_art_theme imports this module's selector.
 	from tauon.t_modules.t_art_theme import (  # noqa: PLC0415
@@ -468,8 +510,11 @@ def select_art_theme(image: Image.Image) -> tuple[ArtTheme, str]:
 		generate_routed_art_theme,
 	)
 
-	routed = generate_routed_art_theme(image)
 	summary = measure_artwork(image)
+	family = block_family(summary)
+	if family is not None:
+		return generate_block_art_theme(family), "block"
+	routed = generate_routed_art_theme(image)
 	if not is_flat_theme(routed, summary):
 		return routed, "routed"
 

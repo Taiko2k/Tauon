@@ -2070,7 +2070,11 @@ class FeuxBar:
 			bar_h = self._s(14)
 		bar_y = mid - bar_h // 2
 		needles = self.tauon.prefs.feux_panel_waveform and aero is None
+		# Candy Factory's tube has its own glass waveform
+		wave = self.tauon.prefs.feux_panel_waveform and aero is not None
 		reach = self._s(9)
+		if wave:
+			reach = max(reach, round(self._needle_reach(h) - bar_h / 2) + self._s(3))
 		if needles:
 			# Whole needles only, so the flat state fills the bar exactly.
 			bar_w -= bar_w % max(2, self._s(self.NEEDLE_STEP))
@@ -2115,8 +2119,12 @@ class FeuxBar:
 
 		if aero is not None:
 			# A glass tube of gel, with a bead riding the end of the fill
-			aero.tube((bar_x, bar_y, bar_w, bar_h), progress,
-				playing=playing, bubbles=True, hover=self._on_seek, smooth=True)
+			if wave:
+				aero.wave_tube((bar_x, bar_y, bar_w, bar_h), progress, self.needles,
+					self._needle_reach(h), playing=playing, hover=self._on_seek)
+			else:
+				aero.tube((bar_x, bar_y, bar_w, bar_h), progress,
+					playing=playing, bubbles=True, hover=self._on_seek, smooth=True)
 		elif needles:
 			self._draw_needles(bar_x, bar_y, bar_w, bar_h, h, progress, seek_bg, seek_fill, backdrop)
 		else:
@@ -7023,13 +7031,15 @@ class CustomLayout:
 			ch -= min(pad, ch / 2) * 2
 			if cw <= 0 or ch <= 0:
 				continue  # no layout pass yet this session
-			saved_win = (tauon.window_size[0], tauon.window_size[1])
+			saved_win = (tauon.window_size[0], tauon.window_size[1], gui.panelY, gui.panelBY)
 			saved = (gui.rspw, gui.lsp, gui.album_v_slide_value,
 				tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,
 				gui.gallery_forced_row_len)
 			# Mirror GalleryWidget.draw's reframing: the segment is the window.
 			tauon.window_size[0] = round(cw)
 			tauon.window_size[1] = round(ch)
+			gui.panelY = 0
+			gui.panelBY = 0
 			gui.rspw = round(cw)
 			gui.lsp = False
 			gui.album_v_slide_value = max(0, gui.album_v_slide_value - round(30 * gui.scale))
@@ -7059,7 +7069,7 @@ class CustomLayout:
 					widget.gallery_layout = gui.gallery_layout
 					widget.gallery_anchor = gui.gallery_anchor
 					gui.album_scroll_px, gui.gallery_layout, gui.gallery_anchor = saved_scroll
-				tauon.window_size[0], tauon.window_size[1] = saved_win
+				tauon.window_size[0], tauon.window_size[1], gui.panelY, gui.panelBY = saved_win
 				(gui.rspw, gui.lsp, gui.album_v_slide_value,
 					tauon.album_mode_art_size, gui.album_h_gap, gui.album_v_gap,
 					gui.gallery_forced_row_len) = saved
@@ -7412,7 +7422,7 @@ class CustomLayout:
 		tauon = self.tauon
 		scale = gui.scale
 		wwx = 0
-		if tauon.prefs.left_window_control and not gui.compact_bar:
+		if tauon.prefs.left_window_control and tauon.draw_border and not gui.compact_bar:
 			if gui.macstyle:
 				wwx = 24
 				if tauon.draw_min_button:

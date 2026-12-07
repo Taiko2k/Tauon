@@ -90,6 +90,7 @@ class Prefs:
 	auto_del_zip: bool = False
 	pl_thumb:     bool = False
 
+	ui_font_family:            str = ""  # Picked in settings; leads the stacks below, "" for the default
 	use_custom_fonts:          bool = False
 	linux_font:                str = "Noto Sans, Noto Sans CJK JP, Arial,"
 	linux_font_semibold:       str = "Noto Sans, Noto Sans CJK JP, Arial, Medium"
@@ -134,6 +135,10 @@ class Prefs:
 	discord_keep_idle:           bool = False
 	discord_atmrip_upload:       bool = True
 	discord_litterbox_upload:    bool = False
+	# Online album art sources for the presence, each opted into
+	discord_art_musicbrainz:     bool = False
+	discord_art_deezer:          bool = False
+	discord_art_itunes:          bool = False
 
 	monitor_downloads: bool = True
 	extract_to_music:  bool = False
@@ -231,6 +236,8 @@ class Prefs:
 	lyrics_centre: bool = False
 	lyrics_word_style: str = "line"  # Synced lyrics highlight: "line", "step" or "sweep"
 	lyrics_word_estimate: bool = False  # Guess word timing for lines without word stamps
+	lyrics_blur: bool = True  # Blur synced lines more the further they are from the active one
+	lyrics_glide: bool = True  # Synced lyrics glide to the next line instead of jumping (not mini modes)
 	lyrics_reading: str = "original"  # Japanese lyrics: "original", "furigana", "kana" or "romaji"
 	sync_lyrics_time_offset: int = 0  # In milliseconds, on top of the measured output latency
 
@@ -374,7 +381,6 @@ class Prefs:
 	center_gallery_text: bool = False
 	gallery_show_year: bool = False
 
-	tracklist_y_text_offset = 0
 	theme: int = 14
 	theme_name = "Vape"
 	transparent_mode: int = 0
