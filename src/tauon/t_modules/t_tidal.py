@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlsplit
 
 import requests
 
@@ -133,8 +134,31 @@ class Tidal:
 		logging.info("LOGIN 2")
 		if not allow_tidal:
 			return
-		auth_token = self.session.pkce_get_auth_token(url)
-		self.session.process_auth_token(auth_token, is_pkce_token=True)
+		if self.session is None:
+			self.tauon.show_message(_("Start the TIDAL login again"), mode="warning")
+			return
+		url = url.strip()
+		query = parse_qs(urlsplit(url).query)
+		if not url.startswith("https://") or not query.get("code"):
+			# Denied logins come back with an error instead of a code
+			error = (query.get("error_description") or query.get("error") or [""])[0]
+			logging.warning("TIDAL redirect URL has no code: %s", error or "not a redirect URL")
+			if error:
+				self.tauon.show_message(_("TIDAL login failed"), error, mode="warning")
+			else:
+				self.tauon.show_message(
+					_("That isn't the redirect URL"),
+					_("Copy the full address of the page TIDAL sends you to after login."),
+					mode="warning",
+				)
+			return
+		try:
+			auth_token = self.session.pkce_get_auth_token(url)
+			self.session.process_auth_token(auth_token, is_pkce_token=True)
+		except Exception:
+			logging.exception("TIDAL login failed")
+			self.tauon.show_message(_("TIDAL login failed"), _("Try logging in again."), mode="warning")
+			return
 		logging.info("login2 done")
 		self.save_session()
 		self.login_stage = 0
