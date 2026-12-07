@@ -216,7 +216,6 @@ def test_silence_does_not_count_as_listening_time_or_trigger_position_correction
 def test_audio_settings_apply_pre_roll_changes(settings: Over, tmp_path: Path, enabled: bool) -> None:
 	settings.prefs = make_bag(tmp_path).prefs
 	settings.phazor_found = True
-	settings.platform_system = "Darwin"
 	settings.prefs.backend = Backend.PHAZOR
 	settings.prefs.phazor_devices = []
 	settings.tauon = SimpleNamespace(

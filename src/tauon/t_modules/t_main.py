@@ -522,26 +522,16 @@ if TYPE_CHECKING:
 
 	from tauon.t_modules.t_webserve import ThreadedHTTPServer
 
-# Detect platform
-macos: bool = False
-windows: bool = False
+# Detect platform. Branch on sys.platform directly so type checkers can narrow it (#1318)
+macos: bool = sys.platform == "darwin"
+windows: bool = sys.platform == "win32"
 arch: str = platform.machine()
-platform_release: str = platform.release()
-platform_system: str = platform.system()
 win_ver: int = 0
-if platform_system == "Windows":
-	try:
-		win_ver = int(platform_release)
-	except Exception:
-		logging.exception("Failed getting Windows version from platform.release()")
-
 if sys.platform == "win32":
-	windows = True
+	# Windows 11 still reports major version 10
+	win_ver = sys.getwindowsversion().major
 	import gi
 	from gi.repository import GLib
-
-if sys.platform == "darwin":
-	macos = True
 
 if not macos and not windows:
 	from tauon.t_modules.t_dbus import Gnome
@@ -1685,9 +1675,6 @@ class Fonts:
 		self.side_panel_line2 = 313
 
 		self.bottom_panel_time = 212
-
-		# if system == 'Windows':
-		#	 self.bottom_panel_time = 12  # The Arial bold font is too big so just leaving this as normal. (lazy)
 
 class Input:
 	"""Used to keep track of button states (or should be)"""
@@ -8619,7 +8606,6 @@ class Tauon:
 		self.mac_close: ColourRGBA             = bag.mac_close
 		self.mac_maximize: ColourRGBA          = bag.mac_maximize
 		self.mac_minimize: ColourRGBA          = bag.mac_minimize
-		self.platform_system: str              = bag.platform_system
 		self.primary_stations: list[RadioStation] = bag.primary_stations
 		self.wayland: bool                      = bag.wayland
 		self.windows: bool                         = bag.windows
@@ -18619,14 +18605,6 @@ class Tauon:
 
 			self.bottom_bar1.update()
 
-			# if system != "Windows":
-			# 	if draw_border:
-			# 		gui.panelY = 30 * gui.scale + 3 * gui.scale
-			# 		self.top_panel.ty = 3 * gui.scale
-			# 	else:
-			# 		gui.panelY = 30 * gui.scale
-			# 		self.top_panel.ty = 0
-
 			if gui.set_bar and gui.set_mode:
 				gui.playlist_top = gui.playlist_top_bk + gui.set_height - 6 * gui.scale
 			else:
@@ -23516,10 +23494,7 @@ class Tauon:
 		# Room for the wider time text at larger sizes, 8px at the default 15
 		offset_font_extra = max(0, self.gui.row_font_px - 13) * 4
 
-		# In windows (arial?) draws numbers too high (hack fix)
 		num_y_offset = 0
-		# if system == 'Windows':
-		#    num_y_offset = 1
 
 		if True or style == 1:
 			# if not gui.rsp and not gui.combo_mode:
@@ -35280,7 +35255,6 @@ class Over:
 		self.window_size              = tauon.window_size
 		self.show_message             = tauon.show_message
 		self.album_mode_art_size: int = tauon.album_mode_art_size
-		self.platform_system:     str = tauon.platform_system
 		self.user_directory:     Path = tauon.user_directory
 		self.flatpak_mode:       bool = tauon.flatpak_mode
 		self.star_store:    StarStore = tauon.star_store
@@ -38504,7 +38478,7 @@ class Over:
 				self.pctl.playerCommand = "set-device"
 				self.pctl.playerCommandReady = True
 
-		if self.platform_system == "Linux":
+		if sys.platform == "linux":
 			def set_pipewire(enabled: bool) -> None:
 				prefs.pipewire = enabled
 
@@ -38572,7 +38546,7 @@ class Over:
 			# such a device plays DSD as PCM without complaining, so the switch
 			# would otherwise look like it did nothing.
 			dsd_note = _("This device has no native DSD input.")
-		elif self.platform_system == "Linux":
+		elif sys.platform == "linux":
 			dsd_note = _("Requires the PipeWire backend.")
 		else:
 			dsd_note = _("Not supported on this platform.")
@@ -62133,7 +62107,6 @@ class Bag:
 	should_save_state:       bool
 	desktop:                 str | None
 	launch_prefix:           str
-	platform_system:         str
 	album_mode_art_size:     int
 	master_count:            int
 	playing_in_queue:        int
@@ -65330,7 +65303,7 @@ def main(holder: Holder) -> None:
 	if not (user_directory / "theme").is_dir():
 		os.makedirs(user_directory / "theme")
 
-	if platform_system == "Linux":
+	if sys.platform == "linux":
 		system_config_directory = Path(GLib.get_user_config_dir())
 		xdg_dir_file = system_config_directory / "user-dirs.dirs"
 
@@ -65663,7 +65636,6 @@ def main(holder: Holder) -> None:
 		should_save_state=True,
 		old_window_position=old_window_position,
 		desktop=desktop,
-		platform_system=platform_system,
 		last_fm_enable=last_fm_enable,
 		launch_prefix=launch_prefix,
 		latest_db_version=latest_db_version,
@@ -68177,8 +68149,6 @@ def main(holder: Holder) -> None:
 	tauon.dl_menu.add(MenuItem(_("Dismiss"), tauon.dismiss_dl))
 
 	# Set SDL window drag areas
-	# if system != "Windows":
-
 	sdl3.set_window_hit_test(t_window, tauon.hit_callback)
 
 	# --------------------------------------------------------------------------------------------
