@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from PIL import Image
 
 from tauon.t_modules.t_art_theme import (
 	ArtTheme,
+	_apply_complete_theme,
 	_colour_distance,
+	_readable_tint,
+	_rgb_to_hls,
 	_rgb_tuple,
 	generate_routed_art_theme,
 	generate_structural_art_theme,
 )
 from tauon.t_modules.t_art_theme_duotone import (
+	block_family,
 	colourfulness,
 	generate_duotone_art_theme,
 	is_flat_theme,
@@ -19,7 +25,7 @@ from tauon.t_modules.t_art_theme_duotone import (
 	relative_chroma,
 	select_art_theme,
 )
-from tauon.t_modules.t_extra import contrast_ratio
+from tauon.t_modules.t_extra import ColourRGBA, contrast_ratio
 
 
 def _striped_image(colours: tuple[tuple[int, int, int], ...], widths: tuple[int, ...]) -> Image.Image:
@@ -144,9 +150,10 @@ def test_medium_and_dark_coloured_art_is_left_to_the_existing_router() -> None:
 	"""The correction is scoped to flat results, not applied across the board.
 
 	The existing router is preferred on artwork that carries real colour at
-	medium or dark tone, so those covers must pass through untouched.
+	medium or dark tone, so those covers must pass through untouched. Two
+	hues share this one, so it is not a block cover either.
 	"""
-	image = _striped_image(((18, 19, 21), (220, 24, 68), (150, 18, 48)), (40, 35, 25))
+	image = _striped_image(((18, 19, 21), (220, 24, 68), (30, 50, 140)), (40, 30, 30))
 	incumbent = generate_routed_art_theme(image)
 	assert not is_flat_theme(incumbent, measure_artwork(image))
 
@@ -166,3 +173,46 @@ def test_a_flat_light_result_is_corrected() -> None:
 		_rgb_tuple(incumbent.background),
 		_rgb_tuple(incumbent.side),
 	)
+
+
+def test_a_block_cover_keeps_its_colour_on_the_side_panel() -> None:
+	"""A vivid yellow cover must not turn cream (#2315)."""
+	image = _striped_image(((245, 200, 20), (250, 250, 248)), (70, 30))
+	theme, route = select_art_theme(image)
+
+	assert route == "block"
+	assert not theme.light_mode
+	assert colourfulness(_rgb_tuple(theme.side)) >= 0.75
+	assert theme.background.r < 50
+	for text in (theme.title, theme.artist, theme.accent):
+		assert contrast_ratio(text, theme.background) >= 4.5
+
+
+def test_block_theme_text_on_the_side_follows_the_side_colour() -> None:
+	"""The track list is dark but the yellow side panel needs dark text."""
+	image = _striped_image(((245, 200, 20), (250, 250, 248)), (70, 30))
+	theme, _route = select_art_theme(image)
+	colours = SimpleNamespace()
+	_apply_complete_theme(colours, theme)
+
+	assert colours.lyrics_panel_background == theme.side
+	for name in ("side_bar_line1", "side_bar_line2", "lyrics", "artist_bio_text"):
+		assert contrast_ratio(getattr(colours, name), theme.side) >= 4.2, name
+	assert colours.active_lyric != colours.lyrics
+
+
+def test_mostly_dark_art_is_not_treated_as_a_block() -> None:
+	"""Dark covers keep the router's deep tones even when one hue dominates."""
+	image = _striped_image(((10, 10, 12), (220, 24, 68)), (60, 40))
+	summary = measure_artwork(image)
+	assert max(family.coverage for family in summary.families) >= 0.40
+
+	assert block_family(summary) is None
+	_theme, route = select_art_theme(image)
+	assert route != "block"
+
+
+def test_dark_text_from_a_yellow_hue_is_brown_not_olive() -> None:
+	text = _readable_tint((ColourRGBA(240, 230, 185, 255),), 0.14, 0.30, False, 5.4)
+	hue, _lightness, _saturation = _rgb_to_hls(text)
+	assert 0.05 <= hue <= 0.09

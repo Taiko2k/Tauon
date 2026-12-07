@@ -27,6 +27,9 @@ class ArtTheme:
 	artist: ColourRGBA
 	accent: ColourRGBA
 	light_mode: bool
+	# The side panel carries the cover's own vivid colour beside a dark track
+	# list, so text on the side surfaces takes its polarity from that colour.
+	block: bool = False
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,13 @@ def _edge_palette(image: Image.Image) -> list[tuple[int, tuple[int, int, int]]]:
 	return _quantized_palette(strip, 8)
 
 
+def warm_dark_hue(hue: float, prefer_light: bool) -> float:
+	"""Dark yellow reads as olive, so dark text from a yellow hue turns amber-brown."""
+	if not prefer_light and 0.10 <= hue % 1 <= 0.22:
+		return 0.075
+	return hue
+
+
 def _minimum_contrast(colour: ColourRGBA, backgrounds: Iterable[ColourRGBA]) -> float:
 	return min(contrast_ratio(colour, background) for background in backgrounds)
 
@@ -133,6 +143,7 @@ def _readable_tint(
 	alpha: int = 255,
 ) -> ColourRGBA:
 	backgrounds = tuple(backgrounds)
+	hue = warm_dark_hue(hue, prefer_light)
 	lightness = (0.88 if prefer_light else 0.14) if soft else (0.94 if prefer_light else 0.08)
 	step = 0.012 if prefer_light else -0.012
 	iterations = 10 if soft else 64
@@ -164,6 +175,7 @@ def _readable_identity(
 ) -> ColourRGBA:
 	"""Preserve a vivid identity colour while moving only as far as contrast needs."""
 	backgrounds = tuple(backgrounds)
+	hue = warm_dark_hue(hue, prefer_light)
 	lightness_options = (
 		(0.55, 0.59, 0.63, 0.67, 0.71, 0.75, 0.79, 0.83, 0.87)
 		if prefer_light
@@ -873,6 +885,24 @@ def _apply_complete_theme(colours: object, theme: ArtTheme) -> None:
 		"sys_tab_hl": tab_active,
 		"toggle_box_on": track_accent,
 	}
+	if theme.block:
+		# Lyrics share the side panel's vivid surface rather than a muted
+		# variant of it, and everything on it follows the side's polarity.
+		block_title = _readable_tint((side,), side_hue, 0.07, side_prefers_light, 5.2)
+		block_lyric, block_text = ensure_distinct(
+			_readable_tint((side,), side_hue, 0.30, side_prefers_light, 7.0),
+			_readable_tint((side,), side_hue, 0.08, side_prefers_light, 4.5),
+			side,
+		)
+		values.update({
+			"lyrics_panel_background": side,
+			"side_bar_line1": block_title,
+			"side_bar_line2": _readable_tint((side,), side_hue, 0.12, side_prefers_light, 4.2),
+			"artist_bio_text": block_title,
+			"lyrics": block_text,
+			"active_lyric": block_lyric,
+			"art_box": _mix_hls(side, white if side_prefers_light else black, 0.15),
+		})
 	for name, value in values.items():
 		setattr(colours, name, value)
 	# Artwork is still classified tonally to build the palette, but Tauon's
