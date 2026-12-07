@@ -168,6 +168,11 @@ class TDraw:
 		# under it, like Aero's text glow, so text reads on bright surfaces
 		self.text_glow: tuple[ColourRGBA, float] | None = None
 		self._glow_cache: OrderedDict = OrderedDict()
+		# When set, a blur radius in px: text is drawn as a soft, out-of-focus copy
+		self.text_blur: float = 0
+		# Opacity multiplier for text (and its glow and shadow), 0 to 1
+		self.text_fade: float = 1.0
+		self._blur_cache: OrderedDict = OrderedDict()
 		self.pretty_rect: tuple[int, int, int, int] | None = None
 		self.real_bg: bool = False
 		self.alpha_bg: bool = False
@@ -344,6 +349,9 @@ class TDraw:
 
 		self.ttc.clear()
 		self.text_wh_cache.clear()
+		for so in self._blur_cache.values():
+			sdl3.destroy_texture(so[0])
+		self._blur_cache.clear()
 
 	def new_frame(self) -> None:
 		"""Resize the text-texture cache to fit the text on screen.
@@ -353,6 +361,9 @@ class TDraw:
 		last render, with 50% headroom, so everything visible stays cached
 		instead of thrashing against a fixed limit."""
 		self.max_text_texture_cache_items = int((self._frame_text_draws + self._tracklist_text_draws) * 1.5)
+		# Never carry a blur into the next frame if a draw was interrupted
+		self.text_blur = 0
+		self.text_fade = 1.0
 		self._frame_text_draws = 0
 		self._counting_tracklist = False
 
@@ -802,11 +813,21 @@ class TDraw:
 		if bg is None:
 			bg = self.text_background_colour
 
+		fade = max(0.0, self.text_fade)
+		if fade < 1:
+			colour = ColourRGBA(colour.r, colour.g, colour.b, round(colour.a * fade))
+
+		if self.text_blur > 0:
+			return self.__draw_text_blurred(location, text, colour, font, max_w, line_gap, self.text_blur)
+
 		# Under everything: the glow, then the shadow (neither drawn for the other)
 		glow = self.text_glow
 		if glow is not None and (len(location) < 3 or location[2] in (0, 1, 2)):
 			align = location[2] if len(location) > 2 else 0
-			self.__draw_text_glow(location[0], location[1], text, font, max_w, align, *glow)
+			glow_colour, radius = glow
+			if fade < 1:
+				glow_colour = ColourRGBA(glow_colour.r, glow_colour.g, glow_colour.b, round(glow_colour.a * fade))
+			self.__draw_text_glow(location[0], location[1], text, font, max_w, align, glow_colour, radius)
 		if self.text_shadow is not None:
 			shadow = self.text_shadow
 			self.text_shadow = None
@@ -851,6 +872,80 @@ class TDraw:
 				)
 
 		return self.__draw_text_cairo(location, text, colour, font, max_w, bg, align, real_bg=real_bg, key=key)
+
+	def __draw_text_blurred(
+		self, location: list[int], text: str, colour: ColourRGBA, font: int, max_w: int, line_gap: int, radius: float,
+	) -> int:
+		"""text() under text_blur: the glyphs rasterised, blurred and drawn see-through."""
+		align = location[2] if len(location) > 2 else 0
+		wrap = align in (4, 5)
+		max_x = round((location[3] if wrap else max_w) + 12)
+		if not wrap:
+			line_gap = 0
+		key = (text, font, max_x, align, line_gap, colour.r, colour.g, colour.b, colour.a, round(radius * 4))
+		b = self._blur_cache.get(key)
+		if b is None:
+			b = self.__make_text_blurred(text, font, max_x, wrap, align == 5, line_gap, colour, radius)
+			if b is None:
+				return 0
+			self._blur_cache[key] = b
+			while len(self._blur_cache) > 160:
+				_k, old = self._blur_cache.popitem(last=False)
+				sdl3.destroy_texture(old[0])
+		else:
+			self._blur_cache.move_to_end(key)
+		tex, bw, bh, pad, y_off, w, h = b
+		dx = round(location[0])
+		if align == 1:
+			dx -= w
+		elif align == 2:
+			dx -= int(w / 2)
+		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, round(location[1]) - y_off - pad, bw, bh))
+		return h if wrap else w
+
+	def __make_text_blurred(
+		self, text: str, font: int, max_x: int, wrap: bool, centre: bool, line_gap: int, colour: ColourRGBA, radius: float,
+	):
+		if font not in self.f_dict:
+			return None
+		wh = self.get_text_wh(text, font, max_x, wrap, line_gap)
+		if not wh or wh[0] < 1:
+			return None
+		w, h = wh[0], wh[1] + 4
+		if wrap:
+			w = max_x + 1
+		pad = math.ceil(radius * 2.5) + 1
+		bw, bh = w + pad * 2, h + pad * 2
+		surf = cairo.ImageSurface(cairo.FORMAT_A8, bw, bh)
+		ctx = cairo.Context(surf)
+		layout = PangoCairo.create_layout(ctx)
+		layout.set_auto_dir(False)
+		layout.set_font_description(self._font_description(font))
+		layout.set_spacing(round(line_gap) * Pango.SCALE)
+		layout.set_ellipsize(Pango.EllipsizeMode.END)
+		layout.set_width(max_x * Pango.SCALE)
+		if wrap:
+			layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+			layout.set_height(h * Pango.SCALE + round(400000 * self.scale))
+		else:
+			layout.set_height(-1)
+		layout.set_alignment(Pango.Alignment.CENTER if centre else Pango.Alignment.LEFT)
+		layout.set_text(text.encode("utf-8", "replace").decode(), -1)
+		y_off = round(round(layout.get_baseline() / 1000) - 13 * self.scale)
+		ctx.move_to(pad, pad)
+		PangoCairo.show_layout(ctx, layout)
+		surf.flush()
+		mask = Image.frombuffer("L", (bw, bh), bytes(surf.get_data()), "raw", "L", surf.get_stride(), 1).copy()
+		surf.finish()
+		mask = mask.filter(ImageFilter.GaussianBlur(radius))
+		k = colour.a / 255
+		img = Image.new("RGBA", (bw, bh), (colour.r, colour.g, colour.b, 0))
+		img.putalpha(mask.point(lambda v: min(255, round(v * k))))
+		tex = sdl3.create_texture_from_rgba(self.renderer, bw, bh, img.tobytes())
+		sdl3.set_texture_blend_mode(tex, sdl3.SDL_BLENDMODE_BLEND)
+		# See __make_text_glow: never identity mods
+		sdl3.set_texture_color_mod(tex, 255, 255, 254)
+		return tex, bw, bh, pad, y_off, w, h
 
 	def __draw_text_glow(self, x: float, y: float, text: str, font: int, max_w: int, align: int,
 			colour: ColourRGBA, radius: float) -> None:

@@ -10046,6 +10046,27 @@ class Tauon:
 		self.prefs.lyrics_word_estimate ^= True
 		self.gui.request_frame()
 
+	def toggle_lyrics_blur(self, _ref: object = None) -> None:
+		self.prefs.lyrics_blur ^= True
+		self.gui.request_frame()
+
+	def lyrics_blur_on(self) -> bool:
+		"""Distant synced lines blur only under Candy Factory, where the setting is offered."""
+		return bool(self.prefs.aero) and self.prefs.lyrics_blur
+
+	def lyrics_blur_radius(self, distance: int) -> float:
+		"""Blur for a synced line this many lines from the active one (#2474)."""
+		if distance <= 0:
+			return 0
+		# An even ramp over six lines, so no step between neighbours stands out
+		return 1.6 * min(distance, 6) / 6 * self.gui.scale
+
+	def lyrics_fade(self, distance: int) -> float:
+		"""Opacity for a synced line: faded, more so further from the active one."""
+		if distance <= 0:
+			return 1.0
+		return 0.5 - 0.3 * min(distance, 6) / 6
+
 	def set_lyrics_reading(self, mode: str) -> None:
 		"""Pick how Japanese lyrics are shown; it stays for later tracks too."""
 		if mode in READING_MODES and mode != self.prefs.lyrics_reading:
@@ -23971,6 +23992,7 @@ class Tauon:
 			prefs.lyrics_word_estimate,  # 218
 			[(uuid, list(ids)) for uuid, ids in list(self.import_resorts)],  # 219
 			prefs.lyrics_reading,  # 220
+			prefs.lyrics_blur,  # 221
 		]
 
 		for slot, value in db_snapshot.items():
@@ -26952,6 +26974,8 @@ class TimedLyricsRen:
 		self.loading = False
 
 		self.scroll_position: int = 0
+		# The user scrolled away from the active line; lines stay sharp until it recentres
+		self.browsing = False
 
 		self.recenter_timeout = Timer()
 		self.temp_line: int = -1
@@ -26968,6 +26992,7 @@ class TimedLyricsRen:
 		self.ready = False
 		self.index = track.index
 		self.scroll_position = 0
+		self.browsing = False
 		self.data.clear()
 		self.words = []
 		self.estimated = {}
@@ -27197,15 +27222,17 @@ class TimedLyricsRen:
 		# reset scroll position after 5 seconds
 		if self.recenter_timeout.get() > 5 and self.pctl.playing_state == PlayingState.PLAYING:
 			self.scroll_position = scroll_to
+			self.browsing = False
 
 
 		test_time = self.tauon.get_real_time()
+		is_playing_track = self.pctl.track_queue[self.pctl.queue_step] == index
 		if self.teleport_line:
 			line_active = self.teleport_line
 			self.teleport_line = None
 		else:
 			# determine active lyric
-			if self.pctl.track_queue[self.pctl.queue_step] == index:
+			if is_playing_track:
 				for i, line in enumerate(self.data):
 					if line[0] <= test_time:
 						last = i
@@ -27250,6 +27277,7 @@ class TimedLyricsRen:
 		self.scroll_position -= self.smooth_scroll.get_scroll("timed lyrics",(x,y,w,h),30*self.gui.scale)
 		if self.scroll_position != scroll:
 			self.recenter_timeout.set()
+			self.browsing = True
 
 
 		self.scroll_position = round(self.scroll_position)
@@ -27274,6 +27302,9 @@ class TimedLyricsRen:
 
 		if self.loading:
 			self.tauon.lyric_ruby.spinner(x + allowed_width / 2, y_center, self.colours.lyrics, bg)
+		# Lines fade by distance from the active line; with the setting on, they blur too
+		focus = is_playing_track and not self.browsing
+		blur = focus and self.tauon.lyrics_blur_on()
 		for i, line in enumerate([] if self.loading else self.data):
 			# determine y val
 			possible_y = center - \
@@ -27296,6 +27327,10 @@ class TimedLyricsRen:
 				if text.rstrip() == "":
 					text = "♪♪♪"
 				words = self.line_words(i) if i == line_active and highlight else []
+				# Before the first line every line counts from just above it
+				distance = abs(i - line_active) if line_active >= 0 else i + 1
+				self.ddt.text_blur = self.tauon.lyrics_blur_radius(distance) if blur else 0
+				self.ddt.text_fade = self.tauon.lyrics_fade(distance) if focus else 1.0
 				if self.has_small_original(i):
 					# Kana mode: the original smaller, with any word highlight, then its kana
 					original, below = text.split("\n", 1)
@@ -27308,6 +27343,8 @@ class TimedLyricsRen:
 					self.ddt.text(location, text, colour, font_size, allowed_width, bg, line_gap=gap)
 				if gap and i < len(self.ruby):
 					self.tauon.lyric_ruby.draw(location, text, font_size, self.ruby[i], colour, bg, gap)
+				self.ddt.text_blur = 0
+				self.ddt.text_fade = 1.0
 				if words:
 					self.word_wake(words, test_time)
 
@@ -27324,6 +27361,7 @@ class TimedLyricsRen:
 				if self.coll(rendered_line[0]):
 					self.pctl.seek_time(rendered_line[1][0] + self.prefs.sync_lyrics_time_offset/1000)
 					self.scroll_position = scroll_to
+					self.browsing = False
 					self.teleport_line = rendered_line[2]
 					self.temp_line = rendered_line[2]
 					break
@@ -65734,6 +65772,8 @@ def main(holder: Holder) -> None:
 				prefs.lyrics_word_estimate = save[218]
 			if len(save) > 220 and save[220] in READING_MODES:
 				prefs.lyrics_reading = save[220]
+			if len(save) > 221 and save[221] is not None:
+				prefs.lyrics_blur = save[221]
 
 			del save
 			state_loaded = True
@@ -66718,6 +66758,10 @@ def main(holder: Holder) -> None:
 			check_test=lambda: tauon.prefs.lyrics_word_estimate,
 			disable_test=lambda: tauon.prefs.lyrics_word_style == "line"))
 
+	def add_lyrics_blur_item(menu: Menu) -> None:
+		menu.add(MenuItem(_("Blur Distant Lines"), tauon.toggle_lyrics_blur, check_test=lambda: tauon.prefs.lyrics_blur,
+			show_test=lambda _ref=None: bool(prefs.aero)))
+
 	def add_showcase_lyrics_items(menu: Menu) -> None:
 		"""Add the shared lyrics items (fresh MenuItems per menu)"""
 		menu.add(MenuItem(_("Search for Lyrics"), tauon.get_lyric_wiki, tauon.search_lyrics_deco, pass_ref=True, pass_ref_deco=True))
@@ -66731,6 +66775,7 @@ def main(holder: Holder) -> None:
 			check_test=lambda: tauon.prefs.prefer_synced_lyrics))
 		add_lyrics_text_items(menu)
 		add_word_sync_sub(menu)
+		add_lyrics_blur_item(menu)
 		menu.add(MenuItem(_("Lyrics Editor"), tauon.enter_timed_lyrics_edit, tauon.edit_lyrics_deco, pass_ref=True, pass_ref_deco=True))
 		misc_sub = menu.sub_number
 		menu.add_sub(_("Misc…"), 150)
@@ -66769,6 +66814,7 @@ def main(holder: Holder) -> None:
 	center_info_menu.add(MenuItem(_("Prefer Synced Lyrics"), tauon.toggle_synced_lyrics, tauon.toggle_synced_lyrics_deco, pass_ref=True, pass_ref_deco=True,
 		check_test=lambda: tauon.prefs.prefer_synced_lyrics))
 	add_lyrics_text_items(center_info_menu)
+	add_lyrics_blur_item(center_info_menu)
 	center_info_menu.add(MenuItem(_("Lyrics Editor"), tauon.enter_timed_lyrics_edit, tauon.edit_lyrics_deco, pass_ref=True, pass_ref_deco=True))
 
 	center_info_menu.add_sub(_("Misc…"), 150)
