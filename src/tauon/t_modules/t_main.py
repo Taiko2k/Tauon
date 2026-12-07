@@ -73115,6 +73115,22 @@ def main(holder: Holder) -> None:
 					h = round(240 * gui.scale)
 					comment_mode = 0
 
+					# Names get full rows under Album rather than a squeezed middle column
+					show_album_artist = bool(tc.album_artist) and tc.album_artist != tc.artist
+					show_composer = bool(tc.composer) and tc.composer != tc.artist
+					extra_rows = int(show_album_artist) + int(show_composer)
+					h += extra_rows * 16 * gui.scale
+
+					# Size the label column to the (translated) labels; widen the box to match
+					left_labels = (
+						_("Title"), _("Artist"), _("Album"), _("Album Artist"), _("Composer"), _("Path"),
+						_("Samplerate"), _("Bitrate"), _("Duration"), _("File size"), _("Genre"), _("Date"),
+						_("Play count"), _("Play time"), _("Comment"))
+					label_w = max(ddt.get_text_w(label, 212) for label in left_labels) + 14 * gui.scale
+					label_w = round(min(max(label_w, 80 * gui.scale), 150 * gui.scale))
+					w += label_w - round(80 * gui.scale)
+					w = min(w, max(round(540 * gui.scale), window_size[0] - round(20 * gui.scale)))
+
 					if len(tc.comment) > 0:
 						h += 22 * gui.scale
 						if window_size[0] > 599:
@@ -73129,7 +73145,8 @@ def main(holder: Holder) -> None:
 					y = round((window_size[1] / 2) - (h / 2))
 
 					x1 = int(x + 18 * gui.scale)
-					x2 = int(x + 98 * gui.scale)
+					x2 = x1 + label_w
+					label_max_w = label_w - 8 * gui.scale
 
 					value_font_a = 312
 					value_font = 12
@@ -73180,7 +73197,8 @@ def main(holder: Holder) -> None:
 							tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="small")
 						if comment_mode == 1:
 							tauon.album_art_gen.display(
-								tc, (int(x + w - 135 * gui.scale), int(y + 105 * gui.scale)), (art_size, art_size),
+								tc, (int(x + w - 135 * gui.scale), int(y + (105 + extra_rows * 16) * gui.scale)),
+								(art_size, art_size),
 								no_theme=True,
 							)
 						else:
@@ -73255,82 +73273,52 @@ def main(holder: Holder) -> None:
 								bg=colour,
 							)
 
-						rect = [x1, y1 + int(2 * gui.scale), 450 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Title"), key_colour_on, 212)
-							if inp.mouse_click:
+						value_right = ext_rect[0] - 14 * gui.scale
+						art_left = x + w - 135 * gui.scale
+
+						def info_label(label: str, rect: list[float], copy_text: str | None, row_y: float) -> bool:
+							"""Draw a field label; hovering highlights it and a click copies copy_text."""
+							over = False
+							if copy_text is not None:
+								tauon.fields.add(rect)
+								over = tauon.coll(rect)
+							ddt.text((x1, row_y), label, key_colour_on if over else key_colour_off, 212, max_w=label_max_w)
+							if over and inp.mouse_click:
 								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.title)
+								copy_to_clipboard(copy_text)
 								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Title"), key_colour_off, 212)
-						q = ddt.text(
-							(x2, y1 - int(2 * gui.scale)), tc.title, value_colour, 314, max_w=w - 170 * gui.scale
-						)
+							return over
 
-						if tauon.coll(rect):
-							tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.title, 314)
+						def name_row(label: str, text: str, row_y: float, font: int, *, nudge: int, max_w: float) -> None:
+							rect = [x1, row_y + 2 * gui.scale, value_right - x1, 14 * gui.scale]
+							over = info_label(label, rect, text, row_y)
+							q = ddt.text((x2, row_y - nudge * gui.scale), text, value_colour, font, max_w=max_w)
+							if over:
+								tauon.ex_tool_tip(x2 + 185 * gui.scale, row_y, q, text, font)
 
+						name_row(_("Title"), tc.title, y1, 314, nudge=2, max_w=value_right - x2 - 20 * gui.scale)
 						y1 += int(16 * gui.scale)
-
-						rect = [x1, y1 + (2 * gui.scale), 450 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Artist"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.artist)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Artist"), key_colour_off, 212)
-
-						q = ddt.text(
-							(x2, y1 - (1 * gui.scale)), tc.artist, value_colour, value_font_a, max_w=390 * gui.scale
-						)
-
-						if tauon.coll(rect):
-							tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.artist, value_font_a)
-
+						name_row(_("Artist"), tc.artist, y1, value_font_a, nudge=1, max_w=value_right - x2)
 						y1 += int(16 * gui.scale)
-
-						rect = [x1, y1 + (2 * gui.scale), 450 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Album"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.album)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Album"), key_colour_off, 212)
-
-						q = ddt.text(
-							(x2, y1 - 1 * gui.scale), tc.album, value_colour, value_font_a, max_w=390 * gui.scale
-						)
-
-						if tauon.coll(rect):
-							tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.album, value_font_a)
+						name_row(_("Album"), tc.album, y1, value_font_a, nudge=1, max_w=value_right - x2)
+						if show_album_artist:
+							y1 += int(16 * gui.scale)
+							name_row(_("Album Artist"), tc.album_artist, y1, value_font_a, nudge=1, max_w=value_right - x2)
+						if show_composer:
+							y1 += int(16 * gui.scale)
+							name_row(_("Composer"), tc.composer, y1, value_font_a, nudge=1, max_w=value_right - x2)
 
 						y1 += int(26 * gui.scale)
 
-						rect = [x1, y1, 450 * gui.scale, 16 * gui.scale]
-						tauon.fields.add(rect)
+						rect = [x1, y1, value_right - x1, 16 * gui.scale]
 						path = display_path(tc.fullpath)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Path"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(path)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Path"), key_colour_off, 212)
-
+						over = info_label(_("Path"), rect, path, y1)
 						q = ddt.text(
-							(x2, y1 - int(3 * gui.scale)), clean_string(path), path_colour, 210, max_w=425 * gui.scale
+							(x2, y1 - int(3 * gui.scale)), clean_string(path), path_colour, 210,
+							max_w=x + w - 17 * gui.scale - x2,
 						)
 
-						if tauon.coll(rect):
+						if over:
 							gui.frame_callback_list.append(TestTimer(0.71))
 							if tauon.track_box_path_tool_timer.get() > 0.7:
 								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, clean_string(path), 210)
@@ -73340,12 +73328,9 @@ def main(holder: Holder) -> None:
 						y1 += int(15 * gui.scale)
 
 						if tc.samplerate != 0:
-							ddt.text((x1, y1), _("Samplerate"), key_colour_off, 212, max_w=70 * gui.scale)
-
+							info_label(_("Samplerate"), [], None, y1)
 							line = get_samplerate_string(tc.samplerate)
-
 							off = ddt.text((x2, y1), line, value_colour, value_font)
-
 							if tc.bit_depth > 0:
 								line = str(tc.bit_depth) + " bit"
 								ddt.text((x2 + off + 9 * gui.scale, y1), line, value_colour, 311)
@@ -73353,133 +73338,64 @@ def main(holder: Holder) -> None:
 						y1 += int(15 * gui.scale)
 
 						if tc.bitrate not in (0, "", "0"):
-							ddt.text((x1, y1), _("Bitrate"), key_colour_off, 212, max_w=70 * gui.scale)
+							info_label(_("Bitrate"), [], None, y1)
 							line = str(tc.bitrate)
 							if tc.file_ext in ("FLAC", "OPUS", "APE", "WV"):
 								line = "≈" + line
 							line += " kbps"
 							ddt.text((x2, y1), line, value_colour, 312)
 
-						# -----------
-						if tc.artist != tc.album_artist:
-							x += int(170 * gui.scale)
-							rect = [x + 7 * gui.scale, y1 + (2 * gui.scale), 220 * gui.scale, 14 * gui.scale]
-							tauon.fields.add(rect)
-							if tauon.coll(rect):
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Album Artist"), key_colour_on, 212)
-								if inp.mouse_click:
-									tauon.show_message(_("Copied text to clipboard"))
-									copy_to_clipboard(tc.album_artist)
-									inp.mouse_click = False
-							else:
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Album Artist"), key_colour_off, 212)
-
-							q = ddt.text(
-								(x + (8 + 88) * gui.scale, y1),
-								tc.album_artist,
-								value_colour,
-								value_font,
-								max_w=120 * gui.scale,
-							)
-							if tauon.coll(rect):
-								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.album_artist, value_font)
-
-							x -= int(170 * gui.scale)
-
 						y1 += int(15 * gui.scale)
 
-						rect = [x1, y1, 150 * gui.scale, 16 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Duration"), key_colour_on, 212)
-							if inp.mouse_click:
-								copy_to_clipboard(time.strftime("%M:%S", time.gmtime(tc.length)).lstrip("0"))
-								tauon.show_message(_("Copied text to clipboard"))
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Duration"), key_colour_off, 212)
-						line = time.strftime("%M:%S", time.gmtime(tc.length))
-						ddt.text((x2, y1), line, value_colour, value_font)
-
-						# -----------
-						if tc.track_total not in ("", "0"):
-							x += int(170 * gui.scale)
-							line = str(tc.track_number) + _(" of ") + str(tc.track_total)
-							ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Track"), key_colour_off, 212)
-							ddt.text((x + (8 + 88) * gui.scale, y1), line, value_colour, value_font)
-							x -= int(170 * gui.scale)
-
-						y1 += int(15 * gui.scale)
-						# logging.info(tc.size)
+						duration_line = time.strftime("%M:%S", time.gmtime(tc.length))
+						size_line = ""
 						if tc.is_cue and (tc.parent_length if tc.parent_length is not None else 0) > 0 and (tc.parent_size if tc.parent_size is not None else 0) > 0:
-							ddt.text((x1, y1), _("File size"), key_colour_off, 212, max_w=70 * gui.scale)
 							estimate = (tc.length / tc.parent_length) * tc.parent_size
-							line = f"≈{get_filesize_string(estimate, rounding=0)} / {get_filesize_string(tc.parent_size)}"
-							ddt.text((x2, y1), line, value_colour, value_font)
-
+							size_line = f"≈{get_filesize_string(estimate, rounding=0)} / {get_filesize_string(tc.parent_size)}"
 						elif tc.size != 0:
-							ddt.text((x1, y1), _("File size"), key_colour_off, 212, max_w=70 * gui.scale)
-							ddt.text((x2, y1), get_filesize_string(tc.size), value_colour, value_font)
+							size_line = get_filesize_string(tc.size)
 
-						# -----------
+						# Track and Disc get their own label column beside Duration and File size,
+						# placed clear of those values and of the art
+						side_label_w = max(ddt.get_text_w(_("Track"), 212), ddt.get_text_w(_("Disc"), 212)) + 12 * gui.scale
+						side_label_w = min(side_label_w, 90 * gui.scale)
+						left_value_w = max(ddt.get_text_w(duration_line, value_font), ddt.get_text_w(size_line, value_font))
+						side_x = max(x2 + 130 * gui.scale, x2 + left_value_w + 24 * gui.scale)
+						side_x = min(side_x, art_left - 70 * gui.scale - side_label_w)
+						side_value_x = side_x + side_label_w
+						side_value_w = art_left - 10 * gui.scale - side_value_x
+
+						rect = [x1, y1, side_x - x1 - 10 * gui.scale, 16 * gui.scale]
+						info_label(_("Duration"), rect, duration_line.lstrip("0"), y1)
+						ddt.text((x2, y1), duration_line, value_colour, value_font)
+
+						if tc.track_total not in ("", "0"):
+							line = str(tc.track_number) + _(" of ") + str(tc.track_total)
+							ddt.text((side_x, y1), _("Track"), key_colour_off, 212, max_w=side_label_w - 6 * gui.scale)
+							ddt.text((side_value_x, y1), line, value_colour, value_font, max_w=side_value_w)
+
+						y1 += int(15 * gui.scale)
+
+						if size_line:
+							info_label(_("File size"), [], None, y1)
+							ddt.text((x2, y1), size_line, value_colour, value_font)
+
 						if tc.disc_total not in ("", "0", 0):
-							x += int(170 * gui.scale)
 							line = str(tc.disc_number) + _(" of ") + str(tc.disc_total)
-							ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Disc"), key_colour_off, 212)
-							ddt.text((x + (8 + 88) * gui.scale, y1), line, value_colour, value_font)
-							x -= int(170 * gui.scale)
+							ddt.text((side_x, y1), _("Disc"), key_colour_off, 212, max_w=side_label_w - 6 * gui.scale)
+							ddt.text((side_value_x, y1), line, value_colour, value_font, max_w=side_value_w)
 
 						y1 += int(23 * gui.scale)
 
-						rect = [x1, y1 + (2 * gui.scale), 150 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Genre"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.genre)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Genre"), key_colour_off, 212)
-						ddt.text((x2, y1), tc.genre, value_colour, value_font, max_w=290 * gui.scale)
+						rect = [x1, y1 + (2 * gui.scale), side_x - x1 - 10 * gui.scale, 14 * gui.scale]
+						info_label(_("Genre"), rect, tc.genre, y1)
+						ddt.text((x2, y1), tc.genre, value_colour, value_font, max_w=min(290 * gui.scale, art_left - 10 * gui.scale - x2))
 
 						y1 += int(15 * gui.scale)
 
-						rect = [x1, y1 + (2 * gui.scale), 150 * gui.scale, 14 * gui.scale]
-						tauon.fields.add(rect)
-						if tauon.coll(rect):
-							ddt.text((x1, y1), _("Date"), key_colour_on, 212)
-							if inp.mouse_click:
-								tauon.show_message(_("Copied text to clipboard"))
-								copy_to_clipboard(tc.date)
-								inp.mouse_click = False
-						else:
-							ddt.text((x1, y1), _("Date"), key_colour_off, 212)
+						rect = [x1, y1 + (2 * gui.scale), side_x - x1 - 10 * gui.scale, 14 * gui.scale]
+						info_label(_("Date"), rect, tc.date, y1)
 						ddt.text((x2, y1), d_date_display(tc), value_colour, value_font)
-
-						if tc.composer and tc.composer != tc.artist:
-							x += int(170 * gui.scale)
-							rect = [x + 7 * gui.scale, y1 + (2 * gui.scale), 220 * gui.scale, 14 * gui.scale]
-							tauon.fields.add(rect)
-							if tauon.coll(rect):
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Composer"), key_colour_on, 212)
-								if inp.mouse_click:
-									tauon.show_message(_("Copied text to clipboard"))
-									copy_to_clipboard(tc.album_artist)
-									inp.mouse_click = False
-							else:
-								ddt.text((x + (8 + 75) * gui.scale, y1, 1), _("Composer"), key_colour_off, 212)
-							q = ddt.text(
-								(x + (8 + 88) * gui.scale, y1),
-								tc.composer,
-								value_colour,
-								value_font,
-								max_w=120 * gui.scale,
-							)
-							if tauon.coll(rect):
-								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, tc.composer, value_font_a)
-
-							x -= int(170 * gui.scale)
 
 						y1 += int(23 * gui.scale)
 
@@ -73491,7 +73407,7 @@ def main(holder: Holder) -> None:
 							ratio = total / (tc.length - 1)
 						ratio = max(ratio, tc.server_plays)
 
-						ddt.text((x1, y1), _("Play count"), key_colour_off, 212, max_w=70 * gui.scale)
+						ddt.text((x1, y1), _("Play count"), key_colour_off, 212, max_w=label_max_w)
 						ddt.text((x2, y1), str(int(ratio)), value_colour, value_font)
 
 						y1 += int(15 * gui.scale)
@@ -73503,7 +73419,7 @@ def main(holder: Holder) -> None:
 
 						line = time.strftime("%H:%M:%S", time.gmtime(total))
 
-						ddt.text((x1, y1), _("Play time"), key_colour_off, 212, max_w=70 * gui.scale)
+						ddt.text((x1, y1), _("Play time"), key_colour_off, 212, max_w=label_max_w)
 						ddt.text((x2, y1), str(line), value_colour, value_font)
 
 						# -------
@@ -73511,7 +73427,7 @@ def main(holder: Holder) -> None:
 							if glass:
 								label = _("Lyrics")
 								lrect = (
-									round(x1 + 200 * gui.scale), round(y1 - 11 * gui.scale),
+									round(side_x), round(y1 - 11 * gui.scale),
 									ddt.get_text_w(label, 211) + round(24 * gui.scale), round(22 * gui.scale))
 								tauon.fields.add(lrect)
 								over = tauon.coll(lrect)
@@ -73521,7 +73437,7 @@ def main(holder: Holder) -> None:
 									key_colour_on if over else value_colour, 211)
 								lyrics_hit = over and inp.mouse_click
 							else:
-								lyrics_hit = pctl.draw.button(_("Lyrics"), x1 + 200 * gui.scale, y1 - 10 * gui.scale)
+								lyrics_hit = pctl.draw.button(_("Lyrics"), side_x, y1 - 10 * gui.scale)
 							if lyrics_hit:
 								prefs.show_lyrics_showcase = True
 								gui.track_box = False
@@ -73534,13 +73450,13 @@ def main(holder: Holder) -> None:
 							# ddt.rect_r((x2, y1, 335, 10), [255, 20, 20, 255])
 							tauon.fields.add(rect)
 							if tauon.coll(rect):
-								ddt.text((x1, y1), _("Comment"), key_colour_on, 212)
+								ddt.text((x1, y1), _("Comment"), key_colour_on, 212, max_w=label_max_w)
 								if inp.mouse_click:
 									tauon.show_message(_("Copied text to clipboard"))
 									copy_to_clipboard(tc.comment)
 									inp.mouse_click = False
 							else:
-								ddt.text((x1, y1), _("Comment"), key_colour_off, 212)
+								ddt.text((x1, y1), _("Comment"), key_colour_off, 212, max_w=label_max_w)
 							# ddt.draw_text((x1, y1), "Comment", key_colour_off, 12)
 
 							if (
@@ -73550,7 +73466,7 @@ def main(holder: Holder) -> None:
 							):
 								link_pa = tauon.draw_linked_text((x2, y1), tc.comment, value_colour, 12)
 								link_rect = [
-									x + 98 * gui.scale + link_pa[0],
+									x2 + link_pa[0],
 									y1 - 2 * gui.scale,
 									link_pa[1],
 									20 * gui.scale,
