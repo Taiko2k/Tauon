@@ -13,7 +13,7 @@ def make_panel(set_mode: bool = False, scale: int = 1, coll: bool = False) -> Tr
 	panel = TracklistLayoutPanel.__new__(TracklistLayoutPanel)
 	panel.gui = SimpleNamespace(scale=scale, set_mode=set_mode, set_bar=True)
 	panel.prefs = SimpleNamespace(
-		ui_scale=scale, playlist_font_size=15, playlist_row_height=22 * scale, tracklist_y_text_offset=0,
+		ui_scale=scale, playlist_font_size=15, playlist_row_height=22 * scale,
 		row_title_genre=False, row_title_format=1, column_album_art_full_height=False, tracklist_scrollbar_left=False,
 		tracklist_hide_artist=False, tracklist_dim_brackets=False)
 	panel.tauon = Mock()

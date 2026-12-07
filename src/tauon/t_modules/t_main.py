@@ -18625,7 +18625,6 @@ class Tauon:
 				else:
 					gui.playlist_text_offset = round(((gui.playlist_row_height - real_font_px) / 2) - 1.8 * gui.scale)
 
-			gui.playlist_text_offset += prefs.tracklist_y_text_offset
 
 			gui.pl_title_real_height = round(gui.playlist_row_height * 0.55) + 4 - 12
 
@@ -36406,7 +36405,6 @@ class Over:
 	def small_preset(self) -> None:
 		self.prefs.playlist_row_height = round(22 * self.prefs.ui_scale)
 		self.prefs.playlist_font_size = 15
-		self.prefs.tracklist_y_text_offset = 0
 		self.gui.update_layout = True
 
 	def large_preset(self) -> None:
@@ -46021,7 +46019,7 @@ class StandardPlaylist:
 					# Candy Factory: the number sits 12px in from the capsule's edge
 					left_trim = round(3 * gui.scale)
 				# Text centres on the row as its highlight rect rasterises (a fractional top rounds half down)
-				row_mid = math.ceil(line_y - 0.5) + gui.playlist_row_height / 2 + prefs.tracklist_y_text_offset
+				row_mid = math.ceil(line_y - 0.5) + gui.playlist_row_height / 2
 				tauon.line_render(
 					tr, track_position, row_mid,
 					playing, 255, left + inset_left - left_trim, inset_width + left_trim, 1, line_y)
@@ -46056,7 +46054,7 @@ class StandardPlaylist:
 					column_width = min(item[1], end - run)
 					y = gui.playlist_text_offset + gui.playlist_top + gui.playlist_row_height * number - gui.playlist_scroll_pixels
 					ry = gui.playlist_top + gui.playlist_row_height * number - gui.playlist_scroll_pixels
-					row_mid = math.ceil(ry - 0.5) + gui.playlist_row_height / 2 + prefs.tracklist_y_text_offset
+					row_mid = math.ceil(ry - 0.5) + gui.playlist_row_height / 2
 
 					# Narrow columns (e.g. ❤) only need their own width to draw
 					if run > end - min(50 * gui.scale, item[1]) and h not in magnet_layout:
@@ -48568,7 +48566,7 @@ class TracklistLayoutPanel:
 		prefs = self.prefs
 		if prefs.playlist_font_size != 15:
 			return ""
-		if prefs.playlist_row_height == round(22 * prefs.ui_scale) and prefs.tracklist_y_text_offset == 0:
+		if prefs.playlist_row_height == round(22 * prefs.ui_scale):
 			return "thin"
 		if prefs.playlist_row_height == round(27 * prefs.ui_scale):
 			return "thick"
@@ -48580,7 +48578,6 @@ class TracklistLayoutPanel:
 		return [
 			(_("Font size"), "playlist_font_size", 12, 17),
 			(_("Row height"), "playlist_row_height", round(15 * ui), round(45 * ui)),
-			(_("Baseline"), "tracklist_y_text_offset", -10, 10),
 		]
 
 	def chip_rows(self) -> list[list[tuple[str, str, list[tuple[str, Callable[[], object], Callable[[], bool]]]]]]:
@@ -62083,7 +62080,6 @@ def save_prefs(bag: Bag) -> None:
 
 	cf.update_value("ui-scale", prefs.scale_want)
 	cf.update_value("auto-scale", prefs.x_scale)
-	cf.update_value("tracklist-y-text-offset", prefs.tracklist_y_text_offset)
 	cf.update_value("theme-name", prefs.theme_name)
 	cf.update_value("transparent-style", prefs.transparent_mode)
 	cf.update_value("aqua-style", prefs.aero)
@@ -62447,9 +62443,6 @@ def load_prefs(bag: Bag) -> None:
 		"float", "ui-scale", prefs.scale_want,
 		"UI scale factor. Default is 1.0, try increase if using a HiDPI display.")
 	prefs.x_scale = cf.sync_add("bool", "auto-scale", prefs.x_scale, "Automatically choose above setting")
-	prefs.tracklist_y_text_offset = cf.sync_add(
-		"int", "tracklist-y-text-offset", prefs.tracklist_y_text_offset,
-		"If you're using a UI scale, you may need to tweak this.")
 
 	cf.br()
 	cf.add_text("[ui]")
