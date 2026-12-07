@@ -27,6 +27,8 @@ from collections import OrderedDict
 from contextlib import suppress
 from typing import IO, TYPE_CHECKING, cast
 
+from tauon.t_modules.t_extra import ffmpeg_input_format
+
 if TYPE_CHECKING:
 	from io import BufferedReader
 
@@ -373,6 +375,7 @@ class WaveformCache:
 		command = [job.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]
 		if job.start:
 			command += ["-ss", f"{job.start:.3f}"]
+		command += ffmpeg_input_format(job.source)
 		command += ["-i", job.source]
 		if job.length:
 			command += ["-t", f"{job.length:.3f}"]

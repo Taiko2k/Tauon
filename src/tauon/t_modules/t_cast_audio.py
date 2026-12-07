@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 from mutagen import MutagenError
 from mutagen.mp4 import MP4
 
+from tauon.t_modules.t_extra import ffmpeg_input_format
+
 if TYPE_CHECKING:
 	from tauon.t_modules.t_main import TrackClass
 
@@ -87,6 +89,7 @@ class CastAudioCache:
 			"-v",
 			"error",
 			"-y",
+			*ffmpeg_input_format(source),
 			"-i",
 			str(source),
 			"-map",

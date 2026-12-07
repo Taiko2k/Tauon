@@ -171,6 +171,7 @@ from tauon.t_modules.t_enums import (  # noqa: E402
 	StopMode,
 )
 from tauon.t_modules.t_extra import (  # noqa: E402
+	CDDA_BYTES_PER_SECOND,
 	ColourGenCache,
 	ColourRGBA,
 	FPSCounter,
@@ -227,6 +228,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	hms_to_seconds,
 	hsl_to_rgb,
 	hue_matched,
+	is_cdda_image,
 	is_grey,
 	is_http_url,
 	is_light,
@@ -22965,6 +22967,13 @@ class Tauon:
 					nt.disc_total = audio.disc_total
 					nt.comment = audio.comment
 					copy_trackfile_metadata(nt, audio)
+			elif is_cdda_image(nt.fullpath):
+				# Headerless CD image a CUE sheet points to; any data track is counted in
+				nt.size = os.path.getsize(nt.fullpath)
+				nt.length = nt.size / CDDA_BYTES_PER_SECOND
+				nt.samplerate = 44100
+				nt.bit_depth = 16
+				nt.bitrate = 1411
 			else:
 				# Use MUTAGEN
 				try:
@@ -63517,10 +63526,13 @@ def worker1(tauon: Tauon) -> None:
 							return 1
 
 				if line.startswith("TRACK "):
-					line = line[6:]
-					line = line.removesuffix("AUDIO")
+					# "TRACK 01 AUDIO"; data tracks (MODE1/2352, MODE2/2352, ...) of mixed mode discs are skipped (#2481)
+					parts = line.split()
+					if len(parts) < 2 or not parts[1].isdigit() or (len(parts) > 2 and parts[2].upper() != "AUDIO"):
+						continue
+					track_number = int(parts[1])
 
-					c = loaded_cue_cache.get((file_path.replace("\\", "/"), int(line.strip())))
+					c = loaded_cue_cache.get((file_path.replace("\\", "/"), track_number))
 					if c is not None:
 						nt = c
 					else:
@@ -63542,8 +63554,8 @@ def worker1(tauon: Tauon) -> None:
 					nt.genre = cue_genre
 					nt.album = cue_album
 					nt.date = cue_date.replace('"', "")
-					nt.track_number = int(line.strip())
-					if nt.track_number == 1:
+					nt.track_number = track_number
+					if not cds and not cd:
 						nt.size = os.path.getsize(nt.fullpath)
 					nt.parent_size = os.path.getsize(nt.fullpath)
 
@@ -63565,7 +63577,8 @@ def worker1(tauon: Tauon) -> None:
 						if line.startswith("INDEX 01 ") and ":" in line:
 							line = line[9:]
 							times = line.split(":")
-							nt.start_time = int(times[0]) * 60 + int(times[1]) + int(times[2]) / 100
+							# mm:ss:ff, 75 frames a second
+							nt.start_time = int(times[0]) * 60 + int(times[1]) + int(times[2]) / 75
 
 					i -= 1
 					cd.append(nt)
@@ -63597,6 +63610,12 @@ def worker1(tauon: Tauon) -> None:
 					last_end = track.start_time
 
 					# inherit missing metadata
+					if not track.title:
+						# The file's own title only names the track when it holds just this one
+						if len(cd) == 1 and end_track.title:
+							track.title = end_track.title
+						else:
+							track.title = f"Track {track.track_number:02d}"
 					if not track.date:
 						track.date = end_track.date
 					if not track.album_artist:

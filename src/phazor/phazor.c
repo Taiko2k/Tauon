@@ -5422,7 +5422,10 @@ int load_next_inner() {
 	}
 	load_file_size = (off_t) bs_length();
 
-	if (memcmp(peak, "fLaC", 4) == 0) {
+	if (ext != NULL && (strcmp(ext, ".bin") == 0 || strcmp(ext, ".BIN") == 0)) {
+		// Headerless CD image from a CUE sheet; FFmpeg is told its format (#2481)
+		codec = FFMPEG;
+	} else if (memcmp(peak, "fLaC", 4) == 0) {
 		codec = FLAC;
 		//log_msg(LOG_INFO, "Detected flac");
 	} else if (memcmp(peak, "RIFF", 4) == 0) {
