@@ -8536,11 +8536,15 @@ class ThumbTracks:
 			with Image.open(source_image) as im:
 				if im.mode != "RGB":
 					im = im.convert("RGB")
-				im.thumbnail((512, 512), Image.Resampling.LANCZOS)
-				width, height = im.size
+				# The Flatpak notification portal drops icons that aren't square or exceed 512px (#2479)
+				side = min(im.width, im.height)
+				left = (im.width - side) // 2
+				top = (im.height - side) // 2
+				size = min(side, 512)
+				im = im.resize((size, size), Image.Resampling.LANCZOS, box=(left, top, left + side, top + side))
 				data = im.tobytes()
 			source_image.close()
-			return GdkPixbuf.Pixbuf.new_from_data(data, GdkPixbuf.Colorspace.RGB, False, 8, width, height, width * 3)
+			return GdkPixbuf.Pixbuf.new_from_data(data, GdkPixbuf.Colorspace.RGB, False, 8, size, size, size * 3)
 		except Exception:
 			logging.exception("Error create pixbuf of album art")
 			return None
