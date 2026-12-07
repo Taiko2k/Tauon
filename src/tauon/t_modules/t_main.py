@@ -781,6 +781,18 @@ class DConsole:
 			self.show = True
 			self.fps.reset()
 
+# Tracklist font handles: base + the Font size setting (about px at 1x)
+TRACKLIST_FONT = 7000
+TRACKLIST_TITLE_FONT = 7100
+TRACKLIST_BOLD_FONT = 7200
+TRACKLIST_FONT_SIZES = range(10, 21)
+
+
+def tracklist_font_pt(size: int) -> float:
+	"""Point size for a tracklist Font size setting: 0.75pt (1px) per step, 15 = 11pt."""
+	return 11 + (size - 15) * 0.75
+
+
 class GuiVar:
 	"""Use to hold any variables for use in relation to UI"""
 
@@ -1102,7 +1114,10 @@ class GuiVar:
 
 		self.playlist_row_height:    int = 16
 		self.playlist_text_offset: float = 0
-		self.row_font_size:          int = 13
+		self.row_font_px:            int = 15
+		self.row_font_size:          int = TRACKLIST_FONT + 15
+		self.row_title_font:         int = TRACKLIST_TITLE_FONT + 15
+		self.row_bold_font:          int = TRACKLIST_BOLD_FONT + 15
 		self.compact_bar: bool = False
 		self.tracklist_texture_rect: sdl3.FRect = tracklist_texture_rect
 		self.tracklist_texture = tracklist_texture
@@ -1112,7 +1127,6 @@ class GuiVar:
 		self.theme_temp_current = -1
 
 		self.pl_title_y_offset = 0
-		self.pl_title_font_offset = -1
 
 		self.playlist_box_d_click = -1
 
@@ -10189,6 +10203,13 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 12, 515)
 		self.ddt.prime_font(standard_font, 13, 516)
 
+		# Tracklist rows and album titles, one evenly spaced size per setting step
+		for size in TRACKLIST_FONT_SIZES:
+			pt = tracklist_font_pt(size)
+			self.ddt.prime_font(regular, pt, TRACKLIST_FONT + size)
+			self.ddt.prime_font(regular, pt - 1, TRACKLIST_TITLE_FONT + size)
+			self.ddt.prime_font(bold, pt, TRACKLIST_BOLD_FONT + size)
+
 		qw, qh = self.ddt.get_text_wh("Q", self.touch_input_tracker.font, 3000)
 		self.touch_input_tracker.Q_halfwidth = round(qw/2)
 		self.touch_input_tracker.Q_halfheight = round(qh/2)
@@ -18642,7 +18663,10 @@ class Tauon:
 
 			# Tracklist row size and text positioning ---------------------------------
 			gui.playlist_row_height = prefs.playlist_row_height
-			gui.row_font_size = prefs.playlist_font_size  # 13
+			gui.row_font_px = min(max(prefs.playlist_font_size, TRACKLIST_FONT_SIZES[0]), TRACKLIST_FONT_SIZES[-1])
+			gui.row_font_size = TRACKLIST_FONT + gui.row_font_px
+			gui.row_title_font = TRACKLIST_TITLE_FONT + gui.row_font_px
+			gui.row_bold_font = TRACKLIST_BOLD_FONT + gui.row_font_px
 
 			gui.playlist_text_offset = round(gui.playlist_row_height * 0.55) + 4 - 13 * gui.scale
 
@@ -23455,9 +23479,8 @@ class Tauon:
 		artistoffset = 0
 		indexLine = ""
 
-		offset_font_extra = 0
-		if self.gui.row_font_size > 14:
-			offset_font_extra = 8
+		# Room for the wider time text at larger sizes, 8px at the default 15
+		offset_font_extra = max(0, self.gui.row_font_px - 13) * 4
 
 		# In windows (arial?) draws numbers too high (hack fix)
 		num_y_offset = 0
@@ -23648,7 +23671,7 @@ class Tauon:
 
 				self.ddt.text(
 					(start_x + 5 * self.gui.scale, mid_y, 2),
-					li, colour, self.gui.row_font_size + 200 - 1, anchor=middle)
+					li, colour, self.gui.row_bold_font, anchor=middle)
 			elif len(indexLine) > 2:
 				self.ddt.text(
 					(start_x + 5 * self.gui.scale, mid_y, 2), indexLine,
@@ -46051,27 +46074,27 @@ class StandardPlaylist:
 							was = True
 							run += ddt.text(
 								(ex - run, height, 1), duration, colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 						if d_date:
 							if was:
 								run += ddt.text(
 									(ex - run, height, 1), separator, colour,
-									gui.row_font_size + gui.pl_title_font_offset)
+									gui.row_title_font)
 							was = True
 							run += ddt.text(
 								(ex - run, height, 1), d_date.rstrip(")").lstrip("("), colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 						if tr.genre and prefs.row_title_genre:
 							if was:
 								run += ddt.text(
 									(ex - run, height, 1), separator, colour,
-									gui.row_font_size + gui.pl_title_font_offset)
+									gui.row_title_font)
 							was = True
 							run += ddt.text(
 								(ex - run, height, 1), tr.genre, colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 
-						w2 = ddt.text((xx, height), title_line, folder_title_colour, gui.row_font_size + gui.pl_title_font_offset, max_w=ww - (start_offset + run + round(10 * gui.scale) + folder_title_right_pad + ban_w))
+						w2 = ddt.text((xx, height), title_line, folder_title_colour, gui.row_title_font, max_w=ww - (start_offset + run + round(10 * gui.scale) + folder_title_right_pad + ban_w))
 						if folder_banned:
 							tauon.display_folder_ban_icon(xx + w2 + round(6 * gui.scale), ban_y)
 					else:
@@ -46079,14 +46102,14 @@ class StandardPlaylist:
 						if date:
 							date_w = ddt.text(
 								(ex, height, 1), date, folder_title_colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 							date_w += 4 * gui.scale
 							if qq > 1:
 								date_w -= 1 * gui.scale
 
 						aa = ban_w
 
-						ft_width = ddt.get_text_w(line, gui.row_font_size + gui.pl_title_font_offset)
+						ft_width = ddt.get_text_w(line, gui.row_title_font)
 						left_align = highlight_width - date_w - 13 * gui.scale - light_offset
 						left_align -= star_offset
 						extra = aa
@@ -46097,7 +46120,7 @@ class StandardPlaylist:
 							ddt.text(
 								(left + gui.highlight_left + 8 * gui.scale + extra, height), line,
 								folder_title_colour,
-								gui.row_font_size + gui.pl_title_font_offset,
+								gui.row_title_font,
 								highlight_width - date_w - extra - star_offset - folder_title_right_pad)
 							if folder_banned:
 								tauon.display_folder_ban_icon(left + gui.highlight_left + 8 * gui.scale, ban_y)
@@ -46105,7 +46128,7 @@ class StandardPlaylist:
 							ddt.text(
 								(ex - date_w, height, 1), line,
 								folder_title_colour,
-								gui.row_font_size + gui.pl_title_font_offset)
+								gui.row_title_font)
 							if folder_banned:
 								tauon.display_folder_ban_icon(ex - date_w - ft_width - ban_w, ban_y)
 
