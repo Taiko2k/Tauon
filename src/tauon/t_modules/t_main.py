@@ -17068,7 +17068,11 @@ class Tauon:
 			or self.prefs.enable_lb or self.prefs.maloja_enable)
 
 	def get_album_art_url(self, tr: TrackClass) -> str | None:
-		"""A public URL of the track's album cover, for Discord rich presence."""
+		"""A public URL of the track's album cover, for Discord rich presence.
+
+		Only asks the services switched on in the Discord album art settings.
+		"""
+		prefs = self.prefs
 		artist = tr.album_artist
 		if not tr.album:
 			return None
@@ -17076,22 +17080,29 @@ class Tauon:
 			artist = tr.artist
 		if not artist:
 			return None
+		tagged = bool(tr.musicbrainz_albumid or tr.musicbrainz_releasegroupid)
 
-		# Embedded MBIDs identify the exact release, so they go first
-		if tr.musicbrainz_albumid or tr.musicbrainz_releasegroupid:
+		# Tagged MBIDs identify the exact release, so they go first
+		if tagged and prefs.discord_art_musicbrainz:
 			url = self.caa_art_url(artist, tr.album, tr.musicbrainz_albumid, tr.musicbrainz_releasegroupid)
 			if url:
 				return url
 
-		try:
-			url = self.art_catalogue.find(artist, tr.album)
-		except Exception:
-			logging.exception("Catalogue art lookup failed")
-			url = None
-		if url:
-			return url
+		services = set()
+		if prefs.discord_art_deezer:
+			services.add("deezer")
+		if prefs.discord_art_itunes:
+			services.add("itunes")
+		if services:
+			try:
+				url = self.art_catalogue.find(artist, tr.album, services)
+			except Exception:
+				logging.exception("Catalogue art lookup failed")
+				url = None
+			if url:
+				return url
 
-		if tr.musicbrainz_albumid or tr.musicbrainz_releasegroupid:
+		if tagged or not prefs.discord_art_musicbrainz:
 			return None
 		return self.caa_art_url(artist, tr.album, None, None)
 
@@ -37747,6 +37758,9 @@ class Over:
 					"scrobbling", _("Scrobbling"), self.settings_body_scrobbling,
 					shown=lambda: self.account_view in self.SCROBBLE_VIEWS, reveal=self.show_scrobble_service),
 				SettingsSection("sharing", _("Sharing"), self.settings_body_sharing),
+				SettingsSection(
+					"discord_art", _("Discord album art"), self.settings_body_discord_art,
+					shown=lambda: self.prefs.discord_enable),
 			]),
 			SettingsGroup("system", _("System"), ColourRGBA(170, 165, 187, 255), [
 				SettingsSection("files", _("Files"), self.settings_body_files),
@@ -37872,6 +37886,9 @@ class Over:
 			_("Tauon website button"): "discord rich presence website button link",
 			_("Keep idle"): "discord rich presence idle paused status",
 			_("Upload to catbox.moe"): "discord rich presence cover art image upload catbox litterbox",
+			_("MusicBrainz"): "discord rich presence cover art image album lookup musicbrainz cover art archive caa",
+			_("Deezer"): "discord rich presence cover art image album lookup deezer",
+			_("iTunes Store"): "discord rich presence cover art image album lookup itunes apple music",
 			_("Auto-search lyrics"): "lyrics search fetch automatic download words karaoke",
 			_("Search within lyrics"): "lyrics global search find words slow lag performance",
 			_("Enable scrobbling"): "scrobble scrobbling lastfm last.fm listenbrainz maloja history",
@@ -39736,7 +39753,20 @@ class Over:
 		prefs.discord_lastfm_button = rows.switch(prefs.discord_lastfm_button, _("Last.fm link button"), _("Show a button linking to Last.fm"))
 		prefs.discord_show_tauon_button = rows.switch(prefs.discord_show_tauon_button, _("Tauon website button"), _("Show a button linking to Tauon's website"))
 		prefs.discord_keep_idle = rows.switch(prefs.discord_keep_idle, _("Keep idle"), _("Show the paused track or \"Idle\" instead of clearing after 30s"))
-		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"), _("Upload track album art to catbox.moe"))
+
+	def settings_body_discord_art(self, rows: SettingsRows) -> None:
+		prefs = self.prefs
+		rows.note(_("Discord can only show album art from a public web link. Each service here is only used while switched on."), lines=2)
+		prefs.discord_art_musicbrainz = rows.switch(
+			prefs.discord_art_musicbrainz, _("MusicBrainz"),
+			_("Send artist and album names to MusicBrainz and use art from Cover Art Archive"))
+		prefs.discord_art_deezer = rows.switch(
+			prefs.discord_art_deezer, _("Deezer"), _("Send artist and album names to Deezer to find art"))
+		prefs.discord_art_itunes = rows.switch(
+			prefs.discord_art_itunes, _("iTunes Store"), _("Send artist and album names to Apple to find art"))
+		prefs.discord_litterbox_upload = rows.switch(
+			prefs.discord_litterbox_upload, _("Upload to catbox.moe"),
+			_("Upload the track's own album art to catbox.moe, kept for 3 days"))
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
@@ -62557,6 +62587,9 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("discord-show-tauon-button",    prefs.discord_show_tauon_button)
 	cf.update_value("discord-keep-idle",            prefs.discord_keep_idle)
 	cf.update_value("discord-litterbox-upload",     prefs.discord_litterbox_upload)
+	cf.update_value("discord-art-musicbrainz",      prefs.discord_art_musicbrainz)
+	cf.update_value("discord-art-deezer",           prefs.discord_art_deezer)
+	cf.update_value("discord-art-itunes",           prefs.discord_art_itunes)
 	cf.update_value("auto-search-lyrics", prefs.auto_lyrics)
 	cf.update_value("search-lyrics", prefs.search_lyrics)
 	cf.update_value("shortcuts-ignore-keymap", prefs.use_scancodes)
@@ -63089,6 +63122,15 @@ def load_prefs(bag: Bag) -> None:
 	prefs.discord_litterbox_upload = cf.sync_add(
 		"bool", "discord-litterbox-upload", prefs.discord_litterbox_upload,
 		"Upload local album art to litterbox.catbox.moe (3 day expiry) for Discord rich presence")
+	prefs.discord_art_musicbrainz = cf.sync_add(
+		"bool", "discord-art-musicbrainz", prefs.discord_art_musicbrainz,
+		"Look up Discord rich presence album art on MusicBrainz and Cover Art Archive")
+	prefs.discord_art_deezer = cf.sync_add(
+		"bool", "discord-art-deezer", prefs.discord_art_deezer,
+		"Look up Discord rich presence album art on Deezer by artist and album name")
+	prefs.discord_art_itunes = cf.sync_add(
+		"bool", "discord-art-itunes", prefs.discord_art_itunes,
+		"Look up Discord rich presence album art in the iTunes Store by artist and album name")
 	if prefs.discord_card_layout not in ("title_artist", "artist_title"):
 		prefs.discord_card_layout = "title_artist"
 	if prefs.discord_member_list_display not in ("song", "artist"):

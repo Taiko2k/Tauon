@@ -15,8 +15,12 @@ import re
 import threading
 import time
 import unicodedata
+from typing import TYPE_CHECKING
 
 import requests
+
+if TYPE_CHECKING:
+	from collections.abc import Collection
 
 DEEZER_URL = "https://api.deezer.com/search/album"
 ITUNES_URL = "https://itunes.apple.com/search"
@@ -156,57 +160,56 @@ def _itunes(artist: str, album: str, agent: str) -> str | None:
 	return pick(artist, album, candidates)
 
 
-SERVICES = (("Deezer", _deezer), ("iTunes", _itunes))
+# Key, display name, lookup; tried in this order
+SERVICES = (("deezer", "Deezer", _deezer), ("itunes", "iTunes", _itunes))
 
 
 class ArtCatalogue:
-	"""Album → public art URL, remembered for the session."""
+	"""Album → public art URL per service, remembered for the session."""
 
 	def __init__(self, agent: str) -> None:
 		self.agent = agent
 		self.lock = threading.Lock()
-		# (artist, album) normalised -> URL, or None for a confirmed miss
-		self.results: dict[tuple[str, str], str | None] = {}
-		# Service name -> time it last failed
+		# (service, artist, album) normalised -> URL, or None for a miss.
+		# Per service, so switching one off never serves its old results
+		self.results: dict[tuple[str, str, str], str | None] = {}
+		# Service key -> time it last failed
 		self.failed_at: dict[str, float] = {}
 
-	def find(self, artist: str | None, album: str | None) -> str | None:
-		if not artist or not album:
+	def find(self, artist: str | None, album: str | None, services: Collection[str]) -> str | None:
+		"""First match from the enabled ``services``, by key, in SERVICES order."""
+		if not artist or not album or not services:
 			return None
-		key = (normalise(artist), normalise(album))
-		if not key[0] or not key[1]:
+		name_key = (normalise(artist), normalise(album))
+		if not name_key[0] or not name_key[1]:
 			return None
-		with self.lock:
-			if key in self.results:
-				return self.results[key]
 
-		failed = False
-		for name, lookup in SERVICES:
+		for service, name, lookup in SERVICES:
+			if service not in services:
+				continue
+			key = (service, *name_key)
 			with self.lock:
-				last_fail = self.failed_at.get(name)
+				if key in self.results:
+					url = self.results[key]
+					if url:
+						return url
+					continue
+				last_fail = self.failed_at.get(service)
 			if last_fail is not None and time.time() - last_fail < BACKOFF_S:
-				failed = True
 				continue
 			try:
 				url = lookup(artist, album, self.agent)
 			except LookupFailedError as e:
+				# Not remembered as a miss, so it's asked again after the backoff
 				logging.warning(f"{name} art lookup failed, pausing it for {BACKOFF_S // 60} minutes: {e}")
 				with self.lock:
-					self.failed_at[name] = time.time()
-				failed = True
+					self.failed_at[service] = time.time()
 				continue
+			with self.lock:
+				if len(self.results) >= CACHE_MAX_ENTRIES:
+					self.results.clear()
+				self.results[key] = url
 			if url:
 				logging.info(f"Found {name} art for {album!r}")
-				self._remember(key, url)
 				return url
-
-		# Only a miss from every service is final; otherwise ask again later
-		if not failed:
-			self._remember(key, None)
 		return None
-
-	def _remember(self, key: tuple[str, str], url: str | None) -> None:
-		with self.lock:
-			if len(self.results) >= CACHE_MAX_ENTRIES:
-				self.results.clear()
-			self.results[key] = url

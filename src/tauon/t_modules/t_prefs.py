@@ -134,6 +134,10 @@ class Prefs:
 	discord_show_tauon_button:   bool = True
 	discord_keep_idle:           bool = False
 	discord_litterbox_upload:    bool = False
+	# Online album art sources for the presence, each opted into
+	discord_art_musicbrainz:     bool = False
+	discord_art_deezer:          bool = False
+	discord_art_itunes:          bool = False
 
 	monitor_downloads: bool = True
 	extract_to_music:  bool = False

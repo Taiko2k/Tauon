@@ -252,6 +252,9 @@ def discord_loop_entrypoint(main) -> None:
                 prefs.discord_show_tauon_button,
                 prefs.discord_keep_idle,
                 prefs.discord_litterbox_upload,
+                prefs.discord_art_musicbrainz,
+                prefs.discord_art_deezer,
+                prefs.discord_art_itunes,
             )
             force_update = prefs_sig != last_prefs_sig
             if force_update:
