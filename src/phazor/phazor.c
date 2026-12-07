@@ -7979,7 +7979,8 @@ EXPORT int get_spectrum(int n_bins, float* bins) {
 		float frame[PCM_SPEAKERS], analysis[2];
 		for (int c = 0; c < PCM_SPEAKERS; c++) frame[c] = pcm_buffer[c][base];
 		pcm_mixer_process(&spectrum_mixer, frame, pcm_mask[base], analysis);
-		rbuf[i] = analysis[0] * 0.5 * (1 - cos(2*3.1415926*i/samples));
+		// Mono mix of left and right
+		rbuf[i] = (analysis[0] + analysis[1]) * 0.25 * (1 - cos(2*3.1415926*i/samples));
 		i++;
 		base += 1;
 	}
@@ -8048,7 +8049,8 @@ EXPORT int get_spectrum_hires(int n_bins, float* bins) {
 		float frame[PCM_SPEAKERS], analysis[2];
 		for (int c = 0; c < PCM_SPEAKERS; c++) frame[c] = pcm_buffer[c][base];
 		pcm_mixer_process(&spectrum_mixer, frame, pcm_mask[base], analysis);
-		rbuf_hi[i] = analysis[0] * 0.5 * (1 - cos(2 * 3.1415926 * i / samples));
+		// Mono mix of left and right
+		rbuf_hi[i] = (analysis[0] + analysis[1]) * 0.25 * (1 - cos(2 * 3.1415926 * i / samples));
 		i++;
 		base += 1;
 	}
