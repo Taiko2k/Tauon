@@ -22,6 +22,7 @@ import io
 import logging
 import math
 import re
+import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
@@ -64,6 +65,59 @@ from gi.repository import Pango, PangoCairo
 
 # Characters Pango starts a new paragraph at
 _PARAGRAPH_BREAK = re.compile("[\n\r\u2029]")
+
+
+def font_family_has_condensed(name: str) -> bool:
+	"""Whether an installed family has a face narrower than normal width."""
+	for family in PangoCairo.FontMap.get_default().list_families():
+		if family.get_name() == name:
+			return any(face.describe().get_stretch() < Pango.Stretch.NORMAL for face in family.list_faces())
+	return False
+
+
+class FontCatalogue:
+	"""Installed families that can set the interface text: ones that draw Latin
+	letters and digits themselves, leaving out hidden, symbol and other-script
+	fonts. Checking every family takes around half a second, so step() does it
+	a few at a time."""
+
+	def __init__(self) -> None:
+		self.families: list[tuple[str, bool]] = []  # (name, monospace), sorted by name
+		self.done = False
+		self._pending: list[Pango.FontFamily] | None = None
+		self._context: Pango.Context | None = None
+
+	def step(self, budget: float = 0.006) -> bool:
+		"""Check families for up to budget seconds. Returns True once all are in."""
+		if self.done:
+			return True
+		fontmap = PangoCairo.FontMap.get_default()
+		if self._pending is None:
+			self._pending = sorted(fontmap.list_families(), key=lambda f: f.get_name().casefold(), reverse=True)
+			self._context = fontmap.create_context()
+		end = time.perf_counter() + budget
+		while self._pending and time.perf_counter() < end:
+			family = self._pending.pop()
+			name = family.get_name()
+			if self._usable(fontmap, name):
+				self.families.append((name, family.is_monospace()))
+		if not self._pending:
+			self.done = True
+			self._context = None
+		return self.done
+
+	def _usable(self, fontmap: Pango.FontMap, name: str) -> bool:
+		if name.startswith(".") or "," in name:
+			return False
+		# set_family, as a parsed string would read trailing words like "Roman" as a style
+		desc = Pango.FontDescription()
+		desc.set_family(name)
+		desc.set_size(11 * Pango.SCALE)
+		font = fontmap.load_font(self._context, desc)
+		# A substitute coming back means the family can't be used by name
+		if font is None or font.describe().get_family() != name:
+			return False
+		return all(font.has_char(c) for c in "Aa0")
 
 # Font options a layout was set up for
 _TEXT_DEFAULT = 0

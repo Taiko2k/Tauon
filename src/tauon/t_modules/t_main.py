@@ -150,7 +150,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 	GridGalleryWidget,
 	draw_layout_glyph,
 )
-from tauon.t_modules.t_draw import QuickThumbnail, TDraw  # noqa: E402
+from tauon.t_modules.t_draw import FontCatalogue, QuickThumbnail, TDraw, font_family_has_condensed  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
 from tauon.t_modules.t_text_input import TextInputFocus, key_text  # noqa: E402
@@ -10078,9 +10078,44 @@ class Tauon:
 			self.prefs.lyrics_reading = mode
 			self.tauon_lyrics_relayout()
 
+	def font_stacks(self) -> tuple[str, str, str, str, str]:
+		"""Pango font strings for regular, medium, bold, condensed and condensed bold
+		text: tauon.conf's, led by the family picked in settings unless that's off."""
+		prefs = self.prefs
+		stacks = (
+			prefs.linux_font, prefs.linux_font_semibold, prefs.linux_font_bold,
+			prefs.linux_font_condensed, prefs.linux_font_condensed_bold)
+		family = prefs.ui_font_family.strip()
+		if prefs.use_custom_fonts or not family:
+			return stacks
+		# Followed by a comma, so Pango won't read a last word like "Roman" as a style.
+		# The condensed slots keep Noto Sans unless the family has a narrow face.
+		lead = family + ", "
+		condensed = font_family_has_condensed(family)
+		return tuple(lead + stack if i < 3 or condensed else stack for i, stack in enumerate(stacks))
+
+	def set_ui_font(self, family: str) -> None:
+		"""Switch the interface font family ("" for the default) and redraw with it."""
+		if family == self.prefs.ui_font_family:
+			return
+		self.prefs.ui_font_family = family
+		self.reload_fonts()
+
+	def reload_fonts(self) -> None:
+		self.prime_fonts()
+		self.ddt.clear_text_cache()
+		# Popups share the font handles but keep their own rendered text
+		for popup in (self.tip_popup, self.menu_popup, self.submenu_popup):
+			if popup is not None and popup.ddt is not None:
+				popup.ddt.clear_text_cache()
+		self.gui.update_layout = True
+		self.gui.request_tracklist_redraw()
+		self.gui.request_frame()
+
 	def prime_fonts(self) -> None:
 		self.lyric_fonts.clear()
-		standard_font = self.prefs.linux_font
+		regular, medium, bold, condensed, condensed_bold = self.font_stacks()
+		standard_font = regular
 		# if self.windows:
 		#	 standard_font = self.prefs.linux_font + ", Sans"  # The CJK ones dont appear to be working
 		self.ddt.prime_font(standard_font, 8, 9)
@@ -10102,7 +10137,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 9, 412)
 		self.ddt.prime_font(standard_font, 10, 413)
 
-		standard_font = self.prefs.linux_font_semibold
+		standard_font = medium
 		# if self.windows:
 		#	 standard_font = self.prefs.linux_font_semibold + ", Noto Sans Med, Sans" #, Noto Sans CJK JP Medium, Noto Sans CJK Medium, Sans"
 
@@ -10119,7 +10154,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 13, 319)
 		self.ddt.prime_font(standard_font, 24, 330)
 
-		standard_font = self.prefs.linux_font_bold
+		standard_font = bold
 		# if self.windows:
 		#	 standard_font = self.prefs.linux_font_bold + ", Noto Sans, Sans Bold"
 
@@ -10137,7 +10172,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 20, 220)
 		self.ddt.prime_font(standard_font, 25, 228)
 
-		standard_font = self.prefs.linux_font_condensed
+		standard_font = condensed
 		# if self.windows:
 		#	 standard_font = "Noto Sans ExtCond, Sans"
 		self.ddt.prime_font(standard_font, 10, 413)
@@ -10145,7 +10180,7 @@ class Tauon:
 		self.ddt.prime_font(standard_font, 12, 415)
 		self.ddt.prime_font(standard_font, 13, 416)
 
-		standard_font = self.prefs.linux_font_condensed_bold  # "Noto Sans, ExtraCondensed Bold"
+		standard_font = condensed_bold  # "Noto Sans, ExtraCondensed Bold"
 		# if self.windows:
 		#	 standard_font = "Noto Sans ExtCond, Sans Bold"
 		# self.ddt.prime_font(standard_font, 9, 512)
@@ -35159,6 +35194,15 @@ class Over:
 		self.scroll = 0
 		self.lock = False
 
+		# Interface font picker: installed families, gathered on first view
+		self.font_catalogue = FontCatalogue()
+		self.font_filter_box = TextBox2(tauon=tauon)
+		self.font_list_scroll: float = 0
+		self.font_list_scroll_bar = ScrollBox(tauon=tauon, pctl=tauon.pctl)
+		# Where the list was last frame, so the page leaves the wheel to it
+		self.font_list_rect: tuple[int, int, int, int] | None = None
+		self.font_preview_handles: dict[str, tuple[int, float]] = {}  # family: (handle, scale it was primed at)
+
 		self.settings_groups = self.build_settings_groups()
 		self.settings_keywords = self.build_settings_keywords()
 		# Searchable menu items, gathered on the first search after opening
@@ -35874,6 +35918,9 @@ class Over:
 			or self.tauon.smooth_scroll.active(scroll_source)
 		)
 		scroll_step = round(56 * self.gui.scale)
+		# The font list scrolls itself
+		if self.font_list_rect is not None and self.coll(self.font_list_rect):
+			wheel_delta = 0
 		if use_smooth_scroll:
 			if self.coll(scroll_area) and wheel_delta:
 				self.tauon.smooth_scroll.add_wheel_motion(scroll_source, -wheel_delta, scroll_step)
@@ -37576,6 +37623,7 @@ class Over:
 				SettingsSection("theme", _("Theme"), self.settings_body_theme),
 				SettingsSection("window", _("Window"), self.settings_body_window),
 				SettingsSection("tray", _("Tray"), self.settings_body_tray),
+				SettingsSection("font", _("Font"), self.settings_body_font),
 				SettingsSection("layouts", _("Layouts"), self.settings_body_layouts),
 				SettingsSection("elsewhere", _("In context menus"), self.settings_body_elsewhere),
 			]),
@@ -37654,6 +37702,7 @@ class Over:
 			_("Glass mode"): "glass transparent transparency translucent see through blur opacity window",
 			_("Glass intensity"): "glass transparency opacity strength amount",
 			_("Darken tracklist"): "glass transparency contrast readability dim tracklist",
+			_("Interface font"): "font fonts typeface family text letters serif sans monospace look",
 			_("Emit track change notifications"): "notification notify popup toast osd desktop alert now playing",
 			_("Draw own window decorations"): "titlebar title bar csd client side decorations frame border borderless chrome",
 			_("Show playing in titlebar"): "titlebar title bar window title now playing caption",
@@ -38721,6 +38770,132 @@ class Over:
 				(text_x, item[1] + round(5 * s)), theme_name,
 				self.colours.box_text if active or hover else self.colours.box_text_label, 11,
 				max_w=item[0] + column_w - text_x - round(4 * s), bg=text_bg)
+
+	def font_preview_handle(self, family: str) -> int:
+		"""A font handle that shows family ("" for the default) in the font list."""
+		ddt = self.ddt
+		entry = self.font_preview_handles.get(family)
+		if entry is not None and entry[1] == ddt.scale:
+			return entry[0]
+		handle = entry[0] if entry is not None else 880000 + len(self.font_preview_handles)
+		# The comma keeps a last word like "Roman" in the family name
+		ddt.prime_font(family + "," if family else self.prefs.linux_font, 10, handle)
+		self.font_preview_handles[family] = (handle, ddt.scale)
+		return handle
+
+	def settings_body_font(self, rows: SettingsRows) -> None:
+		prefs = self.prefs
+		ddt = self.ddt
+		colours = self.colours
+		s = self.gui.scale
+		title = _("Interface font")
+		key = self.settings_track_key(title)
+		current = prefs.ui_font_family
+		self.settings_track(key, current, title, "", "", False, rows.y)
+		if prefs.use_custom_fonts:
+			self.font_list_rect = None
+			rows.note(_("Fonts are set in tauon.conf while use-custom-fonts is on."), lines=2)
+			return
+
+		# The current family, written in itself, and a way back to the default
+		bg = ddt.text_background_colour
+		rect = rows.custom(round(34 * s))
+		default_label = _("Default")
+		button_h = round(24 * s)
+		button_w = ddt.get_text_w(default_label, 12) + round(20 * s) if current else 0
+		name_w = min(round(220 * s), rect[2] // 2)
+		control_w = name_w + (button_w + round(8 * s) if current else 0)
+		self.settings_row_label(
+			rect, key, title, "", rows.accent, self.settings_is_changed(key, current), False, False, control_w)
+		right = rect[0] + rect[2] - rows.pad
+		if current:
+			button = (right - button_w, rect[1] + (rect[3] - button_h) // 2, button_w, button_h)
+			self.settings_small_button(button, default_label, lambda: self.tauon.set_ui_font(""))
+			right = button[0] - round(8 * s)
+		ddt.text(
+			(right, rect[1] + rect[3] / 2, 1), current or default_label, colours.box_text,
+			self.font_preview_handle(current), max_w=name_w, bg=bg, anchor=TextAnchor.MIDDLE)
+
+		field_row = rows.custom(round(36 * s), divider=False)
+		self.draw_settings_text_field(
+			(field_row[0] + rows.pad, field_row[1] + round(4 * s), field_row[2] - rows.pad * 2, round(26 * s)),
+			self.font_filter_box, rows.accent, placeholder=_("Filter fonts"))
+
+		catalogue = self.font_catalogue
+		if not catalogue.done and not self.settings_surveying:
+			catalogue.step()
+			self.gui.request_frame()
+		needle = self.font_filter_box.text.strip().casefold()
+		items: list[tuple[str, bool]] = []
+		if not needle or needle in default_label.casefold():
+			items.append(("", False))
+		items += [item for item in catalogue.families if needle in item[0].casefold()]
+
+		row_h = round(28 * s)
+		list_h = row_h * 8
+		block = rows.custom(list_h + round(10 * s), divider=False)
+		scrollbar_w = round(8 * s)
+		view = (block[0] + rows.pad, block[1] + round(2 * s), block[2] - rows.pad * 2, list_h)
+		if not self.settings_surveying:
+			self.font_list_rect = view
+		max_scroll = max(0, len(items) * row_h - list_h)
+		wheel = self.scroll if self.scroll else self.inp.mouse_wheel
+		if wheel and self.coll(view):
+			self.font_list_scroll -= wheel * row_h
+		self.font_list_scroll = min(max(self.font_list_scroll, 0), max_scroll)
+
+		ddt.rect_s(view, self.settings_overlay(bg, 30), max(1, round(s)))
+		row_w = view[2] - (scrollbar_w + round(4 * s) if max_scroll else 0)
+		old_clip = sdl3.get_render_clip_rect(self.renderer)
+		left, top, right_edge, bottom = view[0], view[1], view[0] + view[2], view[1] + view[3]
+		if old_clip is not None:
+			left, top = max(left, old_clip.x), max(top, old_clip.y)
+			right_edge, bottom = min(right_edge, old_clip.x + old_clip.w), min(bottom, old_clip.y + old_clip.h)
+		sdl3.set_render_clip_rect(self.renderer, sdl3.Rect(left, top, max(0, right_edge - left), max(0, bottom - top)))
+		try:
+			first = int(self.font_list_scroll // row_h)
+			for index in range(first, min(len(items), first + list_h // row_h + 2)):
+				family, monospace = items[index]
+				item = (view[0], view[1] + index * row_h - round(self.font_list_scroll), row_w, row_h)
+				hover = self.coll(item) and self.coll(view)
+				active = family == current
+				fill = bg
+				if active:
+					fill = self.settings_over(alpha_mod(rows.accent, 34), bg)
+				elif hover:
+					fill = self.settings_surface(bg, 5)
+				if fill != bg:
+					ddt.rect(item, fill)
+				mid = item[1] + row_h / 2
+				tag_w = 0
+				if monospace:
+					tag = _("Monospace")
+					tag_w = ddt.get_text_w(tag, 11) + round(10 * s)
+					ddt.text(
+						(item[0] + row_w - round(10 * s), mid, 1), tag, colours.box_text_label, 11,
+						bg=fill, anchor=TextAnchor.MIDDLE)
+				ddt.text(
+					(item[0] + round(10 * s), mid), family or default_label,
+					colours.box_text if active or hover else colours.box_text_label,
+					self.font_preview_handle(family), max_w=row_w - round(20 * s) - tag_w, bg=fill,
+					anchor=TextAnchor.MIDDLE)
+				self.fields.add(item)
+				if hover and self.click and not active:
+					self.tauon.set_ui_font(family)
+		finally:
+			sdl3.set_render_clip_rect(self.renderer, old_clip)
+
+		if not items:
+			message = _("Finding fonts…") if not catalogue.done else _("No fonts match")
+			ddt.text(
+				(view[0] + view[2] // 2, view[1] + row_h / 2, 2), message, colours.box_text_label, 12,
+				bg=bg, anchor=TextAnchor.MIDDLE)
+		if max_scroll:
+			self.font_list_scroll = self.font_list_scroll_bar.draw(
+				view[0] + view[2] - scrollbar_w - round(2 * s), view[1] + round(2 * s), scrollbar_w,
+				view[3] - round(4 * s), self.font_list_scroll, max_scroll, click=self.click,
+				light_background=self.settings_background_is_light(bg),
+				interactive=not self.settings_surveying)
 
 	def settings_body_window(self, rows: SettingsRows) -> None:
 		gui = self.gui
@@ -39888,6 +40063,8 @@ class Over:
 		sdl3.render_clear(self.renderer)
 
 		max_scroll = self.sync_settings_content_scroll(view_rect, self.settings_doc_height)
+		# Set again below only if the font list is drawn this frame
+		self.font_list_rect = None
 		doc_origin = body_y + pad - round(self.settings_content_scroll)
 		self.settings_doc_origin = doc_origin
 		# Only the visible part of the document takes input
@@ -62128,6 +62305,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("gallery-center-text", prefs.center_gallery_text)
 	cf.update_value("gallery-show-year", prefs.gallery_show_year)
 
+	cf.update_value("font-family", prefs.ui_font_family)
 	cf.update_value("use-custom-fonts", prefs.use_custom_fonts)
 	cf.update_value("font-main-standard", prefs.linux_font)
 	cf.update_value("font-main-medium", prefs.linux_font_semibold)
@@ -62567,7 +62745,10 @@ def load_prefs(bag: Bag) -> None:
 
 	cf.br()
 	cf.add_text("[fonts]")
-	cf.add_comment("Changes will require app restart.")
+	prefs.ui_font_family = cf.sync_add(
+		"string", "font-family", prefs.ui_font_family,
+		"Interface font family, as picked in Settings. Leave empty for the default")
+	cf.add_comment("Changes below will require app restart.")
 	prefs.use_custom_fonts = cf.sync_add(
 		"bool", "use-custom-fonts", prefs.use_custom_fonts,
 		"Setting to false will reset below settings to default on restart")

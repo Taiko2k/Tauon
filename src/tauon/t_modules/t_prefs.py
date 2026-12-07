@@ -90,6 +90,7 @@ class Prefs:
 	auto_del_zip: bool = False
 	pl_thumb:     bool = False
 
+	ui_font_family:            str = ""  # Picked in settings; leads the stacks below, "" for the default
 	use_custom_fonts:          bool = False
 	linux_font:                str = "Noto Sans, Noto Sans CJK JP, Arial,"
 	linux_font_semibold:       str = "Noto Sans, Noto Sans CJK JP, Arial, Medium"
