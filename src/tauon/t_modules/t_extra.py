@@ -1784,6 +1784,13 @@ def clean_string(s: str) -> str:
 	return s.encode("utf-8", "surrogatepass").decode("utf-8", "replace")
 
 
+def display_path(path: str) -> str:
+	"""A stored path (always "/" separated) as the user's OS writes it, for display or copying."""
+	if os.name == "nt":
+		return path.replace("/", "\\")
+	return path
+
+
 def uri_parse(s: str) -> str:
 	"""Return the path for a file:// URI. Plain paths may contain a literal %, so are not decoded."""
 	s = s.replace("\r", "")

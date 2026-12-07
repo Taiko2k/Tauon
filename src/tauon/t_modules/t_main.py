@@ -194,6 +194,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	colour_value,
 	commonprefix,
 	contrast_ratio,
+	display_path,
 	ensure_contrast,
 	d_date_display,
 	describe_error,
@@ -11222,7 +11223,7 @@ class Tauon:
 			return
 
 		if len(target_base) < 4:
-			self.show_message(_("Safety interrupt! The source path seems oddly short."), target_base, mode="error")
+			self.show_message(_("Safety interrupt! The source path seems oddly short."), display_path(target_base), mode="error")
 			return
 
 		protect = ("", "Documents", "Music", "Desktop", "Downloads")
@@ -11234,7 +11235,7 @@ class Tauon:
 				return
 
 		if directory_size(move_folder) > 3000000000:
-			self.show_message(_("Folder size safety limit reached! (3GB)"), move_folder, mode="warning")
+			self.show_message(_("Folder size safety limit reached! (3GB)"), display_path(move_folder), mode="warning")
 			return
 
 		# Use target folder if it already is an artist folder
@@ -11291,7 +11292,7 @@ class Tauon:
 		load_order.notify = True
 		load_order.playlist = track_ref.playlist_id
 		self.load_orders.append(copy.deepcopy(load_order))
-		self.show_message(_("Rescanning folder…"), self.pctl.get_track(track_ref.track_id).parent_folder_path, mode="info")
+		self.show_message(_("Rescanning folder…"), display_path(self.pctl.get_track(track_ref.track_id).parent_folder_path), mode="info")
 
 	def re_import3(self, stem) -> None:
 		p = None
@@ -11310,7 +11311,7 @@ class Tauon:
 		load_order.notify = True
 		load_order.playlist = self.pctl.multi_playlist[self.pctl.active_playlist_viewing].uuid_int
 		self.load_orders.append(copy.deepcopy(load_order))
-		self.show_message(_("Rescanning folder…"), stem, mode="info")
+		self.show_message(_("Rescanning folder…"), display_path(stem), mode="info")
 
 	def collapse_tree_deco(self) -> Decorator:
 		pl_id = self.tree_view_box.get_pl_id()
@@ -14841,15 +14842,15 @@ class Tauon:
 				logging.info(f"Upper folder is: {upper}")
 
 				if len(move_path) < 4:
-					self.show_message(_("Safety interrupt! The source path seems oddly short."), move_path, mode="error")
+					self.show_message(_("Safety interrupt! The source path seems oddly short."), display_path(move_path), mode="error")
 					return
 
 				if not os.path.isdir(upper):
-					self.show_message(_("The target directory is missing!"), upper, mode="warning")
+					self.show_message(_("The target directory is missing!"), display_path(upper), mode="warning")
 					return
 
 				if not os.path.isdir(move_path):
-					self.show_message(_("The source directory is missing!"), move_path, mode="warning")
+					self.show_message(_("The source directory is missing!"), display_path(move_path), mode="warning")
 					return
 
 				protect = ("", "Documents", "Music", "Desktop", "Downloads")
@@ -14860,11 +14861,11 @@ class Tauon:
 						return
 
 				if directory_size(move_path) > 3000000000:
-					self.show_message(_("Folder size safety limit reached! (3GB)"), move_path, mode="warning")
+					self.show_message(_("Folder size safety limit reached! (3GB)"), display_path(move_path), mode="warning")
 					return
 
 				if len(next(os.walk(move_path))[2]) > max(20, len(to_move) * 2):
-					self.show_message(_("Safety interrupt! The source folder seems to have many files."), move_path, mode="warning")
+					self.show_message(_("Safety interrupt! The source folder seems to have many files."), display_path(move_path), mode="warning")
 					return
 
 				artist = move_track.artist
@@ -15052,7 +15053,7 @@ class Tauon:
 		self.remove_deleted_tracks({t for t, tr in tracks.items() if not tr.is_network and tr.fullpath in gone}, pl_id)
 		if len(removed) < len(paths):
 			if len(paths) == 1:
-				self.show_message(_("Error deleting file"), paths[0], mode="error")
+				self.show_message(_("Error deleting file"), display_path(paths[0]), mode="error")
 			else:
 				self.show_message(
 					_("Error deleting one or more files"),
@@ -15682,9 +15683,9 @@ class Tauon:
 
 			if not os.path.exists(old):
 				if force:
-					self.show_message(_("Folder deleted."), old, mode="done")
+					self.show_message(_("Folder deleted."), display_path(old), mode="done")
 				else:
-					self.show_message(_("Folder sent to trash."), old, mode="done")
+					self.show_message(_("Folder sent to trash."), display_path(old), mode="done")
 			else:
 				self.show_message(_("Hmm, it's still there"), old, mode="error")
 
@@ -31852,7 +31853,7 @@ class RelocateBox:
 		if not self.active:
 			return False
 		if self.coll(self.box_rect):
-			text = relocate_normalise(target)
+			text = display_path(relocate_normalise(target))
 			self.to_box.text = text
 			self.seen_text = text
 			self.analyse(text)
@@ -32084,7 +32085,7 @@ class RelocateBox:
 		path_x = x + pad + ref_label_w + round(10 * s)
 		path_w = x + w - pad - path_x
 		if self.ref_cache[:2] != (self.anchor_path, path_w):
-			self.ref_cache = (self.anchor_path, path_w, self.tauon.right_trunc(self.anchor_path, 211, path_w))
+			self.ref_cache = (self.anchor_path, path_w, self.tauon.right_trunc(display_path(self.anchor_path), 211, path_w))
 		ref_y = text_top(yy, ref_h, 211)
 		ddt.text((x + pad, ref_y), ref_label, colours.box_text_label, 211)
 		ddt.text((path_x, ref_y), self.ref_cache[2], colours.box_sub_text, 211)
@@ -44681,7 +44682,7 @@ class StandardPlaylist:
 		if name == "Year":
 			return get_year_from_string(n_track.date)
 		if name == "Filepath":
-			return clean_string(n_track.fullpath)
+			return clean_string(display_path(n_track.fullpath))
 		if name == "Filename":
 			return clean_string(n_track.filename)
 		if name == "Disc":
@@ -46023,7 +46024,7 @@ class StandardPlaylist:
 							if this_line_playing is True:
 								colour = colours.index_playing
 						elif item[0] == "Filepath":
-							text = clean_string(n_track.fullpath)
+							text = clean_string(display_path(n_track.fullpath))
 							colour = colours.index_text
 							norm_colour = colour
 							if this_line_playing is True:
@@ -72941,9 +72942,7 @@ def main(holder: Holder) -> None:
 
 						rect = [x1, y1, 450 * gui.scale, 16 * gui.scale]
 						tauon.fields.add(rect)
-						path = tc.fullpath
-						if tauon.windows:
-							path = path.replace("/", "\\")
+						path = display_path(tc.fullpath)
 						if tauon.coll(rect):
 							ddt.text((x1, y1), _("Path"), key_colour_on, 212)
 							if inp.mouse_click:
@@ -72960,7 +72959,7 @@ def main(holder: Holder) -> None:
 						if tauon.coll(rect):
 							gui.frame_callback_list.append(TestTimer(0.71))
 							if tauon.track_box_path_tool_timer.get() > 0.7:
-								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, clean_string(tc.fullpath), 210)
+								tauon.ex_tool_tip(x2 + 185 * gui.scale, y1, q, clean_string(path), 210)
 						else:
 							tauon.track_box_path_tool_timer.set()
 
