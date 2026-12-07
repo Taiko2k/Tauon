@@ -7,6 +7,7 @@ Changelog
  - Added software rendering option
  - Added lrcmux lyrics source
  - Added file drag out to file manager
+ - Added BIN/CUE CD audio playback
  - Removed Genius lyrics source, as Genius now blocks automated requests
  - Fixed missing waveforms for streamed Ogg and FFmpeg formats
  - Fixed a possible crash on macOS
