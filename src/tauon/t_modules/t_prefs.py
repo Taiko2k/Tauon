@@ -231,6 +231,7 @@ class Prefs:
 	lyrics_word_style: str = "line"  # Synced lyrics highlight: "line", "step" or "sweep"
 	lyrics_word_estimate: bool = False  # Guess word timing for lines without word stamps
 	lyrics_blur: bool = True  # Blur synced lines more the further they are from the active one
+	lyrics_glide: bool = True  # Synced lyrics glide to the next line instead of jumping (not mini modes)
 	lyrics_reading: str = "original"  # Japanese lyrics: "original", "furigana", "kana" or "romaji"
 	sync_lyrics_time_offset: int = 0  # In milliseconds, on top of the measured output latency
 

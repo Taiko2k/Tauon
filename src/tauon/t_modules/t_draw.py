@@ -172,6 +172,8 @@ class TDraw:
 		self.text_blur: float = 0
 		# Opacity multiplier for text (and its glow and shadow), 0 to 1
 		self.text_fade: float = 1.0
+		# Fractional px added to text's y, for smooth motion (textures are linear filtered)
+		self.text_y_offset: float = 0
 		self._blur_cache: OrderedDict = OrderedDict()
 		self.pretty_rect: tuple[int, int, int, int] | None = None
 		self.real_bg: bool = False
@@ -364,6 +366,7 @@ class TDraw:
 		# Never carry a blur into the next frame if a draw was interrupted
 		self.text_blur = 0
 		self.text_fade = 1.0
+		self.text_y_offset = 0
 		self._frame_text_draws = 0
 		self._counting_tracklist = False
 
@@ -487,6 +490,9 @@ class TDraw:
 
 		if sd[3]:
 			self.was_truncated = True
+
+		# Callers reset y on every draw, so the shift doesn't accumulate
+		sd[0].y += self.text_y_offset
 
 		if align == 1:
 			sd[0].x = round(x) - sd[0].w
@@ -900,7 +906,7 @@ class TDraw:
 			dx -= w
 		elif align == 2:
 			dx -= int(w / 2)
-		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, round(location[1]) - y_off - pad, bw, bh))
+		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, round(location[1]) - y_off - pad + self.text_y_offset, bw, bh))
 		return h if wrap else w
 
 	def __make_text_blurred(
@@ -969,7 +975,7 @@ class TDraw:
 			dx -= w
 		elif align == 2:
 			dx -= int(w / 2)
-		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, round(y) - y_off - pad, gw, gh))
+		sdl3.render_texture(self.renderer, tex, None, sdl3.FRect(dx - pad, round(y) - y_off - pad + self.text_y_offset, gw, gh))
 
 	def __make_text_glow(self, text: str, font: int, max_x: int, colour: ColourRGBA, radius: float):
 		"""Rasterise the glyphs (thickened a little so the halo fills in behind

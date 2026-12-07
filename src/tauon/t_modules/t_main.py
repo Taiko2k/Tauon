@@ -10050,6 +10050,10 @@ class Tauon:
 		self.prefs.lyrics_blur ^= True
 		self.gui.request_frame()
 
+	def toggle_lyrics_glide(self, _ref: object = None) -> None:
+		self.prefs.lyrics_glide ^= True
+		self.gui.request_frame()
+
 	def lyrics_blur_on(self) -> bool:
 		"""Distant synced lines blur only under Candy Factory, where the setting is offered."""
 		return bool(self.prefs.aero) and self.prefs.lyrics_blur
@@ -23993,6 +23997,7 @@ class Tauon:
 			[(uuid, list(ids)) for uuid, ids in list(self.import_resorts)],  # 219
 			prefs.lyrics_reading,  # 220
 			prefs.lyrics_blur,  # 221
+			prefs.lyrics_glide,  # 222
 		]
 
 		for slot, value in db_snapshot.items():
@@ -26977,6 +26982,14 @@ class TimedLyricsRen:
 		# The user scrolled away from the active line; lines stay sharp until it recentres
 		self.browsing = False
 
+		# Animated content offset placed at the centre: line tops ease from
+		# anim_from to anim_to over SCROLL_SECONDS. view_ready False snaps it.
+		self.line_tops: list[int] = [0]
+		self.view_ready = False
+		self.anim_from = 0.0
+		self.anim_to = 0.0
+		self.anim_start = 0.0
+
 		self.recenter_timeout = Timer()
 		self.temp_line: int = -1
 		self.teleport_line: int | None = None
@@ -26993,6 +27006,7 @@ class TimedLyricsRen:
 		self.index = track.index
 		self.scroll_position = 0
 		self.browsing = False
+		self.view_ready = False
 		self.data.clear()
 		self.words = []
 		self.estimated = {}
@@ -27164,6 +27178,26 @@ class TimedLyricsRen:
 				self.gui.request_frame()
 				return
 
+	# Lines glide to the next one over this long, starting a little before it's sung
+	SCROLL_SECONDS = 0.42
+	SCROLL_LEAD = 0.12
+
+	def view_now(self, now: float) -> float:
+		if not self.prefs.lyrics_glide:
+			return self.anim_to
+		p = (now - self.anim_start) / self.SCROLL_SECONDS
+		if p >= 1:
+			return self.anim_to
+		p = max(0.0, p)
+		return self.anim_from + (self.anim_to - self.anim_from) * (1 - (1 - p) ** 3)
+
+	def set_scroll(self, new: float, now: float) -> None:
+		"""Change scroll_position without the lines jumping; they ease to it instead."""
+		if self.view_ready:
+			self.anim_from = self.view_now(now) + (new - self.scroll_position)
+			self.anim_start = now
+		self.scroll_position = new
+
 	def render(self, index: int, x: int, y: int, side_panel: bool = False, w: int = 0, h: int = 0) -> bool | None:
 		if index != self.index or self.lrm.to_reload:
 			self.ready = False
@@ -27206,29 +27240,35 @@ class TimedLyricsRen:
 			sdl3.set_render_clip_rect(self.tauon.renderer, sdl3.Rect(left, top, max(1, right - left), max(1, bottom - top)))
 			# Resting position starts below the chips
 			y += max(25 * self.gui.scale, reserved)
-			y_center = y + (h/2) - (spacing)
+			y_center = round(y + (h/2) - (spacing))
 			allowed_width = round(w - 20 * self.gui.scale)
 		else:
 			bg = self.colours.lyrics_panel_background
 			font_size = self.tauon.lyric_font(20)
 			spacing = round(10 * self.gui.scale)
-			y_center = self.window_size[1]/2
+			y_center = round(self.window_size[1]/2)
 			# Active line rests in the upper middle of the lyrics area
 			area_h = h or self.window_size[1] - self.gui.panelY - self.gui.panelBY
 			scroll_to = round(self.gui.panelY + area_h * 0.38 - 20 * self.gui.scale - y_center)
 			# w is the width from x to the right margin
 			allowed_width = round(w)
 
+		now = time.monotonic()
 		# reset scroll position after 5 seconds
 		if self.recenter_timeout.get() > 5 and self.pctl.playing_state == PlayingState.PLAYING:
-			self.scroll_position = scroll_to
+			if self.scroll_position != scroll_to:
+				self.set_scroll(scroll_to, now)
 			self.browsing = False
 
 
 		test_time = self.tauon.get_real_time()
 		is_playing_track = self.pctl.track_queue[self.pctl.queue_step] == index
+		# The line the view moves to: the active one, or while playing, the
+		# next one shortly before it starts
+		scroll_line = -1
 		if self.teleport_line:
 			line_active = self.teleport_line
+			scroll_line = line_active
 			self.teleport_line = None
 		else:
 			# determine active lyric
@@ -27243,6 +27283,13 @@ class TimedLyricsRen:
 						break
 				else:
 					line_active = len(self.data) - 1
+				scroll_line = line_active
+				if self.prefs.lyrics_glide and self.pctl.playing_state == PlayingState.PLAYING and line_active + 1 < len(self.data):
+					start = self.data[line_active + 1][0] - self.SCROLL_LEAD
+					if start <= test_time:
+						scroll_line = line_active + 1
+					elif start < self.pctl.wake_past_time:
+						self.pctl.wake_past_time = start
 
 		# Room above each row for furigana
 		gap = self.tauon.lyric_ruby.gap(font_size) if any(self.ruby) else 0
@@ -27257,6 +27304,8 @@ class TimedLyricsRen:
 				else:
 					drop_w, line_h = self.ddt.get_text_wh(line[1], font_size, allowed_width, True, gap)
 				self.line_heights.append( line_h + gap + spacing )
+			self.line_tops = []
+			self.view_ready = False
 			self.temp_scale = self.gui.scale
 			self.temp_w = w
 			self.temp_side_panel = side_panel
@@ -27267,38 +27316,59 @@ class TimedLyricsRen:
 			self.word_layout_key = word_layout_key
 			self.word_spans = {}
 
-		# don't autoscroll if the new active line is not visible
-		if ( self.scroll_position > h/2 or self.scroll_position < -h/2 ) and self.temp_line != line_active:
-			self.scroll_position -= ( self.temp_line - line_active ) * self.line_heights[line_active]
-			self.temp_line = line_active
+		if len(self.line_tops) != len(self.line_heights) + 1:
+			self.line_tops = [0]
+			for line_h in self.line_heights:
+				self.line_tops.append(self.line_tops[-1] + line_h)
+		total = self.line_tops[-1]
+		target = self.line_tops[max(0, min(scroll_line, len(self.line_heights) - 1))]
 
+		if not self.view_ready:
+			self.anim_from = self.anim_to = target
+			self.view_ready = True
+		elif target != self.anim_to:
+			if self.scroll_position > h/2 or self.scroll_position < -h/2:
+				# Scrolled well away: keep the lines where they are
+				self.scroll_position += target - self.view_now(now)
+				self.anim_from = target
+			else:
+				self.anim_from = self.view_now(now)
+				self.anim_start = now
+			self.anim_to = target
+		self.temp_line = line_active
 
 		scroll = self.scroll_position
 		self.scroll_position -= self.smooth_scroll.get_scroll("timed lyrics",(x,y,w,h),30*self.gui.scale)
-		if self.scroll_position != scroll:
+		user_scrolled = self.scroll_position != scroll
+		if user_scrolled:
 			self.recenter_timeout.set()
 			self.browsing = True
+			self.scroll_position = round(self.scroll_position)
 
+		view = self.view_now(now)
+		moving = view != self.anim_to
+		if moving:
+			self.gui.request_frame()
 
-		self.scroll_position = round(self.scroll_position)
-
+		# Limits move with the view and land on whole pixels at rest. Clamped
+		# positions stay fractional, so held lines don't wobble while it moves.
 		if side_panel:
-			top_position =     sum( self.line_heights[ :max(0,line_active) ]) - h/2
-			bottom_position = -sum( self.line_heights[ max(0,line_active): ]) + h/2 - self.gui.panelBY
+			top_position =     view - round(h/2)
+			bottom_position =  view - total + round(h/2 - self.gui.panelBY)
 		else:
 			# The first line starts at the resting spot, not the top
-			top_position =     sum( self.line_heights[ :max(0,line_active) ]) + scroll_to
+			top_position =     view + scroll_to
 			# ...and the last lines don't pull it down to the bottom
-			bottom_position = min(scroll_to, -sum( self.line_heights[ max(0,line_active): ]) + self.window_size[1]/2 - self.gui.panelBY)
+			bottom_position = min(scroll_to, view - total + round(self.window_size[1]/2 - self.gui.panelBY))
 
-		if self.scroll_position < bottom_position:
-			self.scroll_position = int(bottom_position)
-		if self.scroll_position > top_position:
-			self.scroll_position = int(top_position)
+		# Clamp for drawing only, so the resting offset isn't lost; a scroll
+		# past the ends is kept at the end
+		shown = max(bottom_position, min(top_position, self.scroll_position))
+		if user_scrolled:
+			self.scroll_position = round(shown)
 
-
-		center = y_center + self.scroll_position
-		# scroll position refers to y offset (in pixels) from the active lyric
+		center = y_center + shown
+		# scroll position refers to y offset (in pixels) from the view's line
 
 		if self.loading:
 			self.tauon.lyric_ruby.spinner(x + allowed_width / 2, y_center, self.colours.lyrics, bg)
@@ -27307,9 +27377,7 @@ class TimedLyricsRen:
 		blur = focus and self.tauon.lyrics_blur_on()
 		for i, line in enumerate([] if self.loading else self.data):
 			# determine y val
-			possible_y = center - \
-				sum( self.line_heights[i: max(0,line_active) ] ) + \
-				sum( self.line_heights[ max(line_active,0) :i] )
+			possible_y = center + self.line_tops[i] - view
 
 			if possible_y > 0 and possible_y < self.window_size[1]:
 				colour = self.colours.lyrics
@@ -27321,7 +27389,10 @@ class TimedLyricsRen:
 				if i == line_active and highlight:
 					colour = self.colours.active_lyric
 
-				location = [ round(x), round(possible_y + gap), 5 if self.prefs.lyrics_centre else 4, allowed_width - 12 ]
+				# Whole pixels for layout; the remainder shifts the drawn text while moving
+				base_y = math.floor(possible_y)
+				self.ddt.text_y_offset = possible_y - base_y
+				location = [ round(x), base_y + gap, 5 if self.prefs.lyrics_centre else 4, allowed_width - 12 ]
 				# see t_draw.py -> __draw_text_cairo -> line that says #Hack
 				text = line[1]
 				if text.rstrip() == "":
@@ -27345,6 +27416,7 @@ class TimedLyricsRen:
 					self.tauon.lyric_ruby.draw(location, text, font_size, self.ruby[i], colour, bg, gap)
 				self.ddt.text_blur = 0
 				self.ddt.text_fade = 1.0
+				self.ddt.text_y_offset = 0
 				if words:
 					self.word_wake(words, test_time)
 
@@ -27360,7 +27432,7 @@ class TimedLyricsRen:
 			for rendered_line in line_positions:
 				if self.coll(rendered_line[0]):
 					self.pctl.seek_time(rendered_line[1][0] + self.prefs.sync_lyrics_time_offset/1000)
-					self.scroll_position = scroll_to
+					self.set_scroll(scroll_to, now)
 					self.browsing = False
 					self.teleport_line = rendered_line[2]
 					self.temp_line = rendered_line[2]
@@ -65774,6 +65846,8 @@ def main(holder: Holder) -> None:
 				prefs.lyrics_reading = save[220]
 			if len(save) > 221 and save[221] is not None:
 				prefs.lyrics_blur = save[221]
+			if len(save) > 222 and save[222] is not None:
+				prefs.lyrics_glide = save[222]
 
 			del save
 			state_loaded = True
@@ -66758,7 +66832,8 @@ def main(holder: Holder) -> None:
 			check_test=lambda: tauon.prefs.lyrics_word_estimate,
 			disable_test=lambda: tauon.prefs.lyrics_word_style == "line"))
 
-	def add_lyrics_blur_item(menu: Menu) -> None:
+	def add_lyrics_motion_items(menu: Menu) -> None:
+		menu.add(MenuItem(_("Glide Lyrics"), tauon.toggle_lyrics_glide, check_test=lambda: tauon.prefs.lyrics_glide))
 		menu.add(MenuItem(_("Blur Distant Lines"), tauon.toggle_lyrics_blur, check_test=lambda: tauon.prefs.lyrics_blur,
 			show_test=lambda _ref=None: bool(prefs.aero)))
 
@@ -66775,7 +66850,7 @@ def main(holder: Holder) -> None:
 			check_test=lambda: tauon.prefs.prefer_synced_lyrics))
 		add_lyrics_text_items(menu)
 		add_word_sync_sub(menu)
-		add_lyrics_blur_item(menu)
+		add_lyrics_motion_items(menu)
 		menu.add(MenuItem(_("Lyrics Editor"), tauon.enter_timed_lyrics_edit, tauon.edit_lyrics_deco, pass_ref=True, pass_ref_deco=True))
 		misc_sub = menu.sub_number
 		menu.add_sub(_("Misc…"), 150)
@@ -66814,7 +66889,7 @@ def main(holder: Holder) -> None:
 	center_info_menu.add(MenuItem(_("Prefer Synced Lyrics"), tauon.toggle_synced_lyrics, tauon.toggle_synced_lyrics_deco, pass_ref=True, pass_ref_deco=True,
 		check_test=lambda: tauon.prefs.prefer_synced_lyrics))
 	add_lyrics_text_items(center_info_menu)
-	add_lyrics_blur_item(center_info_menu)
+	add_lyrics_motion_items(center_info_menu)
 	center_info_menu.add(MenuItem(_("Lyrics Editor"), tauon.enter_timed_lyrics_edit, tauon.edit_lyrics_deco, pass_ref=True, pass_ref_deco=True))
 
 	center_info_menu.add_sub(_("Misc…"), 150)
