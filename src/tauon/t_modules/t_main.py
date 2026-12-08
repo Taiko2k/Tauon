@@ -39743,7 +39743,7 @@ class Over:
 
 	def settings_body_discord_art(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
-		rows.note(_("Discord can only show album art from a public web link."))
+		rows.note(_("Discord can only show album art from a public web link. Enable at least one service below for album art to appear in Discord."))
 		prefs.discord_art_musicbrainz = rows.switch(
 			prefs.discord_art_musicbrainz, _("MusicBrainz"),
 			_("Send artist and album names to MusicBrainz and use art from Cover Art Archive"))
