@@ -36519,7 +36519,7 @@ class Over:
 		if mode == 1:
 			return self.prefs.x_scale
 		self.prefs.x_scale ^= True
-		auto_scale(self.bag, self.t_window)
+		auto_scale(self.bag, self.tauon.t_window)
 		self.gui.update_layout = True
 		return None
 
