@@ -270,7 +270,7 @@ from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
 from tauon.t_modules.t_atmrip import AtmRipCache  # noqa: E402
 from tauon.t_modules.t_litterbox import LitterboxCache, get_uploaded_art_url  # noqa: E402
 from tauon.t_modules.t_locale import get_translation_languages  # noqa: E402
-from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, anchor_scroll, layout_usable, locate_scroll, scroll_anchor  # noqa: E402
+from tauon.t_modules.t_gallery_prefetch import GalleryPrefetch, album_is_singles, anchor_scroll, gallery_top_nudge, layout_usable, locate_scroll, scroll_anchor  # noqa: E402
 from tauon.t_modules.t_net_art import PENDING, NetArtFetcher, read_body, wants_net_art  # noqa: E402
 from tauon.t_modules.t_lyric_variants import (  # noqa: E402
 	LRC_WORD_STAMP_RE,
@@ -22272,7 +22272,8 @@ class Tauon:
 		self.gui.album_scroll_px, re = locate_scroll(
 			self.album_dex, playlist_no, row_len, self.album_mode_art_size + self.gui.album_v_gap,
 			self.gui.album_scroll_px, self.gui.album_v_slide_value, self.window_size[1], force=force,
-			band=(self.gui.panelY, self.window_size[1] - self.gui.panelBY), trim=round(12 * self.gui.scale))
+			band=(self.gui.panelY, self.window_size[1] - self.gui.panelBY), trim=round(12 * self.gui.scale),
+			nudge=gallery_top_nudge(self.gui))
 
 		if len(self.album_dex) > 0:
 			return self.album_dex[re]
@@ -68491,7 +68492,7 @@ def main(holder: Holder) -> None:
 			# The grid draws the title lines slightly closer to the art (the row
 			# pitch is unchanged — the text just sits higher within it). 0 = preset.
 			text_lift = round(5 * gui.scale) if grid_edge else 0
-			artist_lift = round(6 * gui.scale) if grid_edge else 0
+			artist_lift = round(7 * gui.scale) if grid_edge else 0
 
 			render_pos = 0
 			album_on = 0
@@ -68544,6 +68545,12 @@ def main(holder: Holder) -> None:
 					gui.album_scroll_px -= inp.mouse_wheel * (
 						tauon.album_mode_art_size + gui.album_v_gap
 					)  # 90
+					nudge = gallery_top_nudge(gui)
+					if nudge:
+						# Land on a row, nudged like a locate (row 0 sits at the floor)
+						pitch = tauon.album_mode_art_size + gui.album_v_gap
+						top_row = max(0, round((gui.album_scroll_px + gui.album_v_slide_value) / pitch))
+						gui.album_scroll_px = top_row * pitch - gui.album_v_slide_value + (nudge if top_row else 0)
 				else:
 					gui.album_scroll_px -= inp.mouse_wheel * prefs.gallery_scroll_wheel_px
 

@@ -34,14 +34,15 @@ def album_index(album_dex: Sequence[int], position: int) -> int:
 def locate_scroll(
 	album_dex: Sequence[int], position: int, row_len: int, pitch: float,
 	scroll: float, slide: float, view_h: float, force: bool = False,
-	band: tuple[float, float] | None = None, trim: float = 0,
+	band: tuple[float, float] | None = None, trim: float = 0, nudge: float = 0,
 ) -> tuple[float, int]:
 	"""The gallery scroll that brings position's album into view, and that album's
 	index. A view already showing it only moves enough to show the whole row.
 	band is the gallery's visible (top, bottom) on screen. With it, the whole row
 	pitch (art and the titles under it) clears the bottom edge, and when two rows
 	can't fit, the album's row always goes to the top (#1204). trim is how much of
-	the row's spacing under its titles may stay past the edge."""
+	the row's spacing under its titles may stay past the edge. nudge scrolls a row
+	sent to the top that much further, below the first row."""
 	index = album_index(album_dex, position)
 	px = (index // max(row_len, 1)) * pitch
 	single_row = band is not None and band[1] - band[0] < pitch * 2
@@ -53,8 +54,14 @@ def locate_scroll(
 			if view_h > pitch * 2 and scroll <= limit:
 				scroll += math.floor(limit - scroll) + 1
 	else:
-		scroll = max(px - slide, -slide)
+		scroll = max(px - slide + (nudge if px > 0 else 0), -slide)
 	return scroll, index
+
+
+def gallery_top_nudge(gui) -> int:
+	"""Gallery: Compact scrolls a row aligned to the top 2px further, so the
+	artist line of the row above doesn't peek in along the top edge."""
+	return max(2, round(2 * gui.scale)) if gui.gallery_forced_row_len else 0
 
 
 def scroll_anchor(scroll: float, slide: float, layout: tuple[int, float]) -> tuple[int, float]:
@@ -191,7 +198,8 @@ class GalleryPrefetch:
 		view_h = tauon.window_size[1]
 		scroll, index = locate_scroll(
 			album_dex, position, row_len, pitch, gui.album_scroll_px, gui.album_v_slide_value, view_h,
-			band=(gui.panelY, view_h - gui.panelBY), trim=round(12 * gui.scale))
+			band=(gui.panelY, view_h - gui.panelBY), trim=round(12 * gui.scale),
+			nudge=gallery_top_nudge(gui))
 		albums = visible_albums(row_len, pitch, scroll, view_h, len(album_dex))
 		starts = tuple(playlist[album_dex[a]] for a in albums if album_dex[a] < len(playlist))
 		return (starts, gall.size), albums, index
