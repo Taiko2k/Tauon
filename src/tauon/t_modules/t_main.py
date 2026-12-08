@@ -749,6 +749,19 @@ class DConsole:
 		# non-driving diagnostic instead counts frames in a wall-clock window, so
 		# a short 60 Hz input burst after a long idle reads as a few FPS, not 60.
 		self.diagnostic_frames: deque[float] = deque()
+		# A click on the Copy/X buttons, taken before the UI underneath sees it
+		self.click: bool = False
+
+	@staticmethod
+	def layout(scale: float, ddt: TDraw) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int], tuple[int, int, int, int]]:
+		"""Return the console, Copy button and close button rects."""
+		rect = (round(20 * scale), round(40 * scale), round(580 * scale), round(200 * scale))
+		copy_w = round(ddt.get_text_w("Copy", 212) + 18 * scale)
+		copy_h = round(ddt.get_text_w("Copy", 212, True) + 6 * scale)
+		copy_rect = (round(rect[0] + rect[2] - 55 * scale), round(rect[1] + rect[3] - 30 * scale), copy_w, copy_h)
+		close_size = round(22 * scale)
+		close_rect = (rect[0] + rect[2] - close_size - round(4 * scale), rect[1] + round(4 * scale), close_size, close_size)
+		return rect, copy_rect, close_rect
 
 	def diagnostic_tick(self) -> None:
 		now = time.perf_counter()
@@ -71233,6 +71246,14 @@ def main(holder: Holder) -> None:
 			or tauon.add_music_box.typing()
 		)
 
+		# The console draws over everything, so its buttons take the click first
+		tauon.console.click = False
+		if tauon.console.show and inp.mouse_click:
+			_rect, copy_rect, close_rect = DConsole.layout(gui.scale, ddt)
+			if tauon.coll(copy_rect) or tauon.coll(close_rect):
+				tauon.console.click = True
+				inp.mouse_click = False
+
 		if inp.k_input and inp.key_focused == 0:
 			if text_entry_shortcuts_blocked and keymaps.hits:
 				# The sheet's own key closes it like Esc
@@ -74506,7 +74527,7 @@ def main(holder: Holder) -> None:
 				)
 
 			if tauon.console.show:
-				rect = (20 * gui.scale, 40 * gui.scale, 580 * gui.scale, 200 * gui.scale)
+				rect, copy_rect, close_rect = DConsole.layout(gui.scale, ddt)
 				ddt.rect(rect, ColourRGBA(0, 0, 0, 245))
 
 				tauon.console.fps.tick()
@@ -74573,7 +74594,7 @@ def main(holder: Holder) -> None:
 				if u:
 					gui.delay_frame(5)
 
-				if pctl.draw.button("Copy", rect[0] + rect[2] - 55 * gui.scale, rect[1] + rect[3] - 30 * gui.scale):
+				if pctl.draw.button("Copy", *copy_rect, press=tauon.console.click):
 					text = ""
 					for record in tauon.log.log_history[-50:]:
 						t = record.created
@@ -74581,6 +74602,21 @@ def main(holder: Holder) -> None:
 						text += time.strftime("%H:%M:%S", dt) + " " + tauon.log.format(record) + "\n"
 					copy_to_clipboard(text)
 					tauon.show_message(_("Lines copied to clipboard"), mode="done")
+
+				# Close (X) in the top-right corner
+				tauon.fields.add(close_rect)
+				close_hover = tauon.coll(close_rect)
+				close_icon = asset_loader(tauon.bag, tauon.bag.loaded_asset_dc, "ex.png", True)
+				close_icon.render(
+					round(close_rect[0] + (close_rect[2] - close_icon.w) / 2),
+					round(close_rect[1] + (close_rect[3] - close_icon.h) / 2),
+					ColourRGBA(220, 220, 220, 255) if close_hover else ColourRGBA(110, 110, 110, 255),
+					renderer=ddt.renderer,
+				)
+				if close_hover and tauon.console.click:
+					tauon.console.show = False
+					tauon.console.fps_only = False
+					gui.update += 1
 
 				# Track stream/buffer status graph
 				try:
