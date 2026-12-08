@@ -46992,6 +46992,16 @@ class ArtBox:
 		rect = (box_x, box_y, box_w, box_h)
 		gui.main_art_box = rect
 
+		# Candy Factory, Custom Layout Art Box: the art gives up a strip at the
+		# bottom so its reflection stays inside the widget
+		art_h = box_h
+		if reflect and not inset and tauon.aero.active:
+			gap = tauon.aero.si(3)
+			room = min(reflect + gap, box_h // 5)
+			reflect = max(0, room - gap)
+			art_h = box_h - room
+		art_rect = (box_x, box_y, box_w, art_h)
+
 		# Draw the album art. If side bar is being dragged set quick draw flag
 		showc = None
 		result = 1
@@ -47000,7 +47010,7 @@ class ArtBox:
 		# A playing video file shows its picture in place of the art and visualiser
 		video_rect = None
 		if target_track:
-			video_rect = tauon.video.draw(target_track, rect, "art_box", fast=gui.side_drag or quick_draw)
+			video_rect = tauon.video.draw(target_track, art_rect, "art_box", fast=gui.side_drag or quick_draw)
 		if video_rect is not None:
 			result = 0
 			gui.art_drawn_rect = video_rect
@@ -47018,7 +47028,7 @@ class ArtBox:
 			# side panel, its reflection)
 			tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="large",
 				reflect=0 if milk_frame else reflect, reflect_clip=reflect_clip)
-			result = tauon.album_art_gen.display(target_track, (rect[0], rect[1]), (box_w, box_h), gui.side_drag or quick_draw, async_hold=True, caller_id="art_box")
+			result = tauon.album_art_gen.display(target_track, (rect[0], rect[1]), (box_w, art_h), gui.side_drag or quick_draw, async_hold=True, caller_id="art_box")
 			tauon.aero.end_art_style()
 			showc = tauon.album_art_gen.get_info(target_track)
 
@@ -47106,7 +47116,7 @@ class ArtBox:
 			padding = 6 * gui.scale
 
 			xw = box_x + box_w
-			yh = box_y + box_h
+			yh = box_y + art_h
 			if tight_border and gui.art_drawn_rect and gui.art_drawn_rect[2] > 50 * gui.scale:
 				xw = gui.art_drawn_rect[0] + gui.art_drawn_rect[2]
 				yh = gui.art_drawn_rect[1] + gui.art_drawn_rect[3]

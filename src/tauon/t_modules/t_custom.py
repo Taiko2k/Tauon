@@ -207,7 +207,10 @@ class ArtBoxWidget(Widget):
 		try:
 			tauon.art_box.draw(round(x), round(y), round(w), round(h),
 				target_track=tauon.pctl.show_object(), inset=False, quick_draw=dragging,
-				draw_border=not self.leaf_border)
+				draw_border=not self.leaf_border,
+				# Candy Factory: the side panel's reflection, cut off at the widget's bottom
+				reflect=tauon.aero.reflection_height() if tauon.aero.active else 0,
+				reflect_clip=round(y) + round(h))
 		finally:
 			tauon.milky.round_panel = None
 
