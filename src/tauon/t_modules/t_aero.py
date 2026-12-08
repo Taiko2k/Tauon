@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import colorsys
 import functools
+import hashlib
+import io
 import logging
 import math
 import random
@@ -590,9 +592,11 @@ class Aero:
 		self._tokens_mono = -1.0
 		self._update_tokens()
 		self._palette_key = None
+		# Palettes by track key, and by art identity so tracks sharing a cover share the work
 		self._palette_cache: dict = {}
+		self._art_palettes: dict = {}
 		self._palette_lock = threading.Lock()
-		self._palette_result: tuple | None = None
+		self._palette_results: list[tuple] = []
 
 		# Sky
 		self.sky_t = 0.0
@@ -875,7 +879,8 @@ class Aero:
 		track = pctl.playing_object()
 		if track is None:
 			track = pctl.show_object() if hasattr(pctl, "show_object") else None
-		key = track.parent_folder_path if track is not None else None
+		# Per track: a folder of singles can have a cover per song
+		key = (track.index, track.art_url_key) if track is not None else None
 		if key != self._palette_key:
 			self._palette_key = key
 			if key in self._palette_cache:
@@ -885,13 +890,13 @@ class Aero:
 			else:
 				threading.Thread(target=self._palette_worker, args=(track, key), daemon=True).start()
 		with self._palette_lock:
-			if self._palette_result is not None:
-				rkey, pal = self._palette_result
-				self._palette_result = None
-				self._palette_cache[rkey] = pal
-				if rkey == self._palette_key:
-					self._set_target(pal)
-					self.gui.request_frame()
+			results = self._palette_results
+			self._palette_results = []
+		for rkey, pal in results:
+			self._palette_cache[rkey] = pal
+			if rkey == self._palette_key:
+				self._set_target(pal)
+				self.gui.request_frame()
 
 	def _default_entry(self) -> tuple:
 		return (*self.DEFAULT_PALETTE, False, self.ICE)
@@ -933,25 +938,43 @@ class Aero:
 			sources = art.get_sources(track)
 			if sources:
 				offset = art.get_offset(track.fullpath, sources)
-				raw = art.get_source_raw(offset, sources, track)
-				if raw is not None:
-					im = Image.open(raw)
-					im.draft("RGB", (100, 100))
-					im = im.convert("RGB")
-					im.thumbnail((100, 100))
-					hues = self.palette_from_image(im)
-					dark, highlight = self.art_stats(im)
-					if highlight is not None:
-						oacc = highlight
+				source = sources[offset]
+				raw = None
+				if source[0] == 1:
+					# Embedded: identify by content, so an album's tracks match
+					pic = art.get_embed(track)
+					if pic:
+						art_id = (1, hashlib.blake2b(pic, digest_size=16).digest())
+						raw = io.BytesIO(pic)
 					else:
-						# Forced Obsidian on colourful art keeps the album's accent
-						oacc = self.ICE if dark else hues[2]
-					pal = (*hues, dark, oacc)
-					raw.close()
+						art_id = None
+				else:
+					art_id = (source[0], source[1])
+				cached = self._art_palettes.get(art_id) if art_id is not None else None
+				if cached is not None:
+					pal = cached
+				else:
+					if raw is None and art_id is not None:
+						raw = art.get_source_raw(offset, sources, track)
+					if raw is not None:
+						im = Image.open(raw)
+						im.draft("RGB", (100, 100))
+						im = im.convert("RGB")
+						im.thumbnail((100, 100))
+						hues = self.palette_from_image(im)
+						dark, highlight = self.art_stats(im)
+						if highlight is not None:
+							oacc = highlight
+						else:
+							# Forced Obsidian on colourful art keeps the album's accent
+							oacc = self.ICE if dark else hues[2]
+						pal = (*hues, dark, oacc)
+						raw.close()
+						self._art_palettes[art_id] = pal
 		except Exception:
 			logging.exception("Candy Factory: could not read art colours")
 		with self._palette_lock:
-			self._palette_result = (key, pal)
+			self._palette_results.append((key, pal))
 		self.gui.request_frame()
 
 	@classmethod
