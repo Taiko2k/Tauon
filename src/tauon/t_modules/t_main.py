@@ -35099,7 +35099,7 @@ class SettingsRows:
 			colour or over.colours.box_sub_text, 12, bg=bg, max_w=text_w - DDT_TEXT_SLACK)
 
 	def note(self, text: str, colour: ColourRGBA | None = None, lines: int = 1, info: bool = False) -> None:
-		"""A line of text; ``info`` puts an ⓘ in the card's accent before it."""
+		"""A line of text; ``info`` puts a grey ⓘ before it."""
 		over = self.over
 		s = self.scale
 		line_h = round(15 * s)
@@ -35112,8 +35112,8 @@ class SettingsRows:
 		text_x = rect[0] + self.pad
 		text_y = rect[1] + round(7 * s)
 		if icon:
-			# Centred on the first line
-			icon.render(text_x, text_y + round((line_h - icon.h) / 2), self.accent)
+			# Centred on the whole text block, however many lines it wraps to
+			icon.render(text_x, text_y + round((text_h - icon.h) / 2), over.colours.box_text_label)
 		over.ddt.text(
 			(text_x + indent, text_y, 4, text_w - DDT_TEXT_SLACK, text_h),
 			text, colour or over.colours.box_text_label, 11, bg=over.ddt.text_background_colour)
@@ -39743,7 +39743,7 @@ class Over:
 
 	def settings_body_discord_art(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
-		rows.note(_("Discord can only show album art from a public web link. Each service here is only used while switched on."), lines=2)
+		rows.note(_("Discord can only show album art from a public web link."))
 		prefs.discord_art_musicbrainz = rows.switch(
 			prefs.discord_art_musicbrainz, _("MusicBrainz"),
 			_("Send artist and album names to MusicBrainz and use art from Cover Art Archive"))
@@ -39751,13 +39751,9 @@ class Over:
 			prefs.discord_art_deezer, _("Deezer"), _("Send artist and album names to Deezer to find art"))
 		prefs.discord_art_itunes = rows.switch(
 			prefs.discord_art_itunes, _("iTunes Store"), _("Send artist and album names to Apple to find art"))
-		rows.note(_("The uploads below send your album art to third-party file hosts. Turn them on at your own discretion."), lines=2, info=True)
-		prefs.discord_litterbox_upload = rows.switch(
-			prefs.discord_litterbox_upload, _("Upload to catbox.moe"),
-			_("Upload the track's own album art to catbox.moe, kept for 3 days"))
-		prefs.discord_atmrip_upload = rows.switch(
-			prefs.discord_atmrip_upload, _("Upload to atm.rip"),
-			_("Upload the track's own album art to atm.rip, kept for 1 day"))
+		rows.note(_("The uploads below send your album art to third-party file hosts. Turn them on at your own discretion."), info=True)
+		prefs.discord_litterbox_upload = rows.switch(prefs.discord_litterbox_upload, _("Upload to catbox.moe"))
+		prefs.discord_atmrip_upload = rows.switch(prefs.discord_atmrip_upload, _("Upload to atm.rip"))
 
 	def settings_body_lyrics(self, rows: SettingsRows) -> None:
 		prefs = self.prefs
