@@ -46998,15 +46998,29 @@ class ArtBox:
 		rect = (box_x, box_y, box_w, box_h)
 		gui.main_art_box = rect
 
-		# Candy Factory, Custom Layout Art Box: the art gives up a strip at the
-		# bottom so its reflection stays inside the widget
+		# Candy Factory, Custom Layout Art Box: mirror the side panel's glass
+		# margin — the art keeps an even margin above and to the sides, and its
+		# reflection runs below it into the rest. Without the top margin the art
+		# sat flush with the widget's top edge, which showed on a small segment
+		# where the reflection strip takes a fifth of the height.
+		art_x = box_x
+		art_y = box_y
+		art_w = box_w
 		art_h = box_h
 		if reflect and not inset and tauon.aero.active:
 			gap = tauon.aero.si(3)
-			room = min(reflect + gap, box_h // 5)
+			# The side panel's 20px of glass and full reflection on a large
+			# segment; below that both taper with the box, the margin at a
+			# twentieth of the smaller side and the strip at a tenth of the
+			# height, so a small widget spends little of itself on either
+			margin = min(tauon.aero.side_art_inset() // 2, min(box_w, box_h) // 20)
+			room = min(reflect + gap, box_h // 10)
 			reflect = max(0, room - gap)
-			art_h = box_h - room
-		art_rect = (box_x, box_y, box_w, art_h)
+			art_x = box_x + margin
+			art_y = box_y + margin
+			art_w = box_w - margin * 2
+			art_h = box_h - margin - room
+		art_rect = (art_x, art_y, art_w, art_h)
 
 		# Draw the album art. If side bar is being dragged set quick draw flag
 		showc = None
@@ -47034,7 +47048,7 @@ class ArtBox:
 			# side panel, its reflection)
 			tauon.aero.set_art_style(r=tauon.aero.s(6), shadow="large",
 				reflect=0 if milk_frame else reflect, reflect_clip=reflect_clip)
-			result = tauon.album_art_gen.display(target_track, (rect[0], rect[1]), (box_w, art_h), gui.side_drag or quick_draw, async_hold=True, caller_id="art_box")
+			result = tauon.album_art_gen.display(target_track, (art_x, art_y), (art_w, art_h), gui.side_drag or quick_draw, async_hold=True, caller_id="art_box")
 			tauon.aero.end_art_style()
 			showc = tauon.album_art_gen.get_info(target_track)
 
