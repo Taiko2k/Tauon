@@ -17,8 +17,11 @@ from mutagen.asf import ASFTags
 from mutagen.id3 import ID3
 
 from tauon.t_modules.t_asf import asf_rating
+from tauon.t_modules.t_tagsave import save_tags_by_replace
 
 if TYPE_CHECKING:
+	from pathlib import Path
+
 	from tauon.t_modules.t_main import TrackClass
 
 # Windows Media Player's levels for 1-5 stars, which most players read
@@ -106,9 +109,14 @@ def write_file_rating(path: str, rating: int) -> None:
 		raise ValueError(rating)
 	if not os.path.isfile(path):
 		raise FileNotFoundError(path)
-	doc = TagDocument(path)
-	doc.set_main("rating", str(rating) if rating else "")
-	doc.save()
+
+	def edit(staged: Path) -> None:
+		doc = TagDocument(staged)
+		doc.set_main("rating", str(rating) if rating else "")
+		doc.save()
+
+	# Raises FileInUseError while Windows has the file open
+	save_tags_by_replace(path, edit)
 	logging.info("Wrote rating %s to %s", rating, path)
 
 

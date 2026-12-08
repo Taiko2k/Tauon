@@ -152,6 +152,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 )
 from tauon.t_modules.t_draw import FontCatalogue, QuickThumbnail, TDraw, font_family_has_condensed  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
+from tauon.t_modules.t_tagsave import DeferredTagWrites, FileInUseError, save_tags_by_replace  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
 from tauon.t_modules.t_text_input import TextInputFocus, key_text  # noqa: E402
 from tauon.t_modules.t_folder_watch import FolderWatcher, place_new_tracks, settled_folder  # noqa: E402
@@ -1558,22 +1559,37 @@ class StarStore:
 				self.ask_write_ratings(index)
 
 	def write_to_file(self, tr: TrackClass, value: int, notify: bool = True) -> bool:
-		"""Write a rating into the track's file tags. Returns False on failure."""
+		"""Write a rating into the track's file tags. Returns False on failure.
+
+		While Windows has the file open, the write waits in tag_writes and this returns True.
+		"""
+		path = tr.fullpath
+
+		def write() -> None:
+			write_file_rating(path, value)
+			self.note_file_rating(tr, value)
+
 		try:
-			write_file_rating(tr.fullpath, value)
+			write()
+		except FileInUseError:
+			self.tauon.tag_writes.add(path, "rating", write)
 		except Exception:
-			logging.exception("Failed to write rating to %s", tr.fullpath)
+			logging.exception("Failed to write rating to %s", path)
 			if notify:
 				self.tauon.show_message(_("Couldn't write rating to file"), tr.filename, mode="warning")
 			return False
-		# Keep the scanned values in step so a rescan reads back the same rating
+		else:
+			self.tauon.tag_writes.discard(path, "rating")
+		return True
+
+	def note_file_rating(self, tr: TrackClass, value: int) -> None:
+		"""Keep the scanned values in step so a rescan reads back the same rating."""
 		tr.FMPS_Rating = value / 10 if value else None
 		tr.POPM = None
 		try:
 			tr.modified_time = os.path.getmtime(tr.fullpath)
 		except OSError:
 			pass
-		return True
 
 	def ask_write_ratings(self, index: int) -> None:
 		"""First rating of a local file while the preference is unset: ask, then apply to what was rated."""
@@ -8795,6 +8811,7 @@ class Tauon:
 		self.d_click_timer.force_set(10)
 		self.lyrics_check_timer: Timer           = Timer()
 		self.auto_lyrics_retry: dict[int, tuple[int, float]] = {}  # track index -> (failures, monotonic time of next try), this session only
+		self.tag_writes = DeferredTagWrites()  # Tag saves waiting for Windows to release the file
 		self.lyric_txt_checked: set[int]         = set()  # tracks already looked at for a .txt this session
 		self.lyric_fonts: dict[int, float]       = {}  # Scaled lyrics font handles, to the UI scale they were made at
 		self.lyric_sidecar_cache: tuple[int, float, tuple[Path | None, Path | None]] | None = None
@@ -11906,6 +11923,8 @@ class Tauon:
 		logging.info(f"Searching for lyrics: {s_artist} - {s_title}")
 
 		found_lyrics = False
+		# Saved to the file's tags in one go after the search, False for plain and True for synced
+		tag_parts: list[bool] = []
 		found_synced = False
 		source_failed = False
 		enabled_sources = [name for name in lyric_sources if name in self.prefs.lyrics_enables]
@@ -11928,7 +11947,7 @@ class Tauon:
 						clear_search_cache(track_object)
 						self.gui.lyrics_editor_update_now[0] = True
 						if not self.gui.timed_lyrics_edit_view and self.prefs.save_lyrics_changes_to_files:
-							self.write_lyrics(track_object)
+							tag_parts.append(False)
 					if synced:
 						logging.info(f"Found synced lyrics from {name}")
 						track_object.synced = synced
@@ -11940,7 +11959,7 @@ class Tauon:
 							if self.prefs.save_synced_to_lrc:
 								self.write_lyrics(track_object, True, synced_target="lrc")
 							if self.prefs.save_lyrics_changes_to_files:
-								self.write_lyrics(track_object, True, synced_target="tags")
+								tag_parts.append(True)
 					if found_synced:
 						break
 			except Exception:
@@ -11949,6 +11968,9 @@ class Tauon:
 
 			if not lyrics and not synced:
 				logging.error(f"Could not find lyrics from source {name}")
+
+		if tag_parts:
+			self.write_lyric_tags(track_object, tuple(tag_parts))
 
 		if not (found_lyrics or found_synced):
 			self.now_searching = "errored"
@@ -12045,7 +12067,7 @@ class Tauon:
 		if not self.prefs.save_lyrics_changes_to_files:
 			self.show_message(
 				_("Cleared lyrics in Tauon only"),
-				_("The .txt file was kept because \"Save lyrics edits to tags\" is off."),
+				_("The .txt file was kept because \"Auto save lyrics to tags\" is off."),
 				mode="done",
 			)
 			return
@@ -12177,52 +12199,92 @@ class Tauon:
 				lrc.write( lyrics )
 				logging.info(f"Edited the LRC file for {track.artist} - {track.title}")
 				return True
-		try:
-			if track.file_ext == "MP3":
+		return self.write_lyric_tags(track, (synced,), loud)
+
+	@staticmethod
+	def lyric_tags_edit(track: TrackClass, parts: tuple[bool, ...]) -> Callable[[Path], None] | None:
+		"""An edit that saves the track's lyrics into a file's tags, or None for an unsupported format.
+
+		parts lists which to save, False for plain and True for synced, in order.
+		The values are read when the edit runs, so a deferred save writes the latest.
+		"""
+		ext = track.file_ext
+		if ext not in ("MP3", "FLAC", "OPUS", "OGG", "APE", "WV", "TTA", "MP4", "M4A", "M4B", "M4P"):
+			return None
+
+		def edit(path: Path) -> None:
+			texts = [track.synced if synced else track.lyrics for synced in parts]
+			if ext == "MP3":
 				try:
-					audio = mutagen.id3.ID3(track.fullpath)
+					audio = mutagen.id3.ID3(path)
 				except mutagen.id3._util.ID3NoHeaderError:
-					tags = mutagen.id3.ID3()
-					tags.save(track.fullpath)
-					audio = mutagen.id3.ID3(track.fullpath)
+					audio = mutagen.id3.ID3()
+				for text in texts:
+					frames = audio.getall("USLT")
+					if frames:
+						frames[0].text = text
+						frames[0].encoding = 3
+					else:
+						audio.add(mutagen.id3.USLT(encoding=3, text=text))
 				try:
-					audio.getall("USLT")[0].text = lyrics
-					audio.getall("USLT")[0].encoding = 3
-				except IndexError:
-					audio.add( mutagen.id3.USLT( encoding=3,text=lyrics ) )
-			elif track.file_ext == "FLAC":
-				audio = mutagen.flac.FLAC(track.fullpath)
-				audio["SYNCEDLYRICS" if synced else "UNSYNCEDLYRICS"] = lyrics
-			elif track.file_ext == "OPUS":
-				audio = mutagen.oggopus.OggOpus(track.fullpath)
-				audio["SYNCEDLYRICS" if synced else "UNSYNCEDLYRICS"] = lyrics
-			elif track.file_ext == "OGG":
-				audio = mutagen.oggvorbis.OggVorbis(track.fullpath)
-				audio["SYNCEDLYRICS" if synced else "UNSYNCEDLYRICS"] = lyrics
-			elif track.file_ext in ("APE","WV","TTA"):
-				audio = mutagen.apev2.APEv2(track.fullpath)
-				audio["Lyrics"] = lyrics
-			elif track.file_ext in ("MP4","M4A","M4B","M4P"):
-				audio = mutagen.mp4.MP4(track.fullpath)
-				audio["\xa9lyr"] = lyrics
+					"".join(texts).encode("latin1")
+				except UnicodeEncodeError:
+					# An ID3v1 tag can't hold it
+					audio.save(path, v1=0)
+				else:
+					audio.save(path)
+				return
+			if ext == "FLAC":
+				audio = mutagen.flac.FLAC(path)
+			elif ext == "OPUS":
+				audio = mutagen.oggopus.OggOpus(path)
+			elif ext == "OGG":
+				audio = mutagen.oggvorbis.OggVorbis(path)
+			elif ext in ("APE", "WV", "TTA"):
+				try:
+					audio = mutagen.apev2.APEv2(path)
+				except mutagen.apev2.APENoHeaderError:
+					audio = mutagen.apev2.APEv2()
 			else:
-				if loud:
-					self.show_message(
-						_("Could not write lyrics to file"),
-						_("We don't know how to write lyrics to the filetype: ") + track.file_ext,
-						_("(We still saved to the internal database)"),
-						mode="error"
-					)
-				return False
+				audio = mutagen.mp4.MP4(path)
+			for synced, text in zip(parts, texts, strict=True):
+				if ext in ("APE", "WV", "TTA"):
+					audio["Lyrics"] = text
+				elif ext in ("MP4", "M4A", "M4B", "M4P"):
+					audio["\xa9lyr"] = text
+				else:
+					audio["SYNCEDLYRICS" if synced else "UNSYNCEDLYRICS"] = text
+			audio.save(path)
 
-			try:
-				lyrics.encode('latin1')
-				audio.save()
-			except UnicodeEncodeError:
-				audio.save(v1=0)
-			logging.info(f"Edited lyrics in the file for {track.artist} - {track.title}")
+		return edit
 
-		except Exception as e:
+	def write_lyric_tags(self, track: TrackClass, parts: tuple[bool, ...], loud: bool = False) -> bool:
+		"""Save lyrics into the file's tags, plain (False) and/or synced (True), in one save.
+
+		While Windows has the file open, the save waits in tag_writes and this returns True.
+		"""
+		if track.is_network or not track.fullpath:
+			logging.warning(f"Cannot write lyrics to network track {track.artist} - {track.title}")
+			return False
+		edit = self.lyric_tags_edit(track, parts)
+		if edit is None:
+			if loud:
+				self.show_message(
+					_("Could not write lyrics to file"),
+					_("We don't know how to write lyrics to the filetype: ") + track.file_ext,
+					_("(We still saved to the internal database)"),
+					mode="error"
+				)
+			return False
+		path = track.fullpath
+		kinds = {False: "lyrics", True: "synced lyrics"}
+		try:
+			save_tags_by_replace(path, edit)
+		except FileInUseError:
+			for synced in parts:
+				part_edit = self.lyric_tags_edit(track, (synced,))
+				self.tag_writes.add(path, kinds[synced], functools.partial(save_tags_by_replace, path, part_edit))
+		except Exception:
 			logging.exception("Could not write lyrics to file")
 			if loud:
 				self.show_message(
@@ -12232,9 +12294,12 @@ class Tauon:
 					mode="error"
 				)
 			return False
+		else:
+			for synced in parts:
+				self.tag_writes.discard(path, kinds[synced])
+			logging.info(f"Edited lyrics in the file for {track.artist} - {track.title}")
 		self.lyrics_ren_mini.to_reload = True
 		return True
-		# TODO: add more formats
 
 	def show_sub_search(self, track_object: TrackClass) -> None:
 		self.sub_lyrics_box.activate(track_object)
@@ -37917,7 +37982,7 @@ class Over:
 			_("Export folder"): "export playlist m3u xspf folder path",
 			_("Auto-import playlists from this folder"): "import playlist m3u xspf watch folder rescan",
 			_("Save Synced to .lrc"): "lyrics lrc synced timed karaoke file save",
-			_("Save lyrics edits to tags"): "lyrics tags metadata id3 save edits write",
+			_("Auto save lyrics to tags"): "lyrics tags metadata id3 save edits write automatic",
 			_("Enable debug mode"): "debug logging log developer verbose troubleshoot",
 			_("Toggle Console"): "console log debug fps developer terminal",
 			_("Software rendering"): "opengl gpu graphics driver renderer cpu crash glitch black screen milkdrop",
@@ -39793,7 +39858,7 @@ class Over:
 				else:
 					prefs.lyrics_enables.append(name)
 		prefs.save_synced_to_lrc = rows.switch(prefs.save_synced_to_lrc, _("Save Synced to .lrc"))
-		prefs.save_lyrics_changes_to_files = rows.switch(prefs.save_lyrics_changes_to_files, _("Save lyrics edits to tags"))
+		prefs.save_lyrics_changes_to_files = rows.switch(prefs.save_lyrics_changes_to_files, _("Auto save lyrics to tags"))
 
 	# --- Section bodies: System ---
 
@@ -62825,7 +62890,7 @@ def load_prefs(bag: Bag) -> None:
 		"Save synced lyrics to separate .LRC files.")
 	prefs.save_lyrics_changes_to_files = cf.sync_add(
 		"bool", "save_lyrics_changes_to_files", prefs.save_lyrics_changes_to_files,
-		"Save lyrics edits to tags when searching, clearing, pasting, or using the editor.")
+		"Auto save lyrics to tags when searching, clearing, pasting, or using the editor.")
 	prefs.allow_overwrite_synced_with_static = cf.sync_add(
 		"bool", "allow_overwrite_synced_with_static", prefs.allow_overwrite_synced_with_static,
 		"When saving lyrics to metadata, allow static lyrics to overwrite existing synced lyrics.")
@@ -70089,6 +70154,10 @@ def main(holder: Holder) -> None:
 		if not tauon.macos and not tauon.windows:
 			tauon.gnome.dispatch()
 		tauon.thumbbar.update()
+		if tauon.tag_writes.pending:
+			# Retry tag saves Windows refused, skipping the file the player has open
+			playing = pctl.playing_object() if pctl.playing_state != PlayingState.STOPPED else None
+			tauon.tag_writes.tick((playing.fullpath,) if playing else ())
 		# bm.get('main')
 		# time.sleep(100)
 
@@ -75443,6 +75512,9 @@ def main(holder: Holder) -> None:
 			if exit_timer.get() > 15:
 				logging.warning("Scrobble wait timeout")
 				break
+
+	# The player has let go of its file, so tag saves held back for it can go through
+	tauon.tag_writes.flush()
 
 	if tauon.sleep_lock is not None:
 		del tauon.sleep_lock

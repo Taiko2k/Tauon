@@ -20,6 +20,7 @@ from tauon.t_modules.t_ratings import (
 	tag_rating,
 	write_file_rating,
 )
+from tauon.t_modules.t_tagsave import DeferredTagWrites
 from tauon.t_modules.t_tagscan import read_id3_tags
 from tauon.tests import test_tagedit as fixtures
 
@@ -113,7 +114,8 @@ def make_store(track: SimpleNamespace, *, read: bool = True, write: bool | None 
 	gui = SimpleNamespace(
 		message_box=False, message_mode="info", message_box_confirm_callback=None,
 		message_box_no_callback=None, message_box_confirm_reference=())
-	tauon = SimpleNamespace(prefs=prefs, after_scan=[], gui=gui, show_message=Mock(), server_sync=Mock())
+	tauon = SimpleNamespace(
+		prefs=prefs, after_scan=[], gui=gui, show_message=Mock(), server_sync=Mock(), tag_writes=DeferredTagWrites())
 	pctl = SimpleNamespace(master_library={track.index: track}, get_track=lambda _index: track)
 	return StarStore(tauon=tauon, pctl=pctl)
 

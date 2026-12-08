@@ -9,16 +9,12 @@ from __future__ import annotations
 
 import base64
 import copy
-import ctypes
 import datetime
 import io
 import json
 import os
 import re
-import shutil
-import sys
 import tempfile
-import time
 from collections.abc import Callable, Iterator, MutableMapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -48,6 +44,7 @@ from tauon.t_modules.t_asf import (
 )
 from tauon.t_modules.t_extra import j_chars
 from tauon.t_modules.t_ratings import POPM_EMAIL, popm_to_rating, rating_to_popm
+from tauon.t_modules.t_tagsave import copy_tag_file, file_stamp, replace_file
 
 MAIN_FIELDS = (
 	"title",
@@ -219,36 +216,6 @@ class TagEntry:
 	value_index: int | None = None
 	value_match: str | None = None
 	value_occurrence: int = 0
-
-
-def replace_file(source: Path, destination: Path) -> None:
-	"""On Windows, retry briefly while another process (player, antivirus) still has the destination open."""
-	for _attempt in range(10 if sys.platform == "win32" else 0):
-		try:
-			source.replace(destination)
-		except PermissionError:
-			time.sleep(0.2)
-		else:
-			return
-	source.replace(destination)
-
-
-def file_stamp(path: Path) -> tuple[int, int, int, int]:
-	stat = path.stat()
-	return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino
-
-
-def copy_tag_file(source: Path, destination: Path) -> None:
-	"""Preserve file metadata, including macOS extended attributes and ACLs."""
-	shutil.copy2(source, destination)
-	if sys.platform == "darwin":
-		copyfile = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).copyfile
-		copyfile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32)
-		copyfile.restype = ctypes.c_int
-		# COPYFILE_METADATA = COPYFILE_ACL | COPYFILE_STAT | COPYFILE_XATTR.
-		if copyfile(os.fsencode(source), os.fsencode(destination), None, 7) != 0:
-			error = ctypes.get_errno()
-			raise OSError(error, os.strerror(error), str(source))
 
 
 def decode_sylt(frame: SYLT) -> str:
