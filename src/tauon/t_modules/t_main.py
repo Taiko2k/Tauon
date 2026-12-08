@@ -35098,16 +35098,24 @@ class SettingsRows:
 			(rect[0] + self.w - self.pad, rect[1] + round(7 * self.scale), 1), text,
 			colour or over.colours.box_sub_text, 12, bg=bg, max_w=text_w - DDT_TEXT_SLACK)
 
-	def note(self, text: str, colour: ColourRGBA | None = None, lines: int = 1) -> None:
+	def note(self, text: str, colour: ColourRGBA | None = None, lines: int = 1, info: bool = False) -> None:
+		"""A line of text; ``info`` puts an ⓘ in the card's accent before it."""
 		over = self.over
 		s = self.scale
 		line_h = round(15 * s)
-		text_w = self.w - self.pad * 2
+		icon = over.settings_info_icon if info else None
+		indent = icon.w + round(7 * s) if icon else 0
+		text_w = self.w - self.pad * 2 - indent
 		# Grows past lines when a translation needs more
 		text_h = max(line_h * lines, over.settings_text_h(text, 11, text_w, line_h))
 		rect = self.row(round(14 * s) + text_h)
+		text_x = rect[0] + self.pad
+		text_y = rect[1] + round(7 * s)
+		if icon:
+			# Centred on the first line
+			icon.render(text_x, text_y + round((line_h - icon.h) / 2), self.accent)
 		over.ddt.text(
-			(rect[0] + self.pad, rect[1] + round(7 * s), 4, text_w - DDT_TEXT_SLACK, text_h),
+			(text_x + indent, text_y, 4, text_w - DDT_TEXT_SLACK, text_h),
 			text, colour or over.colours.box_text_label, 11, bg=over.ddt.text_background_colour)
 
 	def action(
@@ -35302,6 +35310,7 @@ class Over:
 		self.settings_search_box = TextBox2(tauon=tauon)
 		self.settings_search_box.tap_to_type = True  # focused on open: no on-screen keyboard until tapped
 		self.settings_close_icon = asset_loader(self.bag, self.bag.loaded_asset_dc, "ex.png", True)
+		self.settings_info_icon = asset_loader(self.bag, self.bag.loaded_asset_dc, "info-small.png", True)
 		# Where the window was dragged to, as an offset from centre; kept for the session
 		self.settings_window_offset: tuple[int, int] = (0, 0)
 		self.settings_window_dragging = False
@@ -39742,6 +39751,7 @@ class Over:
 			prefs.discord_art_deezer, _("Deezer"), _("Send artist and album names to Deezer to find art"))
 		prefs.discord_art_itunes = rows.switch(
 			prefs.discord_art_itunes, _("iTunes Store"), _("Send artist and album names to Apple to find art"))
+		rows.note(_("The uploads below send your album art to third-party file hosts. Turn them on at your own discretion."), lines=2, info=True)
 		prefs.discord_litterbox_upload = rows.switch(
 			prefs.discord_litterbox_upload, _("Upload to catbox.moe"),
 			_("Upload the track's own album art to catbox.moe, kept for 3 days"))
