@@ -40850,8 +40850,10 @@ class TopPanel:
 
 		# MENU -----------------------------
 		mrect = (round(wwx + 9 * gui.scale), round(yy + 3 * gui.scale), round(34 * gui.scale), round(25 * gui.scale))
-		self.fields.add(mrect)
-		mhit = self.coll(mrect)
+		# Hit box stops where the layout button's slot begins, so both can't be hot at once
+		mhit_rect = (mrect[0], mrect[1], math.floor(wwx + 42 * gui.scale) - mrect[0], mrect[3])
+		self.fields.add(mhit_rect)
+		mhit = self.coll(mhit_rect)
 
 		def open_x_menu() -> None:
 			tauon.x_menu.activate(position=(mrect[0], gui.panelY))

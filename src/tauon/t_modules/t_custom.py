@@ -7500,7 +7500,8 @@ class CustomLayout:
 		if not self.gui.custom_mode:
 			return False
 		x, y, w, h = self._corner_rect()
-		return x <= mx < x + w and y <= my < y + h
+		# Same edges as coll(), so it can't share a pixel with the menu button's hit box
+		return x < mx <= x + w and y <= my <= y + h
 
 	def _draw_corner_edit_button(self) -> None:
 		gui = self.gui
