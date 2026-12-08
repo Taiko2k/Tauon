@@ -103,10 +103,13 @@
 
   <releases>
 
-    <release version="15.1.0" date="2026-12-04">
+    <release version="15.1.0" date="2026-12-08">
       <description>
         <ul>
           <li>Added software rendering option</li>
+          <li>Added lrcmux lyrics source</li>
+          <li>Added file drag out to file manager</li>
+          <li>Added BIN/CUE CD audio playback</li>
           <li>Removed Genius lyrics source</li>
           <li>Fixed missing waveforms for streamed Ogg and FFmpeg formats</li>
         </ul>
