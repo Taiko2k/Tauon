@@ -2,12 +2,10 @@
 Changelog
 ---------
 
-### Unreleased
-
- - Added atm.rip album art upload for Discord rich presence (1 day expiry)
 
 ### v15.1.0
 
+ - Added atm.rip album art upload for Discord rich presence
  - Added software rendering option
  - Added lrcmux lyrics source
  - Added file drag out to file manager
