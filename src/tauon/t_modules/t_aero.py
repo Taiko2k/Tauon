@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from tauon.t_modules import t_native as sdl3
-from tauon.t_modules.t_enums import GuiMode, PlayingState
+from tauon.t_modules.t_enums import GuiMode, PlayingState, TextAnchor
 from tauon.t_modules.t_extra import ColourRGBA
 from tauon.t_modules.t_waveform import Needles, normalise
 
@@ -4058,6 +4058,9 @@ class AquaBar:
 	PLAY_D = 52
 	SIDE_D = 34
 	STOP_D = 30
+	# The secondary orbs' glass disc reaches this much past their slot, so the
+	# circle is a little wider than the spacing without moving the glyphs
+	SIDE_GROW = 4
 	PLAY_LIFT = 1
 	# The whole transport sits this much below the panel's centre line
 	TRANSPORT_DROP = 3
@@ -4101,6 +4104,7 @@ class AquaBar:
 		k = min(1.0, h / self._s(self.PANEL_H))
 		play_d = self._s(self.PLAY_D) * k
 		side_d = self._s(self.SIDE_D) * k
+		side_disc = side_d + self._s(self.SIDE_GROW) * k
 		pad_x = self._s(22)
 		gap = self._s(26)
 		playing = pctl.playing_state == PlayingState.PLAYING
@@ -4123,14 +4127,14 @@ class AquaBar:
 			return over, rect
 
 		cx = x + side_d / 2
-		over, rect = orb_button(cx, side_d, a["feux-bb"], _("Back"))
+		over, rect = orb_button(cx, side_disc, a["feux-bb"], _("Back"))
 		if over and inp.mouse_click:
 			pctl.back()
 		if over and inp.right_click:
 			tauon.toggle_repeat()
 			tauon.toast(_("Repeat On") if pctl.repeat_mode else _("Repeat Off"))
 			inp.right_click = False
-		aero.ghost(cx, orb_mid, side_d, a["feux-bb"], hover=over, pressed=over and down, nudge=1)
+		aero.ghost(cx, orb_mid, side_disc, a["feux-bb"], hover=over, pressed=over and down, nudge=1)
 		x += side_d + self._s(10)
 
 		cx = x + play_d / 2
@@ -4154,26 +4158,27 @@ class AquaBar:
 		x += play_d + self._s(10)
 
 		cx = x + side_d / 2
-		over, rect = orb_button(cx, side_d, a["feux-ff"], _("Forward"))
+		over, rect = orb_button(cx, side_disc, a["feux-ff"], _("Forward"))
 		if over and inp.mouse_click:
 			pctl.advance()
 		if over and inp.right_click:
 			tauon.toggle_random()
 			tauon.toast(_("Shuffle On") if pctl.random_mode else _("Shuffle Off"))
 			inp.right_click = False
-		aero.ghost(cx, orb_mid, side_d, a["feux-ff"], hover=over, pressed=over and down, nudge=-1)
+		aero.ghost(cx, orb_mid, side_disc, a["feux-ff"], hover=over, pressed=over and down, nudge=-1)
 		x += side_d + self._s(12)
 
 		# Stop, set a little apart from the skip pair
 		stop_d = self._s(self.STOP_D) * k
+		stop_disc = stop_d + self._s(self.SIDE_GROW) * k
 		cx = x + stop_d / 2
-		over, rect = orb_button(cx, stop_d, a["feux-stop"], _("Stop"))
+		over, rect = orb_button(cx, stop_disc, a["feux-stop"], _("Stop"))
 		if over and inp.mouse_click:
 			pctl.stop()
 		if over and inp.right_click:
 			tauon.stop_menu.activate(position=(rect[0], orb_mid - self._s(6)))
 			inp.right_click = False
-		aero.ghost(cx, orb_mid, stop_d, a["feux-stop"], hover=over, pressed=over and down)
+		aero.ghost(cx, orb_mid, stop_disc, a["feux-stop"], hover=over, pressed=over and down)
 		x += stop_d
 
 		# -- right: mode pills, volume, menu ------------------------------------
@@ -4207,9 +4212,13 @@ class AquaBar:
 		else:
 			times = ""
 		times_w = feux._time_w(times) if times else 0
+		# The concept sets the times a little lower, closer to the tube, and a
+		# little in from the right edge
+		time_dx = self._s(6)
+		time_dy = self._s(4)
 		if times:
-			time_y = feux._text_y(212, line_y)
-			time_end = right + 1
+			time_y = feux._text_y(212, line_y) + time_dy
+			time_end = right + 1 - time_dx
 			if total_text is not None:
 				total_c = aero.time_total_colour()
 				total_w = feux._time_w(total_text)
@@ -4219,26 +4228,34 @@ class AquaBar:
 				ddt.text((total_x - slash_w, time_y), " / ", total_c, 212)
 				time_end = total_x - slash_w
 			ddt.text((time_end, time_y, 1), time_text, aero.time_elapsed_colour(), 212)
-			times_rect = (round(right - times_w - self._s(4)), round(line_y - self._s(10)), round(times_w + self._s(8)), self._s(20))
+			times_rect = (round(right - times_w - self._s(4) - time_dx), round(line_y - self._s(10) + time_dy), round(times_w + self._s(8)), self._s(20))
 			tauon.fields.add(times_rect)
 			if tauon.coll(times_rect) and inp.mouse_click:
 				tauon.bottom_bar1.next_time_mode()
 				inp.mouse_click = False
 				gui.request_frame()
-		text_room = width - times_w - self._s(12)
+		text_room = width - times_w - self._s(12) - time_dx
 		if track is not None and text_room > self._s(30):
+			# Both runs sit on the title's baseline. Cap-centring each size on
+			# its own left the smaller artist a pixel high of the title
+			base_y = ddt.text_baseline(213, feux._text_y(213, line_y), TextAnchor.LEGACY)
 			title = track.title or track.filename
-			title_w = ddt.text((left, feux._text_y(213, line_y)), title, text_c, 213, max_w=text_room)
+			title_w = ddt.text((left, base_y), title, text_c, 213, max_w=text_room, anchor=TextAnchor.BASELINE)
 			artist = track.artist or ""
+			artist_w = 0
 			room = text_room - (title_w or 0) - self._s(8)
 			if artist and room > self._s(24):
-				ddt.text((left + (title_w or 0) + self._s(8), feux._text_y(12, line_y)), artist, muted_c, 12, max_w=room)
+				artist_w = ddt.text((left + (title_w or 0) + self._s(8), base_y), artist, muted_c, 12, max_w=room, anchor=TextAnchor.BASELINE) or 0
 			title_rect = (left, round(line_y - self._s(10)), round(text_room), self._s(20))
+			# A right-click only counts over the text itself; the empty run
+			# after it belongs to the panel menu, as elsewhere on the bar
+			drawn_w = (title_w or 0) + (self._s(8) + artist_w if artist_w else 0)
+			text_rect = (left, title_rect[1], round(min(text_room, drawn_w)), self._s(20))
 			radio = pctl.playing_state == PlayingState.URL_STREAM
 			if tauon.coll(title_rect) and (pctl.playing_ready() or radio):
 				if inp.mouse_click and not radio:
 					pctl.show_current()
-				if inp.right_click:
+				if inp.right_click and tauon.coll(text_rect):
 					tauon.activate_now_playing_menu()
 					inp.right_click = False
 
