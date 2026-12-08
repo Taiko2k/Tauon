@@ -5,7 +5,7 @@ os.environ["SDL_DOC_GENERATOR"]    = "0" # Disable doc generation
 
 from types import SimpleNamespace
 
-import sdl3
+from tauon.t_modules import t_native as sdl3
 
 from tauon.t_modules import t_main
 from tauon.t_modules.t_enums import GuiMode, MiniModeMode
@@ -79,6 +79,18 @@ class _SDLStub:
 	def __init__(self, position: tuple[int, int]) -> None:
 		self.position = position
 		self.moved_to = None
+		self.window_size = (1000, 700)
+		self.pixel_size = (1000, 700)
+		self.set_size = None
+
+	def get_window_size(self, _window) -> tuple[int, int]:
+		return self.window_size
+
+	def get_window_size_in_pixels(self, _window) -> tuple[int, int]:
+		return self.pixel_size
+
+	def set_window_size(self, _window, w, h) -> None:
+		self.set_size = (w, h)
 
 	def SDL_GetWindowPosition(self, _window, x, y) -> None:
 		x.contents.value, y.contents.value = self.position
@@ -101,6 +113,7 @@ def make_switchable(monkeypatch, mini_position: tuple[int, int]) -> tuple[Tauon,
 	tauon.gui.mini_mode_return_maximized = True
 	tauon.inp = SimpleNamespace(mouse_down=False, mouse_up=False, mouse_click=False)
 	tauon.prefs.mini_mode_on_top = False
+	tauon.prefs.scale_want = 1.0
 	tauon.wayland = True
 	tauon.t_window = None
 	tauon.draw_border = False
@@ -128,3 +141,29 @@ def test_switching_layout_keeps_full_window_state(monkeypatch) -> None:
 	# The mini window stays where it is
 	assert stub.moved_to is None
 	assert tauon.logical_size == [420, 499]
+
+
+def enter_mini(monkeypatch, scale: float, window: tuple[int, int], pixels: tuple[int, int]) -> _SDLStub:
+	tauon, stub = make_switchable(monkeypatch, mini_position=(900, 50))
+	tauon.prefs.mini_mode_mode = MiniModeMode.SQUARE_LARGE
+	tauon.prefs.scale_want = scale
+	tauon.gui.scale = scale
+	stub.window_size = window
+	stub.pixel_size = pixels
+	tauon.set_mini_mode()
+	return stub
+
+
+def test_mini_window_follows_ui_scale_without_density(monkeypatch) -> None:
+	# X11 and Windows: window units are pixels, so the UI scale sizes the window (#2483)
+	assert enter_mini(monkeypatch, 2.0, (1000, 700), (1000, 700)).set_size == (860, 860)
+
+
+def test_mini_window_not_scaled_twice_on_hidpi(monkeypatch) -> None:
+	# Wayland/macOS at 2x density: the compositor already doubles the window
+	assert enter_mini(monkeypatch, 2.0, (1000, 700), (2000, 1400)).set_size == (430, 430)
+
+
+def test_mini_window_scale_above_density(monkeypatch) -> None:
+	# 2.1x UI scale on a 1.5x display
+	assert enter_mini(monkeypatch, 2.1, (1000, 700), (1500, 1050)).set_size == (602, 602)

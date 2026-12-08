@@ -17724,7 +17724,9 @@ class Tauon:
 			self.thread_manager.ready("style")
 		if self.prefs.mini_mode_mode == MiniModeMode.SIGNAL:
 			size = (640, 460)
-		size = self.mini_mode_window_size(size)
+		# Sizes above are at 1x UI scale
+		factor = self.ui_to_window_units()
+		size = self.mini_mode_window_size((round(size[0] * factor), round(size[1] * factor)))
 
 		self.logical_size[0] = size[0]
 		self.logical_size[1] = size[1]
@@ -18286,14 +18288,18 @@ class Tauon:
 			self.ddt.rect((tx - 5 * self.gui.scale, ty, w + 20 * self.gui.scale, 24 * self.gui.scale), ColourRGBA(35, 35, 35, 255))
 			self.ddt.text((tx + 5 * self.gui.scale, ty + 4 * self.gui.scale), name, ColourRGBA(250, 250, 250, 255), 13, bg=ColourRGBA(15, 15, 15, 255))
 
+	def ui_to_window_units(self) -> float:
+		"""Window units per 1x UI pixel: the UI scale, less what the display density already covers."""
+		logical_w = sdl3.get_window_size(self.t_window)[0]
+		pixel_w = sdl3.get_window_size_in_pixels(self.t_window)[0]
+		return self.prefs.scale_want * logical_w / pixel_w if logical_w and pixel_w else self.prefs.scale_want
+
 	def update_window_minimum_size(self, only_if_changed: bool = False) -> None:
 		"""Set the main window's minimum size from the current UI scale and display density."""
 		if self.bag.phone or self.gui.mode != GuiMode.MAIN:
 			return
 		# The minimum is in window units, which differ from pixels on HiDPI displays
-		logical_w = sdl3.get_window_size(self.t_window)[0]
-		pixel_w = sdl3.get_window_size_in_pixels(self.t_window)[0]
-		factor = self.prefs.scale_want * logical_w / pixel_w if logical_w and pixel_w else self.prefs.scale_want
+		factor = self.ui_to_window_units()
 		min_size = (round(560 * factor), round(330 * factor))
 		# SDL_SetWindowMinimumSize also re-requests the window's stored floating size,
 		# which isn't updated while the compositor reports the window as tiled (COSMIC).
