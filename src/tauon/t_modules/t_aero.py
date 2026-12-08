@@ -4052,15 +4052,14 @@ class AquaBar:
 	"""
 
 	# The concept's bar proportions (96px tall, 64px play orb lifted 5px, 40px
-	# others) at a slightly smaller size
-	PANEL_H = 73
-	# Quiet transport: one hero play orb, the rest etched glyphs on the glass
+	# others) at a smaller size
+	PANEL_H = 66
+	# Quiet transport: one hero play orb, the rest etched glyphs on the glass.
+	# Only the play orb shrinks with a short panel; back, forward and stop keep
+	# the Full panel's sizes (FeuxBar) at any panel height
 	PLAY_D = 52
 	SIDE_D = 34
-	STOP_D = 30
-	# The secondary orbs' glass disc reaches this much past their slot, so the
-	# circle is a little wider than the spacing without moving the glyphs
-	SIDE_GROW = 4
+	STOP_D = 28
 	PLAY_LIFT = 1
 	# The whole transport sits this much below the panel's centre line
 	TRANSPORT_DROP = 3
@@ -4100,11 +4099,10 @@ class AquaBar:
 		h = round(height) if height is not None else round(tauon.window_size[1])
 		top = round(tauon.window_size[1]) - h
 		mid = top + h / 2
-		# Shrink the orbs on a short panel (the custom layout's widget can be 51px)
+		# Shrink the play orb on a short panel (the custom layout's widget can be 51px)
 		k = min(1.0, h / self._s(self.PANEL_H))
 		play_d = self._s(self.PLAY_D) * k
-		side_d = self._s(self.SIDE_D) * k
-		side_disc = side_d + self._s(self.SIDE_GROW) * k
+		side_d = self._s(self.SIDE_D)
 		pad_x = self._s(22)
 		gap = self._s(26)
 		playing = pctl.playing_state == PlayingState.PLAYING
@@ -4127,14 +4125,14 @@ class AquaBar:
 			return over, rect
 
 		cx = x + side_d / 2
-		over, rect = orb_button(cx, side_disc, a["feux-bb"], _("Back"))
+		over, rect = orb_button(cx, side_d, a["feux-bb"], _("Back"))
 		if over and inp.mouse_click:
 			pctl.back()
 		if over and inp.right_click:
 			tauon.toggle_repeat()
 			tauon.toast(_("Repeat On") if pctl.repeat_mode else _("Repeat Off"))
 			inp.right_click = False
-		aero.ghost(cx, orb_mid, side_disc, a["feux-bb"], hover=over, pressed=over and down, nudge=1)
+		aero.ghost(cx, orb_mid, side_d, a["feux-bb"], hover=over, pressed=over and down, nudge=1)
 		x += side_d + self._s(10)
 
 		cx = x + play_d / 2
@@ -4158,27 +4156,26 @@ class AquaBar:
 		x += play_d + self._s(10)
 
 		cx = x + side_d / 2
-		over, rect = orb_button(cx, side_disc, a["feux-ff"], _("Forward"))
+		over, rect = orb_button(cx, side_d, a["feux-ff"], _("Forward"))
 		if over and inp.mouse_click:
 			pctl.advance()
 		if over and inp.right_click:
 			tauon.toggle_random()
 			tauon.toast(_("Shuffle On") if pctl.random_mode else _("Shuffle Off"))
 			inp.right_click = False
-		aero.ghost(cx, orb_mid, side_disc, a["feux-ff"], hover=over, pressed=over and down, nudge=-1)
+		aero.ghost(cx, orb_mid, side_d, a["feux-ff"], hover=over, pressed=over and down, nudge=-1)
 		x += side_d + self._s(12)
 
 		# Stop, set a little apart from the skip pair
-		stop_d = self._s(self.STOP_D) * k
-		stop_disc = stop_d + self._s(self.SIDE_GROW) * k
+		stop_d = self._s(self.STOP_D)
 		cx = x + stop_d / 2
-		over, rect = orb_button(cx, stop_disc, a["feux-stop"], _("Stop"))
+		over, rect = orb_button(cx, stop_d, a["feux-stop"], _("Stop"))
 		if over and inp.mouse_click:
 			pctl.stop()
 		if over and inp.right_click:
 			tauon.stop_menu.activate(position=(rect[0], orb_mid - self._s(6)))
 			inp.right_click = False
-		aero.ghost(cx, orb_mid, stop_disc, a["feux-stop"], hover=over, pressed=over and down)
+		aero.ghost(cx, orb_mid, stop_d, a["feux-stop"], hover=over, pressed=over and down)
 		x += stop_d
 
 		# -- right: mode pills, volume, menu ------------------------------------
