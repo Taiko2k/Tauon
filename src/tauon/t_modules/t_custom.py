@@ -126,6 +126,11 @@ class Widget:
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		raise NotImplementedError
 
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		"""The widget's own fill, painted into its padding so the padding matches
+		the widget. None leaves the padding as layout background."""
+		return None
+
 	# Per-instance settings, persisted in the Leaf's dict as "conf" when
 	# get_config returns a non-empty dict. Widgets without settings return None.
 	def get_config(self) -> dict | None:
@@ -185,6 +190,9 @@ class ArtBoxWidget(Widget):
 	single_instance = True  # ArtBox writes singleton gui.main_art_box / milk state
 	offscreen = False
 
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.side_panel_background
+
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		# inset=False: no outer padding in custom mode — the segment's gutter
 		# provides the spacing instead. quick_draw while an edit-mode drag
@@ -225,6 +233,9 @@ class MilkDropWidget(Widget):
 	min_h = 48
 	single_instance = True
 	offscreen = False
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return ColourRGBA(8, 8, 8, 255)
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		gui = tauon.gui
@@ -587,6 +598,11 @@ class SpectrogramWidget(Widget):
 	_pending_cols = 0
 	_pending_since = 0.0
 	_consumed = 0            # columns ever consumed; with _frac_accum, the scroll clock
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		# The palette's floor colour, as draw fills with (glass under Candy Factory)
+		lut = type(self)._lut
+		return ColourRGBA(lut[0][2], lut[0][1], lut[0][0], 255) if lut else None
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		gui = tauon.gui
@@ -1279,6 +1295,9 @@ class TopPanelWidget(Widget):
 	edit_label = False
 	offscreen = True
 
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.top_panel_background
+
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		# Offscreen mode: the engine has already reframed the coordinate space
 		# (window width, mouse, fields offset) and set the scratch render target,
@@ -1319,6 +1338,9 @@ class PlaybackPanelWidget(Widget):
 	single_instance = True
 	edit_label = False
 	offscreen = True
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.bottom_panel_colour
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		# The standard path sets this before rendering the bar; the bar's text
@@ -2534,6 +2556,9 @@ class PlaybackPanelFeuxWidget(Widget):
 	edit_label = False
 	offscreen = True
 
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.bottom_panel_colour
+
 	def __init__(self) -> None:
 		self.bar: FeuxBar | None = None
 
@@ -2569,12 +2594,18 @@ class PlaylistListWidget(RectPanelWidget):
 	panel_attr = "playlist_box"
 	panel_method = "draw"
 
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.playlist_box_background
+
 
 class QueueWidget(RectPanelWidget):
 	kind = "queue"
 	name = N_("Queue")
 	panel_attr = "queue_box"
 	panel_method = "draw"
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.queue_background
 
 
 class ArtistListWidget(RectPanelWidget):
@@ -2583,12 +2614,18 @@ class ArtistListWidget(RectPanelWidget):
 	panel_attr = "artist_list_box"
 	panel_method = "render"
 
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.side_panel_background
+
 
 class FolderNavWidget(RectPanelWidget):
 	kind = "folder_nav"
 	name = N_("Folder Navigator")
 	panel_attr = "tree_view_box"
 	panel_method = "render"
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.side_panel_background
 
 
 class ArtistInfoWidget(RectPanelWidget):
@@ -2615,6 +2652,9 @@ class MetaWidget(Widget):
 	min_w = 80
 	min_h = 40
 	meta_method = "draw"
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.side_panel_background
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		track = tauon.pctl.show_object()
@@ -2651,6 +2691,9 @@ class LyricsWidget(MetaWidget):
 	name = N_("Lyrics Box")
 	meta_method = "lyrics"
 	single_instance = True  # shared lyrics scroll state
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.lyrics_panel_background
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		track = tauon.pctl.show_object()
@@ -2711,6 +2754,9 @@ class TracklistWidget(Widget):
 
 	def set_config(self, d: dict) -> None:
 		self.album_only = bool(d.get("album_only", False))
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.playlist_panel_background
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		pr = tauon.playlist_render
@@ -2804,6 +2850,9 @@ class DetailsWidget(Widget):
 	min_w = 100
 	min_h = 40
 	offscreen = False
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.side_panel_background
 
 	# (label, value getter) — most common fields first; the no-track state
 	# lists every label from this table. The untranslated label is the field's
@@ -2972,6 +3021,9 @@ class GalleryWidget(Widget):
 			not tauon.album_dex and playlist.playlist_ids):
 			tauon.reload_albums(quiet=True)
 			self._dex_playlist_id = playlist.uuid_int
+
+	def background(self, tauon: Tauon) -> ColourRGBA | None:
+		return tauon.colours.gallery_background
 
 	def draw(self, tauon: Tauon, x: float, y: float, w: float, h: float, content_rect: tuple[int, int, int, int] | None = None) -> None:
 		gallery_render = tauon.gallery_render
@@ -7579,6 +7631,31 @@ class CustomLayout:
 			dw = dh = side
 		return dx, dy, dw, dh
 
+	def _leaf_padding_fill(self, leaf: Leaf, paint: tuple[float, float, float, float] | None
+			) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int], ColourRGBA] | None:
+		"""(outer, inner, colour) for a padded leaf whose widget has its own
+		background: the padding ring between outer and inner takes that colour,
+		so it doesn't show the layout background. inner is rounded the way the
+		widgets round their rect. None under Candy Factory (the glass is the fill)."""
+		widget = leaf.widget
+		if paint is None or widget is None or leaf.padding <= 0 or self.tauon.aero.active:
+			return None
+		colour = widget.background(self.tauon)
+		if colour is None:
+			return None
+		gui = self.gui
+		cx, cy, cw, ch = (round(v) for v in content_rect(leaf, gui.scale))
+		pad = leaf.padding * gui.scale
+		ix, iy = round(paint[0]), round(paint[1])
+		inner = (ix, iy, round(paint[2]), round(paint[3]))
+		# The ring is the padding around the painted rect (an aspect leaf's
+		# letterbox beyond it stays layout background)
+		ox = max(cx, round(paint[0] - pad))
+		oy = max(cy, round(paint[1] - pad))
+		ox2 = min(cx + cw, round(paint[0] + paint[2] + pad))
+		oy2 = min(cy + ch, round(paint[1] + paint[3] + pad))
+		return (ox, oy, ox2 - ox, oy2 - oy), inner, colour
+
 	def _draw_leaf(self, leaf: Leaf, interactive: bool, tab_border: bool = False) -> None:
 		tauon = self.tauon
 		gui = self.gui
@@ -7602,6 +7679,18 @@ class CustomLayout:
 				"Size too small", ColourRGBA(200, 120, 120, 255), 211)
 		else:
 			dx, dy, dw, dh = paint
+			fill = self._leaf_padding_fill(leaf, paint)
+			if fill is not None:
+				# Strips only: under the art background the colour is translucent,
+				# so it must not stack under the widget's own fill
+				(ox, oy, ow, oh), (ix, iy, iw, ih), colour = fill
+				for rect in (
+						(ox, oy, ow, iy - oy),
+						(ox, iy + ih, ow, oy + oh - iy - ih),
+						(ox, iy, ix - ox, ih),
+						(ix + iw, iy, ox + ow - ix - iw, ih)):
+					if rect[2] > 0 and rect[3] > 0:
+						ddt.rect(rect, colour)
 			if not widget.offscreen:
 				widget.draw(tauon, dx, dy, dw, dh, (cx, cy, cw, ch))
 			else:
@@ -7793,6 +7882,10 @@ class CustomLayout:
 			paint = self._leaf_paint_rect(leaf)
 			if paint is None:
 				continue
+			# A filled padding ring dims itself like the widget, so it is a hole too
+			fill = self._leaf_padding_fill(leaf, paint)
+			if fill is not None:
+				paint = fill[0]
 			sdl3.render_fill_rect(renderer, sdl3.FRect(paint[0], paint[1], paint[2], paint[3]))
 
 		# Tab backgrounds use the same offscreen panel fill as widgets, so they
