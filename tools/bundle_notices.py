@@ -78,13 +78,18 @@ def msys2_owners(root: Path) -> dict[str, Msys2Package]:
 		if not (entry / "desc").is_file() or not (entry / "files").is_file():
 			continue
 		desc = pacman_fields(entry / "desc")
-		name = desc.get("NAME", [entry.name])[0]
+
+		def first(key: str, default: str, desc: dict[str, list[str]] = desc) -> str:
+			# A field can be present with no value, such as an empty %URL%
+			return next(iter(desc.get(key, [])), default)
+
+		name = first("NAME", entry.name)
 		package = Msys2Package(
 			name=name,
-			base=desc.get("BASE", [name])[0],
-			version=desc.get("VERSION", [""])[0],
+			base=first("BASE", name),
+			version=first("VERSION", ""),
 			licence=" AND ".join(value.removeprefix("spdx:") for value in desc.get("LICENSE", [])) or "unknown",
-			url=desc.get("URL", [""])[0],
+			url=first("URL", ""),
 		)
 		for relative in pacman_fields(entry / "files").get("FILES", []):
 			if relative.endswith("/"):
@@ -277,7 +282,12 @@ def unattributed_sources(bundled_sources: set[str]) -> None:
 	"""Warn about copied files from outside the repository, the venv and Homebrew."""
 	known = tuple(path_key(os.path.realpath(path)) + os.sep for path in (REPO_ROOT, sys.prefix))
 	unknown = sorted(
-		source for source in bundled_sources if not source.startswith(known) and KEG_PATTERN.match(source) is None
+		source
+		for source in bundled_sources
+		if not source.startswith(known)
+		and KEG_PATTERN.match(source) is None
+		# Fontconfig's config, installed outside its keg; its library is listed
+		and "/etc/fonts/" not in source
 	)
 	if unknown:
 		warn(f"{len(unknown)} bundled files have no notice, e.g. {', '.join(unknown[:10])}")
