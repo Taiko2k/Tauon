@@ -103,6 +103,14 @@
 
   <releases>
 
+    <release version="15.1.1" date="2026-12-10">
+      <description>
+        <ul>
+          <li>Fixed crash on startup when loading radio playlists from older versions</li>
+        </ul>
+      </description>
+    </release>
+
     <release version="15.1.0" date="2026-12-08">
       <description>
         <ul>

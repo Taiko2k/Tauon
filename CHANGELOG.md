@@ -3,6 +3,11 @@ Changelog
 ---------
 
 
+### v15.1.1
+
+ - Fixed crash on startup when loading radio playlists from older versions
+ - Fixed media keys and media controls on Windows
+
 ### v15.1.0
 
  - Added atm.rip album art upload for Discord rich presence
