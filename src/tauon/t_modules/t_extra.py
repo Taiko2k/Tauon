@@ -1544,6 +1544,15 @@ def filename_to_metadata(filename: str) -> tuple[str, str]:
 	return artist, title
 
 
+# "feat", "ft." or "featuring" as a word, so names like "Defeater" stay whole
+_FEATURED = re.compile(r"[\s(\[](?:feat\b|featuring\b|ft\.)", re.IGNORECASE)
+
+
+def strip_featured(artist: str) -> str:
+	"""Artist text before any featured-artist credit."""
+	return _FEATURED.split(artist, maxsplit=1)[0].strip()
+
+
 def get_artist_strip_feat(track_object: TrackClass) -> str:
 	artist_name = track_object.artist  # .lower()
 	if track_object.artists:
@@ -1579,7 +1588,7 @@ def get_artist_safe(track: TrackClass | None) -> str:
 		if artists:
 			artist = artists[0]
 		artist = filename_safe(artist)
-		artist = artist.split("feat")[0]
+		artist = strip_featured(artist)
 		artist = artist.split(", ")[0]
 		return artist.split("; ")[0]
 	return ""
@@ -1599,8 +1608,8 @@ def get_first_artist(artist: str) -> str:
 def get_split_artists(track: TrackClass) -> list[str]:
 	if track.artists is not None:
 		return track.artists
-	artist = track.artist.split("feat")[0].strip()
-	return re.split(r"; |, |& ", artist)
+	artist = strip_featured(track.artist)
+	return [name for name in (part.strip() for part in re.split(r"[;,&] ", artist)) if name]
 
 
 def apply_scrobble_counts(
@@ -1741,9 +1750,8 @@ def seconds_to_day_hms(seconds: float, s_day: float, s_days: float) -> str:
 	hours, seconds = divmod(seconds, 3600)
 	minutes, seconds = divmod(seconds, 60)
 
-	if days == 1:
-		return f"{int(days)!s} {s_day}, {int(hours)!s}:{int(minutes)!s}:{int(seconds)!s}"
-	return f"{int(days)!s} {s_days}, {int(hours)!s}:{str(int(minutes)).zfill(2)}:{str(int(seconds)).zfill(2)}"
+	unit = s_day if days == 1 else s_days
+	return f"{int(days)} {unit}, {int(hours)}:{int(minutes):02}:{int(seconds):02}"
 
 
 def shooter(func: Callable[..., None], args: tuple = ()) -> None:

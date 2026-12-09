@@ -369,6 +369,16 @@ class TrackFile:
 			next(self._label_values[name] for name in ("label", "organization", "publisher") if name in self._label_values)
 		)
 
+	def split_number_totals(self) -> None:
+		"""Split "3/12" style track and disc numbers when no separate total was tagged."""
+		for number, total in (("track_number", "track_total"), ("disc_number", "disc_total")):
+			value = getattr(self, number)
+			if "/" in value:
+				head, tail = (part.strip() for part in value.split("/", 1))
+				setattr(self, number, head)
+				if not getattr(self, total):
+					setattr(self, total, tail)
+
 	def set_vorbis_lyrics(self, key: str, value: bytes) -> None:
 		lyrics = value.decode("utf-8")
 		if key == "unsyncedlyrics":
@@ -694,6 +704,7 @@ class Flac(TrackFile):
 		artists_tag: list[str] = []
 		genres: list[str] = []
 		odat = ""
+		description = ""
 
 		for i in range(fields):
 			buffer = f.read(4)
@@ -734,6 +745,9 @@ class Flac(TrackFile):
 							odat = b.decode("utf-8")
 					elif a == "comment":
 						self.comment = b.decode("utf-8")
+					elif a == "description":
+						# Written by FFmpeg and some taggers; COMMENT wins
+						description = b.decode("utf-8")
 					elif a == "album":
 						self.album = b.decode("utf-8")
 					elif a == "title":
@@ -800,6 +814,9 @@ class Flac(TrackFile):
 			if len(genres) > 1:
 				self.genres = genres
 		process_odat(self, odat)
+		if not self.comment:
+			self.comment = description
+		self.split_number_totals()
 
 	def read_seek_table(self, f: BufferedReader) -> None:
 		f.read(10)
@@ -977,6 +994,7 @@ class Opus(TrackFile):
 		artists_tag: list[str] = []
 		genres: list[str] = []
 		odat = ""
+		description = ""
 
 		for i in range(number):
 			s = v.read(4)
@@ -1019,6 +1037,9 @@ class Opus(TrackFile):
 							odat = b.decode("utf-8")
 					elif a == "comment":
 						self.comment = b.decode("utf-8")
+					elif a == "description":
+						# Written by FFmpeg and some taggers; COMMENT wins
+						description = b.decode("utf-8")
 					elif a == "album":
 						self.album = b.decode("utf-8")
 					elif a == "title":
@@ -1090,6 +1111,9 @@ class Opus(TrackFile):
 			if len(genres) > 1:
 				self.genres = genres
 		process_odat(self, odat)
+		if not self.comment:
+			self.comment = description
+		self.split_number_totals()
 
 		# Find the last Ogg page from end of file to get track length
 		f.seek(-1, 2)
@@ -1243,7 +1267,7 @@ class Ape(TrackFile):
 					else:
 						self.track_number = value
 
-				elif key == "year":
+				elif key == "year" or (key == "date" and not self.date):  # FFmpeg writes "date"
 					self.date = value
 				elif key in ("originaldate", "originalyear"):
 					odat = value
@@ -1251,7 +1275,7 @@ class Ape(TrackFile):
 					self.album = value
 				elif key == "composer":
 					self.composer = value
-				elif key in ("album artist", "albumartist"):
+				elif key in ("album artist", "albumartist", "album_artist"):
 					album_artists = value.split("\x00")
 				elif key == "albumartists":
 					album_artists_tag = value.split("\x00")
@@ -1409,6 +1433,28 @@ class Ape(TrackFile):
 			logging.info("Tag Scanner: Does not appear to be an APE file")
 
 
+# RIFF INFO ids and the fields they fill; FFmpeg writes the track as IPRT
+RIFF_INFO_FIELDS = {
+	"INAM": "title",
+	"IART": "artist",
+	"IPRD": "album",
+	"IGNR": "genre",
+	"ICRD": "date",
+	"ICMT": "comment",
+	"ITRK": "track_number",
+	"IPRT": "track_number",
+}
+
+
+def riff_info_text(raw: bytes) -> str:
+	"""RIFF INFO text: UTF-8 when it decodes as such, else the Windows code page older tools wrote."""
+	raw = raw.rstrip(b"\x00")
+	try:
+		return raw.decode("utf-8").strip()
+	except UnicodeDecodeError:
+		return raw.decode("cp1252", errors="replace").strip()
+
+
 class Wav(TrackFile):
 	def __init__(self, file: str) -> None:
 		super().__init__()
@@ -1437,17 +1483,10 @@ class Wav(TrackFile):
 					while remain > 0:
 						tag_id = f.read(4).decode()
 						size = int.from_bytes(f.read(4), "little")
-						value = f.read(size)[:-1].decode("unicode_escape")
-						if tag_id == "ITRK":
-							self.track_number = value
-						if tag_id == "IGNR":
-							self.genre = value
-						if tag_id == "IART":
-							self.artist = value
-						if tag_id == "INAM":
-							self.title = value
-						if tag_id == "IPRD":
-							self.album = value
+						value = riff_info_text(f.read(size))
+						field = RIFF_INFO_FIELDS.get(tag_id)
+						if field and value:
+							setattr(self, field, value)
 
 						if size % 2 == 1:
 							size += 1
@@ -1461,6 +1500,7 @@ class Wav(TrackFile):
 						f.seek(remaining_list_bytes, io.SEEK_CUR)
 					if remain % 2 == 1:
 						f.seek(1, io.SEEK_CUR)
+		self.split_number_totals()
 
 		audio = mutagen.wave.WAVE(self.filepath)
 		self.sample_rate = audio.info.sample_rate
@@ -1476,6 +1516,9 @@ class Wav(TrackFile):
 					("album", "TALB"),
 					("genre", "TCON"),
 					("track_number", "TRCK"),
+					("track_total", "TRCK"),
+					("date", "TDRC"),
+					("comment", "COMM"),
 				)
 				if not audio.tags.getall(frame)
 			}
