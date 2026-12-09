@@ -152,7 +152,7 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 )
 from tauon.t_modules.t_draw import FontCatalogue, QuickThumbnail, TDraw, font_family_has_condensed  # noqa: E402
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
-from tauon.t_modules.t_tagsave import DeferredTagWrites, FileInUseError, save_tags_by_replace  # noqa: E402
+from tauon.t_modules.t_tagsave import DeferredTagWrites, OpenFiles  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
 from tauon.t_modules.t_text_input import TextInputFocus, key_text  # noqa: E402
 from tauon.t_modules.t_folder_watch import FolderWatcher, place_new_tracks, settled_folder  # noqa: E402
@@ -1561,7 +1561,7 @@ class StarStore:
 	def write_to_file(self, tr: TrackClass, value: int, notify: bool = True) -> bool:
 		"""Write a rating into the track's file tags. Returns False on failure.
 
-		While Windows has the file open, the write waits in tag_writes and this returns True.
+		While the file is open (playing, or read by FFmpeg), the write waits in tag_writes and this returns True.
 		"""
 		path = tr.fullpath
 
@@ -1569,17 +1569,18 @@ class StarStore:
 			write_file_rating(path, value)
 			self.note_file_rating(tr, value)
 
+		tag_writes = self.tauon.tag_writes
 		try:
-			write()
-		except FileInUseError:
-			self.tauon.tag_writes.add(path, "rating", write)
+			written = tag_writes.run(path, write)
 		except Exception:
 			logging.exception("Failed to write rating to %s", path)
 			if notify:
 				self.tauon.show_message(_("Couldn't write rating to file"), tr.filename, mode="warning")
 			return False
+		if written:
+			tag_writes.discard(path, "rating")
 		else:
-			self.tauon.tag_writes.discard(path, "rating")
+			tag_writes.add(path, "rating", write)
 		return True
 
 	def note_file_rating(self, tr: TrackClass, value: int) -> None:
@@ -8811,7 +8812,8 @@ class Tauon:
 		self.d_click_timer.force_set(10)
 		self.lyrics_check_timer: Timer           = Timer()
 		self.auto_lyrics_retry: dict[int, tuple[int, float]] = {}  # track index -> (failures, monotonic time of next try), this session only
-		self.tag_writes = DeferredTagWrites()  # Tag saves waiting for Windows to release the file
+		self.open_files = OpenFiles()  # Files the player and FFmpeg jobs are reading
+		self.tag_writes = DeferredTagWrites(self.open_files)  # Tag saves waiting for those files to be free
 		self.lyric_txt_checked: set[int]         = set()  # tracks already looked at for a .txt this session
 		self.lyric_fonts: dict[int, float]       = {}  # Scaled lyrics font handles, to the UI scale they were made at
 		self.lyric_sidecar_cache: tuple[int, float, tuple[Path | None, Path | None]] | None = None
@@ -12261,7 +12263,7 @@ class Tauon:
 	def write_lyric_tags(self, track: TrackClass, parts: tuple[bool, ...], loud: bool = False) -> bool:
 		"""Save lyrics into the file's tags, plain (False) and/or synced (True), in one save.
 
-		While Windows has the file open, the save waits in tag_writes and this returns True.
+		While the file is open (playing, or read by FFmpeg), the save waits in tag_writes and this returns True.
 		"""
 		if track.is_network or not track.fullpath:
 			logging.warning(f"Cannot write lyrics to network track {track.artist} - {track.title}")
@@ -12279,11 +12281,7 @@ class Tauon:
 		path = track.fullpath
 		kinds = {False: "lyrics", True: "synced lyrics"}
 		try:
-			save_tags_by_replace(path, edit)
-		except FileInUseError:
-			for synced in parts:
-				part_edit = self.lyric_tags_edit(track, (synced,))
-				self.tag_writes.add(path, kinds[synced], functools.partial(save_tags_by_replace, path, part_edit))
+			written = self.tag_writes.run(path, functools.partial(edit, Path(path)))
 		except Exception:
 			logging.exception("Could not write lyrics to file")
 			if loud:
@@ -12294,10 +12292,15 @@ class Tauon:
 					mode="error"
 				)
 			return False
-		else:
+		if written:
 			for synced in parts:
 				self.tag_writes.discard(path, kinds[synced])
 			logging.info(f"Edited lyrics in the file for {track.artist} - {track.title}")
+		else:
+			# Queued per kind, so a newer plain or synced save replaces just its own
+			for synced in parts:
+				part_edit = self.lyric_tags_edit(track, (synced,))
+				self.tag_writes.add(path, kinds[synced], functools.partial(part_edit, Path(path)))
 		self.lyrics_ren_mini.to_reload = True
 		return True
 
@@ -21938,7 +21941,8 @@ class Tauon:
 		if not self.windows:
 			command = shlex.split(command)
 
-		subprocess.call(command, stdout=subprocess.PIPE, shell=False, startupinfo=startupinfo)
+		with self.open_files.reading(path):
+			subprocess.call(command, stdout=subprocess.PIPE, shell=False, startupinfo=startupinfo)
 
 		logging.info("FFmpeg finished")
 		if codec == "opus" and self.prefs.transcode_opus_as:
@@ -70156,9 +70160,8 @@ def main(holder: Holder) -> None:
 			tauon.gnome.dispatch()
 		tauon.thumbbar.update()
 		if tauon.tag_writes.pending:
-			# Retry tag saves Windows refused, skipping the file the player has open
-			playing = pctl.playing_object() if pctl.playing_state != PlayingState.STOPPED else None
-			tauon.tag_writes.tick((playing.fullpath,) if playing else ())
+			# Retry tag saves held back for files that were open
+			tauon.tag_writes.tick()
 		# bm.get('main')
 		# time.sleep(100)
 

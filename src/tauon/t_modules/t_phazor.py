@@ -49,6 +49,7 @@ import tauon as tauon_package
 from tauon.t_modules.t_enums import PlayerState, PlayingState
 from tauon.t_modules.t_extra import Timer, describe_error, describe_http_status, ffmpeg_input_format, is_cdda_image, shooter, tmp_cache_dir
 from tauon.t_modules.t_replaygain import replaygain_multiplier
+from tauon.t_modules.t_tagsave import OpenFiles
 from tauon.t_modules.t_tidal import is_manifest
 
 if TYPE_CHECKING:
@@ -1956,6 +1957,17 @@ def player4(tauon: Tauon) -> None:
 	loaded_track = None
 	fade_time = 400
 
+	# What PHAzOR has open, so lyric and rating saves wait for it (t_tagsave)
+	open_files = getattr(tauon, "open_files", None)
+	player_paths: tuple[str, ...] = ()
+
+	def note_open(*paths: str) -> None:
+		"""Before PHAzOR opens these files, and with none once it stops. Waits for a tag save in progress."""
+		nonlocal player_paths
+		player_paths = paths
+		if isinstance(open_files, OpenFiles):
+			open_files.set_player(*paths)
+
 	aud = tauon.aud
 
 	aud.config_set_dev_name(prefs.phazor_device_selected.encode())
@@ -2238,6 +2250,7 @@ def player4(tauon: Tauon) -> None:
 			active_timer.set()
 		if active_timer.get() > 7:
 			aud.stop()
+			note_open()
 			aud.phazor_shutdown()
 			break
 
@@ -2391,6 +2404,7 @@ def player4(tauon: Tauon) -> None:
 
 			if command == "startchrome":
 				aud.stop()
+				note_open()
 				if tauon.player4_state == PlayerState.PLAYING:
 					if not chrome_start(loaded_track.index, t=pctl.playing_time):
 						chrome_mode = True
@@ -2414,6 +2428,7 @@ def player4(tauon: Tauon) -> None:
 				set_min_buffer(int(prefs.samplerate * 1.5))
 				if not tauon.radiobox.run_proxy:
 					set_load_net(0)
+					note_open()
 					aud.start(pctl.url.encode(), 0, 0, ctypes.c_float(prepare_replaygain(None)))
 					tauon.player4_state = PlayerState.URL_STREAM
 					player_timer.hit()
@@ -2421,6 +2436,7 @@ def player4(tauon: Tauon) -> None:
 				elif tauon.stream_proxy.wait_for_audio():
 					aud.config_set_feed_samplerate(prefs.samplerate)
 					set_load_net(0)
+					note_open()
 					aud.start(b"RAW FEED", 0, 0, ctypes.c_float(prepare_replaygain(None)))
 					tauon.player4_state = PlayerState.URL_STREAM
 					player_timer.hit()
@@ -2696,6 +2712,7 @@ def player4(tauon: Tauon) -> None:
 
 					# Only complete files get this far, see target_gapless_ready
 					set_load_net(1 if stream_url else 0, kbps=target_object.bitrate)
+					note_open(*player_paths, target_path)
 					aud.next(
 						target_path.encode(),
 						int((pctl.start_time_target + pctl.jump_time) * 1000),
@@ -2818,6 +2835,8 @@ def player4(tauon: Tauon) -> None:
 					loaded_track_streamed = stream_url is not None
 					loaded_track_manifest = manifest_path is not None
 					loaded_track_growing = growing_unfinished = False
+					# The outgoing file was let go at the join
+					note_open(target_path)
 					# Where backend_position() has the new track by now
 					pctl.playing_time = pctl.jump_time + past_join
 				else:
@@ -2841,6 +2860,7 @@ def player4(tauon: Tauon) -> None:
 						tauon.wake()
 					target_growing = set_load_net(
 						1 if stream_url else 0, growing=target_growing, kbps=target_object.bitrate)
+					note_open(target_path)
 					aud.start(
 						target_path.encode(errors="surrogateescape"),
 						int((pctl.start_time_target + pctl.jump_time) * 1000),
@@ -2894,6 +2914,7 @@ def player4(tauon: Tauon) -> None:
 								# 		break
 								logging.info("Retry start file")
 								loaded_track_growing = growing_unfinished = set_load_net(0, growing=target_growing)
+								note_open(target_path)
 								aud.start(
 									target_path.encode(),
 									int((pctl.start_time_target + pctl.jump_time) * 1000),
@@ -2904,6 +2925,7 @@ def player4(tauon: Tauon) -> None:
 								player_timer.set()
 								break
 							aud.stop()
+							note_open()
 							if not gui.message_box:
 								tauon.show_message(_("Error loading track"), mode="warning")
 							error = True
@@ -2913,6 +2935,7 @@ def player4(tauon: Tauon) -> None:
 							if pctl.playerCommandReady and pctl.playerCommand in ("stop", "open"):
 								logging.info("Command received while stream loading, cancel load")
 								aud.stop()
+								note_open()
 								error = True
 								break
 							if buff_timer.get() > 0.25 and gui.buffering is False:
@@ -3028,6 +3051,7 @@ def player4(tauon: Tauon) -> None:
 						loaded_track_growing = growing_unfinished = set_load_net(
 							0, growing=status == 1 and cachement.downloading is loaded_track)
 						download_failed = False
+						note_open(path)
 						aud.start(
 							path.encode(),
 							int((pctl.new_time + pctl.start_time_target) * 1000),
@@ -3082,6 +3106,7 @@ def player4(tauon: Tauon) -> None:
 				pctl.output_compression_active = False
 				pctl.output_compression_reduction_db = 0
 				aud.stop()
+				note_open()
 				time.sleep(0.1)
 				aud.set_volume(int(pctl.output_volume))
 
@@ -3139,6 +3164,7 @@ def player4(tauon: Tauon) -> None:
 					time.sleep((fade_time + 100) / 1000)
 
 				aud.stop()
+				note_open()
 				aud.phazor_shutdown()
 
 				if cachement.audio_cache.exists():

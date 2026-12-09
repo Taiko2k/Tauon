@@ -28,6 +28,7 @@ from contextlib import suppress
 from typing import IO, TYPE_CHECKING, cast
 
 from tauon.t_modules.t_extra import ffmpeg_input_format
+from tauon.t_modules.t_tagsave import reading
 
 if TYPE_CHECKING:
 	from io import BufferedReader
@@ -300,21 +301,23 @@ class WaveformCache:
 			self._scan_file(job)
 
 	def _scan_file(self, job: _Job) -> None:
-		process = subprocess.Popen(
-			self._ffmpeg_command(job),
-			stdin=subprocess.DEVNULL,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.DEVNULL,
-			creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-		)
-		stdout = cast("BufferedReader", process.stdout)
-		try:
-			completed = self._read_pcm(job, stdout)
-		finally:
-			if process.poll() is None:
-				process.kill()
-			stdout.close()
-			process.wait()
+		# Tag saves wait while FFmpeg reads the file
+		with reading(self.tauon, job.source):
+			process = subprocess.Popen(
+				self._ffmpeg_command(job),
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.PIPE,
+				stderr=subprocess.DEVNULL,
+				creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+			)
+			stdout = cast("BufferedReader", process.stdout)
+			try:
+				completed = self._read_pcm(job, stdout)
+			finally:
+				if process.poll() is None:
+					process.kill()
+				stdout.close()
+				process.wait()
 		if not completed:
 			return
 		# FFmpeg can exit 0 after a demux error, so no audio at all is a failure too

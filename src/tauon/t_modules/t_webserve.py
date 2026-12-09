@@ -41,6 +41,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 from tauon.t_modules.t_cast_audio import audio_mime_type
 from tauon.t_modules.t_enums import Backend, PlayingState, StopMode
 from tauon.t_modules.t_extra import Timer, ffmpeg_input_format
+from tauon.t_modules.t_tagsave import reading
 from tauon.t_modules.t_tidal import is_manifest
 
 try:
@@ -613,7 +614,8 @@ def webserve(
 					self.send_response(404)
 					self.end_headers()
 					return
-				send_file(track.fullpath, audio_mime_type(track.file_ext), self)
+				with reading(tauon, track.fullpath):
+					send_file(track.fullpath, audio_mime_type(track.file_ext), self)
 
 			elif path == "/llapi/poll":
 				self.send_response(200)
@@ -785,53 +787,55 @@ def webserve2(pctl: PlayerCtl, album_art_gen: AlbumArt, tauon: Tauon) -> None:
 				kbps = bitrate or OPUS_DEFAULT_BITRATE_KBPS
 				command.extend(["-c:a", "libopus", "-b:a", f"{kbps}k", "-f", "ogg", "-"])
 
-			try:
-				encoder = subprocess.Popen(
-					command,
-					stdin=subprocess.DEVNULL,
-					stdout=subprocess.PIPE,
-					stderr=subprocess.DEVNULL,
+			# Tag saves wait while FFmpeg reads the file
+			with reading(tauon, source):
+				try:
+					encoder = subprocess.Popen(
+						command,
+						stdin=subprocess.DEVNULL,
+						stdout=subprocess.PIPE,
+						stderr=subprocess.DEVNULL,
+					)
+				except OSError:
+					logging.exception("Failed to start ffmpeg for API audio transcode")
+					self.send_response(500)
+					self.end_headers()
+					self.wfile.write(b"Transcode start failed")
+					return
+
+				if encoder.stdout is None:
+					self.send_response(500)
+					self.end_headers()
+					self.wfile.write(b"Transcode stream unavailable")
+					return
+
+				self.send_response(200)
+				self.send_header("Content-type", "audio/flac" if lossless else "audio/ogg")
+				self.send_header(
+					"Content-Disposition",
+					'attachment; filename="track.flac"' if lossless else 'attachment; filename="track.opus"',
 				)
-			except OSError:
-				logging.exception("Failed to start ffmpeg for API audio transcode")
-				self.send_response(500)
+				self.send_header("Connection", "close")
 				self.end_headers()
-				self.wfile.write(b"Transcode start failed")
-				return
+				self.close_connection = True
 
-			if encoder.stdout is None:
-				self.send_response(500)
-				self.end_headers()
-				self.wfile.write(b"Transcode stream unavailable")
-				return
-
-			self.send_response(200)
-			self.send_header("Content-type", "audio/flac" if lossless else "audio/ogg")
-			self.send_header(
-				"Content-Disposition",
-				'attachment; filename="track.flac"' if lossless else 'attachment; filename="track.opus"',
-			)
-			self.send_header("Connection", "close")
-			self.end_headers()
-			self.close_connection = True
-
-			try:
-				while True:
-					data = encoder.stdout.read(65536)
-					if not data:
-						break
-					self.wfile.write(data)
-			except (BrokenPipeError, ConnectionResetError):
-				pass
-			finally:
-				encoder.stdout.close()
-				if encoder.poll() is None:
-					encoder.terminate()
-					try:
-						encoder.wait(timeout=1)
-					except subprocess.TimeoutExpired:
-						encoder.kill()
-						encoder.wait(timeout=1)
+				try:
+					while True:
+						data = encoder.stdout.read(65536)
+						if not data:
+							break
+						self.wfile.write(data)
+				except (BrokenPipeError, ConnectionResetError):
+					pass
+				finally:
+					encoder.stdout.close()
+					if encoder.poll() is None:
+						encoder.terminate()
+						try:
+							encoder.wait(timeout=1)
+						except subprocess.TimeoutExpired:
+							encoder.kill()
+							encoder.wait(timeout=1)
 
 		def toggle_album_shuffle(self) -> None:
 			pctl.album_shuffle_mode ^= True
@@ -1028,7 +1032,8 @@ def webserve2(pctl: PlayerCtl, album_art_gen: AlbumArt, tauon: Tauon) -> None:
 					elif track.is_cue:
 						self.stream_transcoded_file(track, lossless=True)
 					else:
-						send_file(track.fullpath, audio_mime_type(track.file_ext), self)
+						with reading(tauon, track.fullpath):
+							send_file(track.fullpath, audio_mime_type(track.file_ext), self)
 				else:
 					self.send_response(404)
 					self.end_headers()

@@ -13,6 +13,7 @@ from pychromecast.controllers.media import BaseMediaPlayer, MediaController, Med
 
 from tauon.t_modules.t_cast_audio import CastAudioCache, audio_mime_type, native_cast_mime_type
 from tauon.t_modules.t_extra import shooter
+from tauon.t_modules.t_tagsave import reading
 
 if TYPE_CHECKING:
 	from pychromecast import Chromecast
@@ -254,7 +255,9 @@ class Chrome:
 				cache = self.audio_cache
 				controller = self.media_controller
 				try:
-					cache.prepare(tr, self.tauon.get_ffmpeg())
+					# Tag saves wait while FFmpeg converts the file
+					with reading(self.tauon, tr.fullpath):
+						cache.prepare(tr, self.tauon.get_ffmpeg())
 				except FileNotFoundError:
 					logging.exception("File or FFmpeg unavailable for Chromecast conversion")
 					self.tauon.show_message(
