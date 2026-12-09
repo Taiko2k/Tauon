@@ -15,7 +15,7 @@ def test_showcase_visualizer_renders_radio_without_music_queue(
 	gui = SimpleNamespace(
 		scale=1, panelY=30, panelBY=51, vis_4_colour=None, draw_vis4_top=False,
 		force_showcase_index=-1, spec4_rec=visualizer_rect, vis4_clip=None, message_box=False,
-		timed_lyrics_edit_view=False,
+		timed_lyrics_edit_view=False, playlist_left=0, plw=1200,
 	)
 	colours = SimpleNamespace(
 		lyrics_panel_background=t_main.ColourRGBA(30, 30, 30, 255),
@@ -38,7 +38,8 @@ def test_showcase_visualizer_renders_radio_without_music_queue(
 	showcase.window_size = [1200, 700]
 	showcase.tauon = SimpleNamespace(
 		radiobox=SimpleNamespace(dummy_track=track), search_over=SimpleNamespace(active=False),
-		is_level_zero=Mock(return_value=True), test_auto_lyrics=Mock(),
+		is_level_zero=Mock(return_value=True), test_auto_lyrics=Mock(), aero=SimpleNamespace(active=False),
+		lyric_variants=SimpleNamespace(plain_text=Mock(return_value="")), lyric_switcher=Mock(),
 	)
 	monkeypatch.setattr(t_main, "draw_showcase_art_box", Mock())
 

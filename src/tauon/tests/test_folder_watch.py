@@ -63,6 +63,20 @@ def collect(w: FolderWatcher, timeout: float = 5.0) -> list[tuple[str, str]]:
 	return got
 
 
+def wait_out_setup_events(w: FolderWatcher, timeout: float = 4.0) -> None:
+	"""Drain events macOS FSEvents replays from just before the watch began, until quiet for a settle period."""
+	deadline = time.monotonic() + timeout
+	quiet_since = time.monotonic()
+	while time.monotonic() < deadline:
+		with w.cond:
+			busy = bool(w.pending)
+		if w.take_ready() or busy:
+			quiet_since = time.monotonic()
+		elif time.monotonic() - quiet_since > w.settle + 0.2:
+			return
+		time.sleep(0.05)
+
+
 def test_watcher_reports_after_changes_settle(tmp_path, watcher):
 	root = tmp_path / "music"
 	album = root / "album"
@@ -70,6 +84,7 @@ def test_watcher_reports_after_changes_settle(tmp_path, watcher):
 	(root / "old.flac").write_bytes(b"x")
 	watcher.set_roots([str(root)])
 	assert wait_for(lambda: watcher.watching(str(root)))
+	wait_out_setup_events(watcher)
 
 	start = time.monotonic()
 	(album / "one.flac").write_bytes(b"x")
@@ -92,8 +107,7 @@ def test_watcher_ignores_reads_and_unrelated_files(tmp_path, watcher):
 	(root / "other.flac").write_bytes(b"x")
 	watcher.set_roots([str(root)])
 	assert wait_for(lambda: watcher.watching(str(root)))
-	time.sleep(0.1)
-	watcher.take_ready()
+	wait_out_setup_events(watcher)
 
 	track.read_bytes()  # Playback and tag scans open files
 	(root / "cover.jpg").write_bytes(b"x")

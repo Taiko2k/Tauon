@@ -345,32 +345,34 @@ def test_lrclib_falls_back_to_romanized_japanese_title(monkeypatch: pytest.Monke
 	from http import HTTPStatus  # noqa: PLC0415
 	from tauon.t_modules import t_lyrics  # noqa: PLC0415
 
-	calls: list[dict[str, str]] = []
+	calls: list[tuple[str, dict[str, str]]] = []
+	hit = {
+		"trackName": "Yoru ni Kakeru", "artistName": "YOASOBI", "instrumental": False,
+		"plainLyrics": "夜に駆ける", "syncedLyrics": "[00:01.00]夜に駆ける",
+	}
 
 	class FakeResponse:
-		def __init__(self, status_code: int, payload: dict[str, str]) -> None:
+		def __init__(self, status_code: int, payload: object) -> None:
 			self.status_code = status_code
 			self._payload = payload
 
-		def json(self) -> dict[str, str]:
+		def json(self) -> object:
 			return self._payload
 
-	def fake_get(_url: str, headers: dict[str, str], params: dict[str, str], timeout: int) -> FakeResponse:
+	def fake_get(url: str, headers: dict[str, str], params: dict[str, str], timeout: int) -> FakeResponse:
 		assert headers["User-Agent"] == "Tauon/Test"
-		assert timeout == 10
-		calls.append(dict(params))
-		if params["track_name"] == "yoru ni kakeru":
-			return FakeResponse(HTTPStatus.OK, {"plainLyrics": "夜に駆ける", "syncedLyrics": "[00:01.00]夜に駆ける"})
-		return FakeResponse(HTTPStatus.NOT_FOUND, {})
+		calls.append((url, dict(params)))
+		if url.endswith("/api/search") and params["track_name"] == "yoru ni kakeru":
+			assert timeout == 10
+			return FakeResponse(HTTPStatus.OK, [hit])
+		return FakeResponse(HTTPStatus.NOT_FOUND, {})  # Exact lookup and word-sync search miss
 
 	monkeypatch.setattr(t_lyrics.requests, "get", fake_get)
 	plain, synced = t_lyrics.lrclib("YOASOBI", "夜に駆ける", user_agent="Tauon/Test")
 	assert plain == "夜に駆ける"
 	assert synced == "[00:01.00]夜に駆ける"
-	assert calls == [
-		{"track_name": "夜に駆ける", "artist_name": "YOASOBI"},
-		{"track_name": "yoru ni kakeru", "artist_name": "YOASOBI"},
-	]
+	assert calls[0] == ("https://lrclib.net/api/get", {"track_name": "夜に駆ける", "artist_name": "YOASOBI"})
+	assert calls[1] == ("https://lrclib.net/api/search", {"track_name": "yoru ni kakeru"})
 
 
 def test_kana_reading_replaces_only_words_with_kanji() -> None:

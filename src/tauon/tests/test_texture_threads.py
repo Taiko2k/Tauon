@@ -76,6 +76,7 @@ def make_overlay() -> StyleOverlay:
 	overlay.b_texture = "back"
 	overlay.surface = None
 	overlay.textures_stale = False
+	overlay.window_size = [1200, 700]
 	return overlay
 
 

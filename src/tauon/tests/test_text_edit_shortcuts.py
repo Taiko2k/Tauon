@@ -171,7 +171,7 @@ def quick_box(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple]:
 		fields=SimpleNamespace(add=Mock()),
 		field_menu=SimpleNamespace(active=False, activate=Mock()),
 		animate_monitor_timer=Mock(),
-		set_text_input_area=lambda *args: None,
+		set_text_input_area=lambda *args, **kwargs: None,
 	)
 	box = t_main.TextBox(owner)
 	box.text = "foo bar"

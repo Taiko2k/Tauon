@@ -202,7 +202,7 @@ def test_edited_controls_fit_and_text_is_lowered(editor: tuple, size: tuple[int,
 		field_rect = next(
 			call.args[0] for call in box.ddt.bordered_rect.call_args_list if call.args[0][3] == round(23 * scale)
 		)
-		assert box.boxes["title"].draw.call_args.args[1] == field_rect[1] + round(4 * scale)
+		assert box.boxes["title"].draw.call_args.args[1] == field_rect[1] + field_rect[3] / 2
 	else:
 		box_rect = box.ddt.bordered_rect.call_args_list[-1].args[0]
 		assert box.row_box.draw.call_args.args[1] == box_rect[1] + round(4 * scale)

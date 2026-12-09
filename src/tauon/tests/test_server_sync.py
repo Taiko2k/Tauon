@@ -898,7 +898,7 @@ def run_jellyfin_session(
 	service, _logins, _server = make_login_jellyfin(monkeypatch)
 	service.session_status, service.session_item_id, service.session_last_item = 0, None, None
 	service.session_update_timer = SimpleNamespace(get=lambda: 0, set=lambda: None)
-	service.pctl = SimpleNamespace(playing_object=lambda: None, playing_state=0, playing_time=0.0, player_volume=50)
+	service.pctl = SimpleNamespace(playing_object=lambda: None, playing_state=0, playing_time=0.0, player_volume=50, output_volume=50)
 	sent: list[tuple[str, str, int]] = []
 	monkeypatch.setattr(
 		service, "session_send",

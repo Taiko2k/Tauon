@@ -30,7 +30,7 @@ def make_jellyfin(monkeypatch: pytest.MonkeyPatch, pages: int) -> tuple[Jellyfin
 		show_message=lambda *_args, **_kwargs: None, wake=lambda: None,
 		server_sync=SimpleNamespace(
 			library_cache=lambda _code, _server: None, store_library=lambda code, _cache: stored.append(code)),
-		t_title="Tauon", device="Test", t_version="test",
+		t_title="Tauon", device="Test", t_version="test", rating_job=None,
 	)
 	service = Jellyfin(tauon)
 	service.connected, service.accessToken, service.userId = True, "token", "user"
@@ -181,7 +181,7 @@ def activity_tauon(regen_background: bool) -> SimpleNamespace:
 		jellyfin=SimpleNamespace(scanning=True, cancel_scan=False, scan_total=40), chrome_mode=False, transcode_list=[],
 		lrclib_uploads=[], lastfm=SimpleNamespace(scanning_friends=False, scanning_loves=False, scanning_scrobbles=False),
 		lfm_scrobbler=SimpleNamespace(queue=[]), scrobble_warning_timer=SimpleNamespace(get=lambda: 300),
-		server_sync=SimpleNamespace(stalled=list), listen_alongers={}, regen_background=regen_background)
+		server_sync=SimpleNamespace(stalled=list), listen_alongers={}, regen_background=regen_background, rating_job=None)
 
 
 def test_background_refresh_shows_grey() -> None:

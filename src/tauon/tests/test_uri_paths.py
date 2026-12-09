@@ -99,7 +99,7 @@ def test_paste_keeps_plain_path_and_decodes_uri(monkeypatch: pytest.MonkeyPatch)
 		lambda: f"/run/gvfs/{GVFS_FOLDER}/a.flac\r\nfile:///music/a%20b.flac",
 	)
 	tauon = Tauon.__new__(Tauon)
-	tauon.pctl = SimpleNamespace(multi_playlist=[SimpleNamespace(uuid_int=7)], active_playlist_viewing=0)
+	tauon.pctl = SimpleNamespace(multi_playlist=[SimpleNamespace(uuid_int=7)], active_playlist_viewing=0, cargo=[])
 	tauon.gui = SimpleNamespace(request_frame=Mock(), request_tracklist_redraw=Mock())
 	tauon.load_orders = []
 	tauon.paste()
