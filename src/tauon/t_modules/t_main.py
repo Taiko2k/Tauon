@@ -529,8 +529,8 @@ windows: bool = sys.platform == "win32"
 arch: str = platform.machine()
 win_ver: int = 0
 if sys.platform == "win32":
-	# Windows 11 still reports major version 10
-	win_ver = sys.getwindowsversion().major
+	# Real OS version: .major is 6 when the launcher has no compatibility manifest (#2484). Windows 11 reports 10
+	win_ver = sys.getwindowsversion().platform_version[0]
 	import gi
 	from gi.repository import GLib
 

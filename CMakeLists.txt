@@ -78,6 +78,12 @@ if(WIN32)
 		@ONLY
 	)
 	target_sources(tauon-native PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/tauon.rc" src/tauon_native/windows_drag.cpp)
+	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/tauon.rc" PROPERTIES
+		OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tauon_native/tauon.manifest")
+	if(MSVC)
+		# tauon.rc embeds the manifest; the linker's own would collide with it
+		target_link_options(tauon-native PRIVATE /MANIFEST:NO)
+	endif()
 	target_link_libraries(tauon-native PRIVATE shell32 advapi32 user32 gdi32 ole32 uuid)
 	set_target_properties(tauon-native PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
