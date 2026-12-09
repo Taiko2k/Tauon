@@ -66257,12 +66257,13 @@ def main(holder: Holder) -> None:
 					for d in radioplaylist_jar:
 						nt = RadioPlaylist(**d)
 						bag.radio_playlists.append(nt)
+					for playlist in bag.radio_playlists:
+						for station in playlist.stations:
+							if not hasattr(station, "custom_image"):
+								station.custom_image = ""
 				else:
+					# Still dicts; database_migrate builds RadioPlaylist/RadioStation later
 					bag.radio_playlists = save[165]
-				for playlist in bag.radio_playlists:
-					for station in playlist.stations:
-						if not hasattr(station, "custom_image"):
-							station.custom_image = ""
 			if len(save) > 166 and save[166] is not None:
 				bag.radio_playlist_viewing = save[166]
 			if len(save) > 167 and save[167] is not None:
