@@ -1953,6 +1953,17 @@ def player4(tauon: Tauon) -> None:
 	# fmt:on
 	logging.debug("Starting PHAzOR backend…")
 
+	# Startup step times, to find what delays the first track after launch.
+	# Wall time far above this thread's CPU time means it was waiting (I/O, a lock or the GIL).
+	startup_wall = time.monotonic()
+	startup_cpu = time.thread_time()
+	startup_steps: list[str] = []
+
+	def startup_step(name: str) -> None:
+		wall = (time.monotonic() - startup_wall) * 1000
+		cpu = (time.thread_time() - startup_cpu) * 1000
+		startup_steps.append(f"{name} {wall:.0f} ms (cpu {cpu:.0f})")
+
 	player_timer = Timer()
 	loaded_track = None
 	fade_time = 400
@@ -1973,6 +1984,7 @@ def player4(tauon: Tauon) -> None:
 	aud.config_set_dev_name(prefs.phazor_device_selected.encode())
 
 	aud.init()
+	startup_step("init")
 	set_speed = getattr(aud, "set_playback_speed", None)
 	pctl.playback_speed_supported = set_speed is not None
 	applied_speed = 1.0
@@ -2066,9 +2078,12 @@ def player4(tauon: Tauon) -> None:
 	aud.get_level_peak_r.restype = ctypes.c_float
 
 	active_timer = Timer()
+	startup_step("bindings")
 
 	scan_device()
+	startup_step("scan_device")
 	ff_run = FFRun(tauon)
+	startup_step("FFRun")
 
 	if sys.platform == "win32":
 		FUNCTYPE = WINFUNCTYPE
@@ -2079,9 +2094,11 @@ def player4(tauon: Tauon) -> None:
 	close_callback = FUNCTYPE(c_void_p)(ff_run.close)
 	device_unavailable_callback = FUNCTYPE(c_void_p)(pause_when_device_unavailable)
 	aud.set_callbacks(start_callback, read_callback, close_callback, device_unavailable_callback)
+	startup_step("set_callbacks")
 
 	cachement = tauon.cachement
 	feeder = StreamFeeder(tauon, aud)
+	startup_step("StreamFeeder")
 	tauon.stream_feeder = feeder  # the console graph reads download stats from here
 	stream_unsupported: set[int] = set()  # tracks that failed direct streaming this session
 	# Track whose stream failed for lack of a connection: its next open goes
@@ -2228,6 +2245,10 @@ def player4(tauon: Tauon) -> None:
 
 	set_config()
 	set_native_output_compressor()
+	startup_step("set_config")
+	logging.debug(f"PHAzOR startup: {', '.join(startup_steps)}")
+	# Loop passes until the first command, reported with it
+	startup_passes: int | None = 0
 
 	stall_timer = Timer()
 	wall_timer = Timer()
@@ -2244,6 +2265,8 @@ def player4(tauon: Tauon) -> None:
 	while True:
 		# logging.error(aud.print_status())
 		time.sleep(0.016)
+		if startup_passes is not None:
+			startup_passes += 1
 		if tauon.player4_state == PlayerState.PAUSED:
 			time.sleep(0.05)
 		if tauon.player4_state != PlayerState.STOPPED or tauon.chrome_mode or holding_place:
@@ -2393,6 +2416,11 @@ def player4(tauon: Tauon) -> None:
 		if pctl.playerCommandReady:
 			command = pctl.playerCommand
 			subcommand = pctl.playerSubCommand
+			if startup_passes is not None:
+				logging.debug(
+					f"PHAzOR first command '{command}' at {(time.monotonic() - startup_wall) * 1000:.0f} ms "
+					f"(cpu {(time.thread_time() - startup_cpu) * 1000:.0f}), after {startup_passes} loop passes")
+				startup_passes = None
 			if command in ("open", "pauseoff", "stop", "runstop", "url", "unload"):
 				if holding_place and gui.message_box and gui.message_text == lost_connection_title:
 					# Acted on, so it needn't stay up
