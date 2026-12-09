@@ -838,3 +838,22 @@ def test_album_can_still_drop_before_group_from_above(monkeypatch: pytest.Monkey
 	box.inp.mouse_position = [100, 29]
 	box.draw(0, 0, 300, 600)
 	assert box.pctl.force_queue == [dragged, album]
+
+
+
+def test_skipping_a_stale_queue_entry_keeps_end_for_the_notification() -> None:
+	box, _album = make_queue()
+	pctl = box.pctl
+	pctl.random_mode = pctl.repeat_mode = pctl.album_repeat_mode = pctl.album_shuffle_mode = False
+	pctl.prefs.playback_follow_cursor = pctl.prefs.true_shuffle = pctl.prefs.album_shuffle_lock_mode = False
+	pctl.selected_in_playlist = 0
+	pctl.shuffle_pools = {}
+	pctl.track_queue = [1]
+	pctl.queue_step = 0
+	# Queued album whose track has since left the playlist: it's dropped and advance runs again
+	pctl.force_queue = [queue_item_gen(9, 0, 100, QueueType.ALBUM)]
+	pctl.master_library[9] = SimpleNamespace(index=9, parent_folder_path="gone", length=60, skips=0)
+	pctl.advance(quiet=True, end=True)
+	assert pctl.force_queue == []
+	assert pctl.track_queue[-1] == 2
+	pctl.tauon.notify_song.assert_called_once()

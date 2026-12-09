@@ -260,3 +260,17 @@ def test_rating_waits_while_file_is_open(make_audio: Callable) -> None:
 	assert track.FMPS_Rating == 0.8
 	assert track.POPM is None
 	tauon.show_message.assert_not_called()
+
+
+def test_non_latin_mp3_lyrics_keep_the_id3v1_tag(make_audio: Callable) -> None:
+	path = make_audio("mp3")
+	tags = mutagen.id3.ID3(path)
+	tags.add(mutagen.id3.TIT2(encoding=3, text="Title"))
+	tags.save(path, v1=2)
+	track = lyric_track(path, "MP3")
+	track.lyrics = "歌詞"
+	assert t_main.Tauon.write_lyric_tags(lyric_tauon(), track, (False,))
+	assert read_lyrics(path) == {"USLT": "歌詞"}
+	with path.open("rb") as file:
+		file.seek(-128, os.SEEK_END)
+		assert file.read(3) == b"TAG"

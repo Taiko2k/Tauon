@@ -5063,7 +5063,7 @@ class PlayerCtl:
 					if dry:
 						return None
 					del self.force_queue[0]
-					return self.advance(end=end, play=play)
+					return self.advance(quiet=quiet, end=end, play=play)
 				q = queue_album.tracks[0]
 			target_index = q.track_id
 
@@ -5080,7 +5080,7 @@ class PlayerCtl:
 
 						if target_index not in self.playing_playlist():
 							del self.force_queue[0]
-							self.advance()
+							self.advance(quiet=quiet, end=end, play=play)
 							return None
 
 					if dry:
@@ -5135,7 +5135,7 @@ class PlayerCtl:
 								return None
 
 							del self.force_queue[0]
-							self.advance()
+							self.advance(quiet=quiet, end=end, play=play)
 							return None
 
 
@@ -5155,7 +5155,7 @@ class PlayerCtl:
 							return None
 						logging.info("END OF PLAYLIST!")
 						del self.force_queue[0]
-						self.advance()
+						self.advance(quiet=quiet, end=end, play=play)
 						return None
 
 					if dry:
@@ -5201,7 +5201,7 @@ class PlayerCtl:
 						del queue_album.tracks[0]
 					else:
 						del self.force_queue[0]
-					return self.advance(end=end, play=play)
+					return self.advance(quiet=quiet, end=end, play=play)
 
 				if dry:
 					return target_index
@@ -12228,13 +12228,8 @@ class Tauon:
 						frames[0].encoding = 3
 					else:
 						audio.add(mutagen.id3.USLT(encoding=3, text=text))
-				try:
-					"".join(texts).encode("latin1")
-				except UnicodeEncodeError:
-					# An ID3v1 tag can't hold it
-					audio.save(path, v1=0)
-				else:
-					audio.save(path)
+				# UTF-8 USLT holds any text; ID3v1 has no lyrics, so an existing one is kept
+				audio.save(path)
 				return
 			if ext == "FLAC":
 				audio = mutagen.flac.FLAC(path)
@@ -64036,6 +64031,11 @@ def worker1(tauon: Tauon) -> None:
 	active_drop_action: DropImportAction | None = None
 	tauon.added = []
 
+	def cue_index_time(line: str) -> float:
+		"""Seconds of an "INDEX nn mm:ss:ff" line, 75 frames a second."""
+		times = line[9:].split(":")
+		return int(times[0]) * 60 + int(times[1]) + int(times[2]) / 75
+
 	def get_quoted_from_line(line: str) -> str:
 		"""Extract quoted or unquoted string from a line
 
@@ -64131,6 +64131,8 @@ def worker1(tauon: Tauon) -> None:
 
 			cd = []
 			cds = []
+			# Track id -> where a data track after it starts, so the audio ends there (#2481)
+			data_starts: dict[int, float] = {}
 
 			file_name = ""
 			file_path = ""
@@ -64201,6 +64203,18 @@ def worker1(tauon: Tauon) -> None:
 					# "TRACK 01 AUDIO"; data tracks (MODE1/2352, MODE2/2352, ...) of mixed mode discs are skipped (#2481)
 					parts = line.split()
 					if len(parts) < 2 or not parts[1].isdigit() or (len(parts) > 2 and parts[2].upper() != "AUDIO"):
+						# Its sectors would otherwise play as noise at the end of the audio track before it.
+						# INDEX 00 (pregap) comes first when present.
+						data_start = None
+						while i + 1 < len(content):
+							following = content[i + 1].strip()
+							if following.startswith(("TRACK", "FILE ")):
+								break
+							i += 1
+							if data_start is None and following.startswith(("INDEX 00 ", "INDEX 01 ")) and ":" in following:
+								data_start = cue_index_time(following)
+						if data_start is not None and cd and cd[-1].fullpath == file_path:
+							data_starts[cd[-1].index] = data_start
 						continue
 					track_number = int(parts[1])
 
@@ -64247,10 +64261,7 @@ def worker1(tauon: Tauon) -> None:
 						if line.startswith("SONGWRITER"):
 							nt.composer = get_quoted_from_line(line)
 						if line.startswith("INDEX 01 ") and ":" in line:
-							line = line[9:]
-							times = line.split(":")
-							# mm:ss:ff, 75 frames a second
-							nt.start_time = int(times[0]) * 60 + int(times[1]) + int(times[2]) / 75
+							nt.start_time = cue_index_time(line)
 
 					i -= 1
 					cd.append(nt)
@@ -64274,7 +64285,7 @@ def worker1(tauon: Tauon) -> None:
 					if last_end == None:
 						last_end = end_track.length
 
-					track.length = last_end - track.start_time
+					track.length = min(last_end, data_starts.get(track.index, last_end)) - track.start_time
 					track.samplerate = end_track.samplerate
 					track.bitrate = end_track.bitrate
 					track.bit_depth = end_track.bit_depth

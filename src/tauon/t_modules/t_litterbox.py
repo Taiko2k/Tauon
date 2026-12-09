@@ -209,14 +209,14 @@ class LitterboxCache:
 	def _prune_locked(self) -> int:
 		"""Drop links that have expired. Caller holds the lock."""
 		cutoff = time.time() - (RETENTION_S - EXPIRY_MARGIN_S)
-		expired = [d for d, (_, at) in self.entries.items() if at <= cutoff]
+		expired = [d for d, (_url, at) in self.entries.items() if at <= cutoff]
 		for digest in expired:
 			del self.entries[digest]
 
 		# Guard against unbounded growth if retention is ever lengthened
 		if len(self.entries) > CACHE_MAX_ENTRIES:
 			by_age = sorted(self.entries.items(), key=lambda kv: kv[1][1])
-			for digest, _ in by_age[: len(self.entries) - CACHE_MAX_ENTRIES]:
+			for digest, _entry in by_age[: len(self.entries) - CACHE_MAX_ENTRIES]:
 				del self.entries[digest]
 
 		return len(expired)
