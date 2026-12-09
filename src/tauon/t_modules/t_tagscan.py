@@ -1433,7 +1433,7 @@ class Ape(TrackFile):
 			logging.info("Tag Scanner: Does not appear to be an APE file")
 
 
-# RIFF INFO ids and the fields they fill; FFmpeg writes the track as IPRT
+# RIFF INFO ids and the fields they fill
 RIFF_INFO_FIELDS = {
 	"INAM": "title",
 	"IART": "artist",
@@ -1442,7 +1442,6 @@ RIFF_INFO_FIELDS = {
 	"ICRD": "date",
 	"ICMT": "comment",
 	"ITRK": "track_number",
-	"IPRT": "track_number",
 }
 
 
@@ -1464,6 +1463,7 @@ class Wav(TrackFile):
 		if not self.file:
 			self.file = Path(self.filepath).open("rb")
 		f = self.file
+		iprt = ""
 
 		f.read(12)
 
@@ -1487,6 +1487,9 @@ class Wav(TrackFile):
 						field = RIFF_INFO_FIELDS.get(tag_id)
 						if field and value:
 							setattr(self, field, value)
+						elif tag_id == "IPRT" and value:
+							# FFmpeg writes the track here; elsewhere it's a "part", so ITRK wins
+							iprt = value
 
 						if size % 2 == 1:
 							size += 1
@@ -1500,6 +1503,8 @@ class Wav(TrackFile):
 						f.seek(remaining_list_bytes, io.SEEK_CUR)
 					if remain % 2 == 1:
 						f.seek(1, io.SEEK_CUR)
+		if not self.track_number:
+			self.track_number = iprt
 		self.split_number_totals()
 
 		audio = mutagen.wave.WAVE(self.filepath)

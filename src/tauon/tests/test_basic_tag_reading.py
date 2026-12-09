@@ -7,6 +7,7 @@ os.environ["SDL_DISABLE_METADATA"] = "1"
 os.environ["SDL_DOC_GENERATOR"] = "0"
 
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -276,3 +277,24 @@ def test_missing_file_is_marked_not_found(tmp_path: Path) -> None:
 	track = scan(tmp_path / "gone.flac")
 	assert track.found is False
 	assert track.title == ""
+
+
+def riff_wav(path: Path, info: list[tuple[bytes, str]]) -> None:
+	"""Write a short silent WAV with the given RIFF INFO entries, in order."""
+	entries = b""
+	for tag_id, text in info:
+		value = text.encode() + b"\x00"
+		entries += tag_id + struct.pack("<I", len(value)) + value + (b"\x00" if len(value) % 2 else b"")
+	fmt = b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, 8000, 16000, 2, 16)
+	data = b"data" + struct.pack("<I", 1600) + bytes(1600)
+	body = b"WAVE" + fmt + b"LIST" + struct.pack("<I", 4 + len(entries)) + b"INFO" + entries + data
+	path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+
+
+@pytest.mark.parametrize(
+	"info", [[(b"IPRT", "Part 2"), (b"ITRK", "3")], [(b"ITRK", "3"), (b"IPRT", "Part 2")]], ids=["iprt-first", "itrk-first"],
+)
+def test_wav_info_itrk_wins_over_iprt(tmp_path: Path, info: list[tuple[bytes, str]]) -> None:
+	path = tmp_path / "parts.wav"
+	riff_wav(path, info)
+	assert scan(path).track_number == "3"
