@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://tauonmusicbox.rocks/_astro/main-screen.C2kzKk6w_Zwao8B.webp" alt="Tauon music player">
+  <img src="https://tauonmusicbox.rocks/images/main-screen.webp" alt="Tauon music player">
 </p>
 
 ## Features :sparkles:
