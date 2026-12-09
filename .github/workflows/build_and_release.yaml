@@ -248,7 +248,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/projectm
-          key: ${{ runner.os }}-${{ runner.arch }}-projectm-${{ env.PROJECTM_COMMIT }}
+          key: ${{ runner.os }}-${{ runner.arch }}-projectm-${{ env.PROJECTM_COMMIT }}-licences
 
       - name: Build projectM
         if: steps.cache-projectm.outputs.cache-hit != 'true'
@@ -263,6 +263,12 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="${PWD}/build/projectm"
           cmake --build build/projectm-src/build -j3
           cmake --install build/projectm-src/build
+          # Licence files of projectM and the vendored code built into it, kept
+          # with the cached install for the bundle's notices
+          mkdir -p build/projectm/share/licenses/projectm
+          (cd build/projectm-src && find . -path ./build -prune -o -path ./presets -prune -o -type f \
+            \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'unlicense*' \) -print \
+            | tar -cf - -T -) | tar -xf - -C build/projectm/share/licenses/projectm
 
       - name: Assemble relocatable macOS app
         run: |
@@ -437,6 +443,9 @@ jobs:
           fetch fonts/NotoSansCJKjp-Bold.otf          "${noto_cjk}/NotoSansCJKjp-Bold.otf"      e53dcb0dcb2922e45d01aae1ebd2f382bb81d4229b18b6b883bd170678af1f76 # 16MB
           fetch fonts/NotoSansCJKjp-Medium.otf        "${noto_cjk}/NotoSansCJKjp-Medium.otf"    dd523e580e3413c480b2d701bf64e534c20f8419e3cfb6a44c2bdcd8d2a6c052 # 16MB
           fetch fonts/NotoSansCJKjp-Regular.otf       "${noto_cjk}/NotoSansCJKjp-Regular.otf"   68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5 # 16MB
+          # OFL texts from the same commits, which the font licence says must travel with them
+          fetch fonts/LICENSE-NotoSans.txt    https://github.com/notofonts/notofonts.github.io/raw/5c3913063bb189df4edc94b766584dfb4c04a187/fonts/LICENSE f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8
+          fetch fonts/LICENSE-NotoSansCJK.txt https://github.com/notofonts/noto-cjk/raw/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/LICENSE                     6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2
 
       - name: Assemble relocatable Windows app
         shell: msys2 {0}

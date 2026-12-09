@@ -19,6 +19,8 @@ import sysconfig
 from collections import deque
 from pathlib import Path
 
+from bundle_notices import path_key, write_notices
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYTHON_TOOL_PACKAGES = {
 	"-distutils-hack",
@@ -131,6 +133,16 @@ GI_NAMESPACES = (
 )
 
 
+# Where every file copied into the bundle came from, for the licence notices
+BUNDLED_SOURCES: set[str] = set()
+
+
+def copy_file(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> object:
+	# Resolved, so a Homebrew file is found by its keg
+	BUNDLED_SOURCES.add(path_key(os.path.realpath(source)))
+	return shutil.copy2(source, destination)
+
+
 def run(command: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
 	return subprocess.run(command, check=check, capture_output=True, text=True)
 
@@ -145,7 +157,9 @@ def remove_existing(path: Path) -> None:
 def copy_tree(source: Path, destination: Path, *, ignore=None) -> None:
 	if not source.is_dir():
 		return
-	shutil.copytree(source, destination, dirs_exist_ok=True, symlinks=True, ignore=ignore)
+	shutil.copytree(
+		source, destination, dirs_exist_ok=True, symlinks=True, ignore=ignore, copy_function=copy_file
+	)
 
 
 def stdlib_ignore(directory: str, names: list[str]) -> set[str]:
@@ -212,7 +226,7 @@ def copy_optional_file(source: Path, destination: Path, *, executable: bool = Fa
 	if not source.is_file():
 		return False
 	destination.parent.mkdir(parents=True, exist_ok=True)
-	shutil.copy2(source, destination)
+	copy_file(source, destination)
 	if executable:
 		destination.chmod(destination.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 	return True
@@ -330,7 +344,7 @@ def copy_gi_typelibs(destination: Path) -> None:
 		# A copy from a typelib directory may already be there, read-only
 		target = destination / typelib.name
 		target.unlink(missing_ok=True)
-		shutil.copy2(typelib, target)
+		copy_file(typelib, target)
 
 
 def gi_shared_library_names() -> set[str]:
@@ -397,7 +411,7 @@ def copy_gi_shared_libraries(destination: Path) -> None:
 		# GI dlopens the soname, so a Linux copy under the versioned filename is
 		# never found and the host's library loads against the bundled glib
 		target = name if sys.platform.startswith("linux") else source.name
-		shutil.copy2(source, destination / target)
+		copy_file(source, destination / target)
 	if missing:
 		raise RuntimeError(f"unable to locate GI shared libraries: {', '.join(missing)}")
 
@@ -408,7 +422,7 @@ def copy_chromaprint(destination: Path, platform_name: str) -> None:
 		source = locate_shared_library(name, search_directories)
 		if source is not None:
 			destination.mkdir(parents=True, exist_ok=True)
-			shutil.copy2(source, destination / name)
+			copy_file(source, destination / name)
 			return
 	print("warning: Chromaprint was not found; AcoustID lookup will need a system library", file=sys.stderr)
 
@@ -480,7 +494,7 @@ def collect_windows_dependencies(bundle_root: Path) -> None:
 				continue
 			destination = bundle_root / dependency.name
 			if not destination.exists():
-				shutil.copy2(dependency, destination)
+				copy_file(dependency, destination)
 				queue.append(destination)
 
 
@@ -530,7 +544,7 @@ def collect_linux_dependencies(bundle_root: Path, executable: Path, internal_roo
 			seen.add(key)
 			destination = library_directory / dependency_name
 			if not destination.exists():
-				shutil.copy2(dependency, destination)
+				copy_file(dependency, destination)
 				queue.append(destination)
 
 	patchelf = shutil.which("patchelf")
@@ -677,7 +691,7 @@ def collect_macos_dependencies(app_root: Path, executable: Path, frameworks: Pat
 				destination = frameworks / source.name
 				replacement = f"@rpath/{source.name}"
 				if not destination.exists():
-					shutil.copy2(source, destination)
+					copy_file(source, destination)
 			if consumer.resolve() in {source.resolve(), destination.resolve()}:
 				run(["install_name_tool", "-id", replacement, str(consumer)], check=False)
 			else:
@@ -774,7 +788,7 @@ def stage_bundle(arguments: argparse.Namespace) -> Path:
 		python_root = internal_root / "python"
 		frameworks = contents / "Frameworks"
 		executable.parent.mkdir(parents=True, exist_ok=True)
-		shutil.copy2(arguments.native, executable)
+		copy_file(arguments.native, executable)
 		executable.chmod(executable.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 		create_macos_plist(contents, read_version())
 		copy_optional_file(
@@ -792,7 +806,7 @@ def stage_bundle(arguments: argparse.Namespace) -> Path:
 		internal_root = app_root / "_internal"
 		python_root = internal_root / "python"
 		app_root.mkdir(parents=True, exist_ok=True)
-		shutil.copy2(arguments.native, executable)
+		copy_file(arguments.native, executable)
 		executable.chmod(executable.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 	tauon_package = copy_python_runtime(python_root)
@@ -821,6 +835,18 @@ def stage_bundle(arguments: argparse.Namespace) -> Path:
 		collect_linux_dependencies(app_root, executable, internal_root)
 	else:
 		collect_macos_dependencies(app_root, executable, frameworks)
+
+	# Before signing, which seals the macOS bundle's resources
+	write_notices(
+		platform_name=arguments.platform,
+		version=read_version(),
+		notices_root=internal_root if arguments.platform == "macos" else app_root,
+		licences_root=internal_root / "licenses",
+		tauon_package=tauon_package,
+		bundled_sources=BUNDLED_SOURCES,
+		projectm=arguments.projectm,
+	)
+	if arguments.platform == "macos":
 		ad_hoc_sign_macos(app_root)
 
 	return app_root
