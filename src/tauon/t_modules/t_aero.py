@@ -2438,13 +2438,15 @@ class Aero:
 			self.ring("bottom_in", rect, r, hsl(A, 0.9, 0.62, 0.7 * m))
 		self.ring("outer", rect, r, mix(hsl(H, 0.80, 0.28, 0.7), rgba8(0, 0, 0, 0.72), m))
 
-	def tab(self, rect, active: bool, hover: bool) -> None:
+	def tab(self, rect, active: bool, hover: bool, underline: bool = True) -> None:
 		r = self.s(7)
 		x, y, w, h = rect
 		if active:
 			self.shape(rect, r, self.TAB)
 			self.ring("top", rect, r, self.RIM)
 			self.ring("outer", rect, r, self.SEL_EDGE)
+			if not underline:
+				return
 			# Accent underline with its glow
 			ux = x + self.s(12)
 			uw = w - self.s(24)

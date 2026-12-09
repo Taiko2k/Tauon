@@ -7327,6 +7327,13 @@ class CustomLayout:
 		tab_stacks = list(self._iter_visible_tab_stacks(node))
 		if not tab_stacks:
 			return
+		aero = self.tauon.aero
+		if aero.active:
+			# Candy Factory: the tab group already sits on one glass panel, so the
+			# selectors are glass pills on it, drawn straight onto the frame.
+			for tabs in tab_stacks:
+				self._draw_aero_tab_bar(aero, tabs)
+			return
 		left = min(round(tabs.rect[0]) for tabs in tab_stacks)
 		top = min(round(tabs.rect[1]) for tabs in tab_stacks)
 		right = max(round(tabs.rect[0] + tabs.rect[2]) for tabs in tab_stacks)
@@ -7348,6 +7355,38 @@ class CustomLayout:
 			sdl3.set_render_target(renderer, prev)
 
 		sdl3.render_texture(renderer, scratch, area, area)
+
+	def _draw_aero_tab_bar(self, aero, node: TabStack) -> None:
+		"""Candy Factory tab strip: no frame (the glass panel's rims are the
+		border), pill selectors in the skin's tab style, centred in the strip.
+		Pills sit concentric with the panel's rounded top corners. The active pill
+		has no accent underline; the glass pill alone marks it."""
+		n = len(node.children)
+		if n == 0:
+			return
+		ddt = self.ddt
+		pad = aero.s(3)
+		mx, my = self.tauon.inp.mouse_position
+		tab_rects = self._tab_rects(node)
+		for index, (child, rect) in enumerate(zip(node.children, tab_rects)):
+			left, top, tab_w, tab_height = rect
+			self.tauon.fields.add(rect)
+			pl = pad if index == 0 else 0
+			pr = pad if index == n - 1 else 0
+			pill = (left + pl, top + pad, tab_w - pl - pr, tab_height - pad * 2)
+			if pill[2] <= 0 or pill[3] <= 0:
+				continue
+			active = index == node.active
+			hover = left <= mx < left + tab_w and top <= my < top + tab_height
+			aero.tab(pill, active, hover, underline=False)
+			title = self._tab_title(child, index)
+			colour = to_colour(aero.TEXT if active or hover else aero.MUTED)
+			text_w = ddt.get_text_w(title, 12)
+			text_h = ddt.get_text_w(title, 12, height=True)
+			inner = max(0, pill[2] - round(aero.s(20)))
+			text_x = pill[0] + max(round(aero.s(10)), (pill[2] - text_w) // 2)
+			text_y = round(pill[1] + (pill[3] - text_h) / 2)
+			ddt.text((text_x, text_y), title, colour, 12, max_w=inner)
 
 	def _draw_tab_bar_to_target(self, node: TabStack) -> None:
 		"""Draw one tab strip onto the current render target."""
