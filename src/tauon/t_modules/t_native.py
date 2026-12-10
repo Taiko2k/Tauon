@@ -442,6 +442,14 @@ def get_scancode_from_name(name) -> int:
 
 init_subsystem = tauon_native.init_subsystem
 pump_events = tauon_native.pump_events
+# Startup only: pumps events and moves the splash's progress bar (0 to 1)
+loading_progress = tauon_native.loading_progress
+finish_loading = tauon_native.finish_loading
+# Timings saved in the window state so the next launch can pace the bar
+loading_timings = tauon_native.loading_timings
+# Runs callable(*args) on the main thread; for non-SDL work that must stay there
+# (AppKit, signal handlers) while main() loads on the loader thread
+call_on_main = tauon_native.call_on_main
 is_gamepad = tauon_native.is_gamepad
 open_gamepad = tauon_native.open_gamepad
 

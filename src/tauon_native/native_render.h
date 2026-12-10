@@ -21,5 +21,9 @@ int add_native_render_methods(PyObject* module);
 PyObject* native_window_handle(SDL_Window* window);
 PyObject* native_renderer_handle(SDL_Renderer* renderer);
 
+// Create the system cursors ahead of time: some take ~15 ms each on macOS, which
+// would stall the splash's animation when Python asks for them while loading
+void prepare_system_cursors();
+
 // Python may use these but not destroy them
 void set_launcher_owned(SDL_Window* window, SDL_Renderer* renderer);

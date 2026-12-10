@@ -91,6 +91,12 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 from typing import TYPE_CHECKING, Literal
 
+# The splash is up. Loading reports fixed progress per stage, which also
+# pumps events so the window stays responsive
+import tauon_native
+
+tauon_native.loading_progress(0.06)
+
 import certifi
 import musicbrainzngs
 import mutagen
@@ -101,25 +107,34 @@ import mutagen.id3
 import mutagen.mp4
 import mutagen.oggopus
 import mutagen.oggvorbis
+
+tauon_native.loading_progress(0.09)
+
 import requests
 import cairo
 from bs4 import BeautifulSoup
+
+tauon_native.loading_progress(0.12)
+
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
+
+tauon_native.loading_progress(0.14)
+
 from send2trash import send2trash
 from unidecode import unidecode
-
-import tauon_native
 
 import tauon as tauon_package
 from tauon.t_modules import t_image as native_image
 from tauon.t_modules import t_native as sdl3
 
-# The splash is up: keep the window responsive while loading (also below)
-sdl3.pump_events()
+sdl3.loading_progress(0.18)
 
 builtins._ = lambda x: x
 
 from tauon.t_modules import t_tagscan, t_topchart  # noqa: E402
+
+sdl3.loading_progress(0.21)
+
 from tauon.t_modules.t_activity import ActivityPopover  # noqa: E402
 from tauon.t_modules.t_menu_disc import MenuDisc  # noqa: E402
 from tauon.t_modules.t_art_anim import AnimatedArt, fits_texture_budget, frame_at, read_animation  # noqa: E402
@@ -154,6 +169,9 @@ from tauon.t_modules.t_custom import (  # noqa: E402
 	draw_layout_glyph,
 )
 from tauon.t_modules.t_draw import FontCatalogue, QuickThumbnail, TDraw, font_family_has_condensed  # noqa: E402
+
+sdl3.loading_progress(0.23)
+
 from tauon.t_modules.t_tagedit import TagDocument  # noqa: E402
 from tauon.t_modules.t_tagsave import DeferredTagWrites, OpenFiles  # noqa: E402
 from tauon.t_modules.t_tagedit_ui import TransEditBox  # noqa: E402
@@ -268,6 +286,9 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	year_search,
 )
 from tauon.t_modules.t_window_state import WINDOW_STATE_FILENAME, WindowState, serialize_window_state
+
+sdl3.loading_progress(0.25)
+
 from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
 from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
@@ -319,6 +340,9 @@ from tauon.t_modules.t_phazor import (  # noqa: E402
 	phazor_exists,
 	player4,
 )
+
+sdl3.loading_progress(0.27)
+
 from tauon.t_modules.t_playlist_folders import (  # noqa: E402
 	FOLDER_COLOURS,
 	FolderRow,
@@ -396,6 +420,9 @@ from tauon.t_modules.t_ratings import (  # noqa: E402
 	track_rating_file,
 	write_file_rating,
 )
+
+sdl3.loading_progress(0.29)
+
 from tauon.t_modules.t_remote_playlists import RemotePlaylist  # noqa: E402
 from tauon.t_modules.t_macos_blur import MacOSBlur  # noqa: E402
 from tauon.t_modules.t_drag_icon import DragIcon  # noqa: E402
@@ -416,7 +443,7 @@ from tauon.t_modules.t_webserve import (  # noqa: E402
 	webserve2,
 )
 
-sdl3.pump_events()
+sdl3.loading_progress(0.30)
 
 if sys.platform == "linux":
 	import gi
@@ -516,6 +543,7 @@ if TYPE_CHECKING:
 	from PIL.ImageFile import ImageFile
 	from pylast import LibreFMNetwork
 	from websocket import WebSocketApp
+	from collections.abc import Iterator
 
 	from tauon.t_modules.t_bootstrap import Holder
 	from tauon.t_modules.t_dbus import MPRIS, SuspendInhibitor
@@ -528,7 +556,7 @@ if TYPE_CHECKING:
 
 	from tauon.t_modules.t_webserve import ThreadedHTTPServer
 
-sdl3.pump_events()
+sdl3.loading_progress(0.36)
 
 # Detect platform. Branch on sys.platform directly so type checkers can narrow it (#1318)
 macos: bool = sys.platform == "darwin"
@@ -24187,6 +24215,7 @@ class Tauon:
 					position=old_position,
 					aqua_splash=bool(prefs.aero) and splash_ready(self.state_directory),
 					software_renderer=prefs.software_renderer,
+					startup_timings=tuple(sdl3.loading_timings()),
 				)
 				with atomic_save(self.state_directory / WINDOW_STATE_FILENAME, "w") as file:
 					file.write(serialize_window_state(window_state))
@@ -56615,6 +56644,8 @@ except Exception:
 	milky_ready = False
 	milky_error = "PyOpenGL failed to load"
 
+sdl3.loading_progress(0.37)
+
 
 def in_macos_bundle() -> bool:
 	"""Whether this is a macOS app bundle, which loads only its own libraries.
@@ -62323,6 +62354,35 @@ def whicher(target: str, flatpak_mode: bool) -> bool | str | None:
 		logging.exception("Failed to run flatpak-spawn")
 		return False
 
+class ProgressReader:
+	"""File wrapper for pickle.load that reports loading progress by read position."""
+
+	def __init__(self, file: io.BufferedReader, start: float, end: float) -> None:
+		self.file = file
+		self.size = max(1, os.fstat(file.fileno()).st_size)
+		self.start = start
+		self.end = end
+
+	def report(self) -> None:
+		sdl3.loading_progress(self.start + (self.end - self.start) * self.file.tell() / self.size)
+
+	# The C unpickler prefetches with peek, then consumes with read
+	def peek(self, size: int = 0) -> bytes:
+		return self.file.peek(size)
+
+	def read(self, size: int = -1) -> bytes:
+		data = self.file.read(size)
+		self.report()
+		return data
+
+	def readinto(self, buffer: bytearray | memoryview) -> int:
+		count = self.file.readinto(buffer)
+		self.report()
+		return count
+
+	def readline(self) -> bytes:
+		return self.file.readline()
+
 def asset_loader(
 	bag: Bag, loaded_asset_dc: dict[str, WhiteModImageAsset | LoadImageAsset], name: str, mod: bool = False,
 ) -> WhiteModImageAsset | LoadImageAsset:
@@ -65237,7 +65297,8 @@ def menu_is_open() -> bool:
 #	mode_menu             = tauon.mode_menu
 #	extra_menu            = tauon.extra_menu
 
-def main(holder: Holder) -> None:
+def main(holder: Holder) -> Iterator[None]:
+	"""Load on the loader thread up to the yield, then run the main loop on the main thread"""
 	global milky_ready
 	global milky_error
 
@@ -65267,6 +65328,7 @@ def main(holder: Holder) -> None:
 	dev_mode               = holder.dev_mode
 	log                    = holder.log
 	portable_mode          = holder.portable_mode
+	sdl3.loading_progress(0.38)
 	logging.info(f"Window size: {window_size}; Logical size: {logical_size}")
 	renderer_name = get_renderer_name(renderer)
 	if renderer_name is not None:
@@ -65887,7 +65949,7 @@ def main(holder: Holder) -> None:
 	# Pre-v81 Last.fm/Libre.fm network switch, applied by the v81 migration.
 	legacy_use_libre_fm = False
 	state_loaded = False
-	sdl3.pump_events()
+	sdl3.loading_progress(0.42)
 	for t in range(2):
 		#	 os.path.getsize(user_directory / "state.p") < 100
 		try:
@@ -65895,14 +65957,14 @@ def main(holder: Holder) -> None:
 				if not state_path1.is_file():
 					continue
 				with state_path1.open("rb") as file:
-					save = pickle.load(file)
+					save = pickle.load(ProgressReader(file, 0.42, 0.50))
 			if t == 1:
 				if not state_path2.is_file():
 					logging.warning("State database file is missing, first run? Will create one anew!")
 					break
 				logging.warning("Loading backup state.p!")
 				with state_path2.open("rb") as file:
-					save = pickle.load(file)
+					save = pickle.load(ProgressReader(file, 0.42, 0.50))
 
 			# def tt():
 			#	 while True:
@@ -65910,6 +65972,7 @@ def main(holder: Holder) -> None:
 			#		 time.sleep(0.01)
 			# shooter(tt)
 
+			sdl3.loading_progress(0.50)
 			db_version = save[17]
 			if db_version != latest_db_version:
 				if db_version > latest_db_version:
@@ -66255,7 +66318,10 @@ def main(holder: Holder) -> None:
 			if len(save) > 162 and save[162] is not None:
 				trackclass_jar = save[162]
 				collect_legacy_misc = 0 < db_version <= 78  # noqa: PLR2004
-				for d in trackclass_jar:
+				track_total = max(1, len(trackclass_jar))
+				for track_number, d in enumerate(trackclass_jar):
+					if track_number % 2000 == 0:
+						sdl3.loading_progress(0.50 + 0.08 * track_number / track_total)
 					nt = TrackClass()
 					for k, v in d.items():
 						try:
@@ -66424,7 +66490,7 @@ def main(holder: Holder) -> None:
 	if 0 < db_version < 80:
 		backup_state_before_repair(user_directory)
 
-	sdl3.pump_events()
+	sdl3.loading_progress(0.58)
 	core_timer = Timer()
 	core_timer.set()
 	logging.info(f"Database loaded in {round(perf_timer.get(), 3)} seconds.")
@@ -66470,7 +66536,7 @@ def main(holder: Holder) -> None:
 		bag.download_directories.append(str(music_directory))
 
 	load_prefs(bag)
-	sdl3.pump_events()
+	sdl3.loading_progress(0.61)
 	show_upgrade_splash = False
 	if NagBox.ENABLED and prefs.release_splash_version != NagBox.SPLASH_VERSION:
 		show_upgrade_splash = db_version > 0
@@ -66506,9 +66572,6 @@ def main(holder: Holder) -> None:
 	# sss = SDL_SysWMinfo()
 	# SDL_GetWindowWMInfo(t_window, sss)
 
-	if prefs.use_gamepad:
-		sdl3.init_subsystem(sdl3.SDL_INIT_GAMEPAD)
-
 	if bag.windows and win_ver >= 10:
 		#logging.info(sss.info.win.window)
 		# CMake installs it into the tauon package; editable installs list that directory in __path__ too
@@ -66536,7 +66599,8 @@ def main(holder: Holder) -> None:
 					tauon.wake()
 
 				close_callback = ctypes.WINFUNCTYPE(ctypes.c_void_p, ctypes.c_int)(SMTC_button_callback)
-				bag.smtc = bag.sm.init(close_callback) == 0
+				# Set up beside the window, on the main thread
+				bag.smtc = sdl3.call_on_main(bag.sm.init, close_callback) == 0
 			except Exception:
 				logging.exception("Failed to load TauonSMTC.dll - Media keys will not work!")
 		else:
@@ -66697,9 +66761,9 @@ def main(holder: Holder) -> None:
 		clear_icon_cache(bag.dirs.scaled_asset_directory)
 
 	auto_scale(bag, t_window)
-	sdl3.pump_events()
+	sdl3.loading_progress(0.63)
 	scale_assets(tauon, bag, gui, prefs.scale_want)
-	sdl3.pump_events()
+	sdl3.loading_progress(0.67)
 	tauon.update_window_minimum_size()
 
 	# The saved scan queue unpickles as copies; scan the library's own tracks instead.
@@ -66712,7 +66776,8 @@ def main(holder: Holder) -> None:
 	tauon.import_resorts[:] = import_resorts
 	tauon.search_string_cache     = search_string_cache
 	tauon.search_dia_string_cache = search_dia_string_cache
-	signal.signal(signal.SIGINT, tauon.signal_handler)
+	# Python only installs signal handlers from the main thread
+	sdl3.call_on_main(signal.signal, signal.SIGINT, tauon.signal_handler)
 	pctl = tauon.pctl
 	try:
 		pctl.stop_mode = StopMode(bag.loaded_stop_mode)
@@ -66770,6 +66835,7 @@ def main(holder: Holder) -> None:
 			logging.exception("Unknown error loading album-star.p file")
 	else:
 		logging.warning("Album star database file is missing, first run? Will create one anew!")
+	sdl3.loading_progress(0.69)
 
 	# Run upgrades if we're behind the current DB standard
 	if db_version > 0 and db_version < latest_db_version:
@@ -66797,7 +66863,7 @@ def main(holder: Holder) -> None:
 			)
 			# Immediately write down migrations to prevent later crashes from throwing things out of alignment
 			tauon.save_state()
-			sdl3.pump_events()
+			sdl3.loading_progress(0.71)
 		except ValueError:
 			logging.exception("That should not happen")
 			sys.exit(42)
@@ -66926,9 +66992,9 @@ def main(holder: Holder) -> None:
 	ddt.scale = gui.scale
 	ddt.force_subpixel_text = prefs.force_subpixel_text
 
-	sdl3.pump_events()
+	sdl3.loading_progress(0.72)
 	tauon.prime_fonts()
-	sdl3.pump_events()
+	sdl3.loading_progress(0.76)
 
 	text_box_canvas_rect = sdl3.FRect(0, 0, round(2000 * gui.scale), round(40 * gui.scale))
 	text_box_canvas_hide_rect = sdl3.FRect(0, 0, round(2000 * gui.scale), round(40 * gui.scale))
@@ -67552,6 +67618,7 @@ def main(holder: Holder) -> None:
 
 	tauon.radio_tab_menu.add(MenuItem(_("Rename"), tauon.rename_playlist, pass_ref=True, hint="Ctrl+R"))
 
+	sdl3.loading_progress(0.79)
 	lock_asset = asset_loader(bag, bag.loaded_asset_dc, "lock.png", True)
 	lock_icon = MenuIcon(lock_asset)
 	lock_icon.base_asset_mod = asset_loader(bag, bag.loaded_asset_dc, "unlock.png", True)
@@ -68262,6 +68329,7 @@ def main(holder: Holder) -> None:
 			target=webserve, args=[pctl, prefs, gui, tauon.album_art_gen, str(tauon.install_directory), tauon.strings, tauon])
 		webThread.daemon = True
 		webThread.start()
+	sdl3.loading_progress(0.83)
 
 	try:
 		sdl3.start_ipc_server(remote_command_handler(tauon))
@@ -68411,8 +68479,8 @@ def main(holder: Holder) -> None:
 	if pctl.pl_to_id(pctl.active_playlist_viewing) in gui.gallery_positions:
 		tauon.restore_gallery_position(gui.gallery_positions[pctl.pl_to_id(pctl.active_playlist_viewing)])
 
-	for playlist in pctl.multi_playlist:
-		sdl3.pump_events()
+	for playlist_index, playlist in enumerate(pctl.multi_playlist):
+		sdl3.loading_progress(0.85 + 0.08 * playlist_index / len(pctl.multi_playlist))
 		pctl.try_reload_playlist_from_file(playlist, False)
 		if playlist.auto_scan:
 			tauon.rescan_playlist_folders(playlist)
@@ -68439,8 +68507,11 @@ def main(holder: Holder) -> None:
 		except Exception:
 			logging.exception("Failed to initialise macOS menubar support.")
 		else:
-			tauon.macos_menu_bar = MacMenuBar(tauon)
-			tauon.macos_menu_bar.install()
+			# AppKit only works on the main thread
+			def install_menu_bar() -> None:
+				tauon.macos_menu_bar = MacMenuBar(tauon)
+				tauon.macos_menu_bar.install()
+			sdl3.call_on_main(install_menu_bar)
 
 	# pctl.switch_playlist(len(pctl.multi_playlist) - 1)
 
@@ -70166,13 +70237,21 @@ def main(holder: Holder) -> None:
 	render_heartbeat_timer = Timer()
 	loop_pace_timer = Timer()
 
-	sdl3.pump_events()
+	sdl3.loading_progress(0.96)
 	tauon.set_tray_icons()
 	if prefs.use_tray or "--tray" in sys.argv:
 		tauon.show_tray()
 
 	if (prefs.start_in_tray and prefs.use_tray) or "--tray" in sys.argv:
 		tauon.min_to_tray()
+
+	sdl3.loading_progress(1.0)
+	# Hand over to the main thread (see __main__.main) for the main loop
+	yield
+	sdl3.finish_loading()
+	# Device enumeration stalls the main thread for tens of ms, so not while the splash animates
+	if prefs.use_gamepad:
+		sdl3.init_subsystem(sdl3.SDL_INIT_GAMEPAD)
 
 	while pctl.running:
 		# Pace the loop to the display refresh rate: sleep off whatever part of

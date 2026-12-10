@@ -12,13 +12,17 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cerrno>
 #include <charconv>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -29,6 +33,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -77,6 +82,8 @@ struct WindowState {
 	bool aqua_splash = false;
 	// Use SDL's software renderer instead of OpenGL (#2471)
 	bool software_renderer = false;
+	// Startup progress against time from earlier launches: (progress, milliseconds) pairs
+	std::vector<std::pair<float, float>> startup_timings;
 	// False when there was no valid saved state, i.e. the first launch
 	bool from_file = false;
 };
@@ -113,6 +120,15 @@ struct NativeState {
 	bool sdl_initialised = false;
 	bool hidden = false;
 	bool portable = false;
+	// The splash, kept until Python finishes loading so progress can redraw it
+	bool loading = false;
+	SDL_Texture* loading_splash = nullptr;
+	// The splash rendered at the window's size, so a frame is one copy plus the bar
+	SDL_Texture* loading_background = nullptr;
+	int loading_background_w = 0;
+	int loading_background_h = 0;
+	std::uint32_t loading_seed = 0;
+	std::uint64_t loading_drawn_at = 0;
 #if defined(_WIN32)
 	HANDLE instance_lock_handle = INVALID_HANDLE_VALUE;
 #else
@@ -800,6 +816,73 @@ bool parse_json_position(const std::string& document, std::optional<std::pair<in
 	return true;
 }
 
+// A flat array of numbers; false if the key is present but malformed
+bool parse_json_number_array(const std::string& document, std::string_view key, std::vector<double>& values) {
+	values.clear();
+	const std::optional<std::size_t> position = json_value_position(document, key);
+	if (!position) {
+		return true;
+	}
+	std::size_t cursor = *position;
+	if (cursor >= document.size() || document[cursor] != '[') {
+		return false;
+	}
+	++cursor;
+	const auto skip_space = [&]() {
+		while (cursor < document.size() && std::isspace(static_cast<unsigned char>(document[cursor])) != 0) {
+			++cursor;
+		}
+	};
+	skip_space();
+	if (cursor < document.size() && document[cursor] == ']') {
+		return true;
+	}
+	while (cursor < document.size()) {
+		errno = 0;
+		char* end = nullptr;
+		const double value = std::strtod(document.c_str() + cursor, &end);
+		if (errno != 0 || end == document.c_str() + cursor || !std::isfinite(value)) {
+			values.clear();
+			return false;
+		}
+		values.push_back(value);
+		cursor = static_cast<std::size_t>(end - document.c_str());
+		skip_space();
+		if (cursor < document.size() && document[cursor] == ']') {
+			return true;
+		}
+		if (cursor >= document.size() || document[cursor] != ',') {
+			break;
+		}
+		++cursor;
+		skip_space();
+	}
+	values.clear();
+	return false;
+}
+
+// Pairs running from (0, 0) to (1, total) with neither coordinate going backwards
+std::vector<std::pair<float, float>> valid_startup_timings(const std::vector<double>& flat) {
+	std::vector<std::pair<float, float>> timings;
+	if (flat.size() < 4 || flat.size() % 2 != 0 || flat.size() > 2048) {
+		return timings;
+	}
+	for (std::size_t index = 0; index < flat.size(); index += 2) {
+		const auto progress = static_cast<float>(flat[index]);
+		const auto ms = static_cast<float>(flat[index + 1]);
+		if (progress < 0.0f || progress > 1.0f || ms < 0.0f ||
+			(!timings.empty() && (progress < timings.back().first || ms < timings.back().second))) {
+			return {};
+		}
+		timings.emplace_back(progress, ms);
+	}
+	if (timings.front().first != 0.0f || timings.back().first != 1.0f || timings.back().second < 50.0f ||
+		timings.back().second > 600000.0f) {
+		return {};
+	}
+	return timings;
+}
+
 WindowState load_window_state(const std::filesystem::path& path) {
 	WindowState state;
 	std::ifstream file(path);
@@ -829,6 +912,11 @@ WindowState load_window_state(const std::filesystem::path& path) {
 	if (!valid) {
 		std::cerr << "Tauon: ignoring invalid window state file: " << path << '\n';
 		return WindowState{};
+	}
+	// Timings only shape the loading bar, so bad ones are dropped rather than failing the file
+	std::vector<double> timings;
+	if (parse_json_number_array(document, "startup_timings", timings)) {
+		state.startup_timings = valid_startup_timings(timings);
 	}
 	state.from_file = true;
 	return state;
@@ -978,7 +1066,6 @@ public:
 				indices_.data(), static_cast<int>(indices_.size())
 			);
 		}
-		SDL_RenderPresent(renderer_);
 	}
 
 private:
@@ -1196,26 +1283,296 @@ SDL_Texture* load_aqua_splash(SDL_Renderer* renderer, const std::filesystem::pat
 	return texture;
 }
 
-void draw_loading_screen(
-	SDL_Renderer* renderer, SDL_Window* window, double scale, std::uint32_t seed, SDL_Texture* splash
-) {
-	int width = 0;
-	int height = 0;
-	SDL_GetWindowSizeInPixels(window, &width, &height);
+// A thin bar near the bottom edge; progress below 0 draws none
+void draw_loading_bar(SDL_Renderer* renderer, float width, float height, float scale, float progress, bool painted) {
+	if (progress < 0.0f) {
+		return;
+	}
+	progress = std::min(progress, 1.0f);
+	const float bar_w = std::round(std::min(width * 0.4f, 220.0f * scale));
+	const float bar_h = std::max(1.0f, std::round(2.0f * scale));
+	const SDL_FRect track{std::round((width - bar_w) / 2.0f), std::round(height - 44.0f * scale), bar_w, bar_h};
+	if (painted) {
+		SDL_SetRenderDrawColorFloat(renderer, 0.0f, 0.0f, 0.0f, 0.22f);
+	} else {
+		SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, 0.08f);
+	}
+	SDL_RenderFillRect(renderer, &track);
+	// Whole pixels, then the leading pixel at partial strength so the edge moves smoothly
+	const float alpha = painted ? 0.7f : 0.5f;
+	const float filled = bar_w * progress;
+	const float whole = std::floor(filled);
+	const SDL_FRect fill{track.x, track.y, whole, bar_h};
+	SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, alpha);
+	SDL_RenderFillRect(renderer, &fill);
+	if (filled > whole && whole < bar_w) {
+		const SDL_FRect edge{track.x + whole, track.y, 1.0f, bar_h};
+		SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, alpha * (filled - whole));
+		SDL_RenderFillRect(renderer, &edge);
+	}
+}
+
+// Paint the splash itself: the Candy Factory image cropped to fill, or the star field
+bool paint_splash(NativeState& state, int width, int height) {
+	SDL_Renderer* renderer = state.renderer.get();
+	SDL_Texture* splash = state.loading_splash;
 	float splash_w = 0.0f;
 	float splash_h = 0.0f;
-	if (splash != nullptr && width > 0 && height > 0 && SDL_GetTextureSize(splash, &splash_w, &splash_h) &&
-		splash_w > 0.0f && splash_h > 0.0f) {
+	const bool painted = splash != nullptr && width > 0 && height > 0 &&
+		SDL_GetTextureSize(splash, &splash_w, &splash_h) && splash_w > 0.0f && splash_h > 0.0f;
+	if (painted) {
 		// Fill the window, cropping the painted splash's overflow evenly
 		const float fit = std::max(width / splash_w, height / splash_h);
 		const float crop_w = width / fit;
 		const float crop_h = height / fit;
 		const SDL_FRect source{(splash_w - crop_w) / 2.0f, (splash_h - crop_h) / 2.0f, crop_w, crop_h};
 		SDL_RenderTexture(renderer, splash, &source, nullptr);
-		SDL_RenderPresent(renderer);
+	} else {
+		StarField(
+			renderer, static_cast<float>(width), static_cast<float>(height),
+			static_cast<float>(state.window_state.scale), state.loading_seed
+		).draw();
+	}
+	return painted;
+}
+
+// Render the splash once per window size; expects the window as the render target
+bool ensure_loading_background(NativeState& state, int width, int height) {
+	SDL_Renderer* renderer = state.renderer.get();
+	if (state.loading_background != nullptr && state.loading_background_w == width &&
+		state.loading_background_h == height) {
+		return true;
+	}
+	if (state.loading_background != nullptr) {
+		SDL_DestroyTexture(state.loading_background);
+		state.loading_background = nullptr;
+	}
+	if (width <= 0 || height <= 0) {
+		return false;
+	}
+	SDL_Texture* background =
+		SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, width, height);
+	if (background == nullptr) {
+		return false;
+	}
+	SDL_SetTextureBlendMode(background, SDL_BLENDMODE_NONE);
+	SDL_SetRenderTarget(renderer, background);
+	paint_splash(state, width, height);
+	SDL_SetRenderTarget(renderer, nullptr);
+	state.loading_background = background;
+	state.loading_background_w = width;
+	state.loading_background_h = height;
+	return true;
+}
+
+// One splash frame with the bar at progress (below 0 for none); expects the window as the target
+void draw_loading_frame(NativeState& state, float progress = -1.0f) {
+	SDL_Renderer* renderer = state.renderer.get();
+	int width = 0;
+	int height = 0;
+	SDL_GetWindowSizeInPixels(state.window.get(), &width, &height);
+	if (ensure_loading_background(state, width, height)) {
+		SDL_RenderTexture(renderer, state.loading_background, nullptr, nullptr);
+	} else {
+		paint_splash(state, width, height);
+	}
+	draw_loading_bar(
+		renderer, static_cast<float>(width), static_cast<float>(height),
+		static_cast<float>(state.window_state.scale), progress, state.loading_splash != nullptr
+	);
+	SDL_RenderPresent(renderer);
+}
+
+// Startup progress reported by Python, timed against earlier launches so the bar
+// can show an estimate of elapsed loading time instead of the raw stage values
+struct LoadingTimeline {
+	std::mutex mutex;
+	std::uint64_t start_ns = 0;
+	// (progress, ms) from earlier launches, then this launch's marks
+	std::vector<std::pair<float, float>> previous;
+	std::vector<std::pair<float, float>> marks;
+	// What the next launch should use; filled when loading finishes
+	std::vector<std::pair<float, float>> merged;
+	float shown = 0.0f;
+	// The bar's speed, in progress per second
+	float speed = 0.0f;
+	std::uint64_t shown_at_ns = 0;
+};
+
+LoadingTimeline g_timeline;
+
+// A call into the bridge from Python's loading thread, run on the main thread
+struct MainCall {
+	PyObject* callable = nullptr;
+	PyObject* const* args = nullptr;
+	std::size_t nargs = 0;
+	PyObject* kwnames = nullptr;
+	PyObject* result = nullptr;
+	PyObject* error = nullptr;
+	bool done = false;
+};
+
+// While Python loads on its own thread the main thread keeps the window alive,
+// running the SDL work other threads ask for between splash frames. Nobody
+// waits for the GIL while holding this mutex.
+struct LoadingThread {
+	std::mutex mutex;
+	std::condition_variable wake;
+	std::condition_variable finished;
+	std::deque<MainCall*> calls;
+	bool active = false;
+	bool step_done = false;
+	std::thread::id main_thread;
+};
+
+LoadingThread g_loading;
+std::atomic<bool> g_marshal_calls{false};
+
+bool on_main_thread() {
+	return std::this_thread::get_id() == g_loading.main_thread;
+}
+
+float timeline_ms(std::uint64_t now_ns) {
+	return now_ns > g_timeline.start_ns ? static_cast<float>(now_ns - g_timeline.start_ns) / 1e6f : 0.0f;
+}
+
+void start_timeline(const std::vector<std::pair<float, float>>& previous) {
+	std::lock_guard lock(g_timeline.mutex);
+	g_timeline.start_ns = SDL_GetTicksNS();
+	g_timeline.previous = previous;
+}
+
+void record_progress(float progress) {
+	const std::uint64_t now = SDL_GetTicksNS();
+	std::lock_guard lock(g_timeline.mutex);
+	if (g_timeline.start_ns == 0 || !g_timeline.merged.empty() ||
+		(!g_timeline.marks.empty() && progress <= g_timeline.marks.back().first)) {
 		return;
 	}
-	StarField(renderer, static_cast<float>(width), static_cast<float>(height), static_cast<float>(scale), seed).draw();
+	g_timeline.marks.emplace_back(progress, timeline_ms(now));
+}
+
+// When an earlier launch reached progress, interpolated between its marks
+float profile_ms(const std::vector<std::pair<float, float>>& profile, float progress) {
+	const auto next = std::lower_bound(
+		profile.begin(), profile.end(), progress,
+		[](const std::pair<float, float>& mark, float value) { return mark.first < value; }
+	);
+	if (next == profile.begin()) {
+		return next->second;
+	}
+	if (next == profile.end()) {
+		return profile.back().second;
+	}
+	const auto& [progress_after, ms_after] = *next;
+	const auto& [progress_before, ms_before] = *(next - 1);
+	return ms_before + (ms_after - ms_before) * (progress - progress_before) / (progress_after - progress_before);
+}
+
+struct LoadingEstimate {
+	// Fraction of the expected loading time that has passed
+	float progress = 0.0f;
+	// Time still to go at this launch's pace; below 0 with no earlier timings
+	float remaining_ms = -1.0f;
+};
+
+// Where loading should be by now; the caller holds the mutex. Between marks it runs
+// on at this launch's pace, easing to a stop short of the next mark the earlier
+// launch saw, so it never has to step back.
+LoadingEstimate estimate_progress(float now_ms) {
+	const float current = g_timeline.marks.empty() ? 0.0f : g_timeline.marks.back().first;
+	const float reached_ms = g_timeline.marks.empty() ? 0.0f : g_timeline.marks.back().second;
+	const std::vector<std::pair<float, float>>& profile = g_timeline.previous;
+	if (profile.size() < 2) {
+		return {current, -1.0f};
+	}
+	const float total = profile.back().second;
+	const float expected = profile_ms(profile, current);
+	const auto next = std::upper_bound(
+		profile.begin(), profile.end(), current + 1e-5f,
+		[](float value, const std::pair<float, float>& mark) { return value < mark.first; }
+	);
+	if (next == profile.end()) {
+		const float progress = std::min(1.0f, expected / total);
+		return {progress, (1.0f - progress) * total};
+	}
+	// This launch against the earlier one, damped while there's little to go on
+	const float pace = std::clamp((reached_ms + 300.0f) / (expected + 300.0f), 0.4f, 3.0f);
+	const float segment = std::max(1.0f, next->second - expected);
+	const float elapsed = std::max(0.0f, now_ms - reached_ms) / pace;
+	const float knee = 0.8f * segment;
+	float advance = elapsed;
+	if (elapsed > knee) {
+		const float tail = segment - knee;
+		advance = knee + tail * (1.0f - std::exp(-(elapsed - knee) / tail));
+	}
+	const float progress = std::min(1.0f, (expected + advance) / total);
+	return {progress, (1.0f - progress) * total * pace};
+}
+
+// The bar's position for a frame drawn now, never moving backwards. With earlier
+// timings it sets a speed that would fill the bar a little before the estimated
+// finish, and changes that speed gradually (dropping it more slowly than raising it),
+// so early or late marks bend its speed instead of jolting it. It slows only as it
+// nears 15% past the estimate, and may then sit full until loading ends: a steady
+// speed matters more than filling exactly on time. Without earlier timings it eases
+// toward the reported progress.
+float displayed_progress() {
+	constexpr float kRiseSeconds = 0.3f;
+	constexpr float kFallSeconds = 1.0f;
+	constexpr float kLead = 0.15f;
+	// Aim to fill when this share of the estimated remaining time has passed
+	constexpr float kFinishEarly = 0.92f;
+	const std::uint64_t now = SDL_GetTicksNS();
+	std::lock_guard lock(g_timeline.mutex);
+	const LoadingEstimate estimate = estimate_progress(timeline_ms(now));
+	const bool first = g_timeline.shown_at_ns == 0;
+	const float seconds = first ? 0.0f : static_cast<float>(now - g_timeline.shown_at_ns) / 1e9f;
+	g_timeline.shown_at_ns = now;
+	float& shown = g_timeline.shown;
+	if (estimate.remaining_ms < 0.0f) {
+		if (estimate.progress > shown) {
+			shown += (estimate.progress - shown) * (1.0f - std::exp(-seconds / 0.05f));
+		}
+		return shown;
+	}
+	const float want = (1.0f - shown) / std::max(0.05f, estimate.remaining_ms * kFinishEarly / 1000.0f);
+	float& speed = g_timeline.speed;
+	if (first) {
+		speed = want;
+	} else {
+		const float settle = want > speed ? kRiseSeconds : kFallSeconds;
+		speed += (want - speed) * (1.0f - std::exp(-seconds / settle));
+	}
+	const float limit = estimate.progress + kLead;
+	const float room = limit >= 1.0f ? 1.0f : std::clamp((limit - shown) / kLead, 0.0f, 1.0f);
+	shown = std::min(1.0f, shown + std::max(0.0f, speed) * room * seconds);
+	return shown;
+}
+
+// Blend this launch into the earlier timings, thinned to marks at least 0.4% apart
+void finish_timeline() {
+	const std::uint64_t now = SDL_GetTicksNS();
+	std::lock_guard lock(g_timeline.mutex);
+	if (g_timeline.start_ns == 0 || g_timeline.marks.empty() || !g_timeline.merged.empty()) {
+		return;
+	}
+	std::vector<std::pair<float, float>> timings{{0.0f, 0.0f}};
+	for (const auto& mark : g_timeline.marks) {
+		if (mark.first < 1.0f && mark.first - timings.back().first >= 0.004f) {
+			timings.push_back(mark);
+		}
+	}
+	timings.emplace_back(1.0f, timeline_ms(now));
+	if (g_timeline.previous.size() >= 2) {
+		for (auto& [progress, ms] : timings) {
+			ms = 0.6f * ms + 0.4f * profile_ms(g_timeline.previous, progress);
+		}
+	}
+	for (std::size_t index = 1; index < timings.size(); ++index) {
+		timings[index].second = std::max(timings[index].second, timings[index - 1].second);
+	}
+	g_timeline.merged = std::move(timings);
 }
 
 bool initialise_native_app(NativeState& state, int argc, char** argv) {
@@ -1338,20 +1695,22 @@ bool initialise_native_app(NativeState& state, int argc, char** argv) {
 	}
 
 	set_launcher_owned(state.window.get(), state.renderer.get());
+	prepare_system_cursors();
 	SDL_SetRenderDrawBlendMode(state.renderer.get(), SDL_BLENDMODE_BLEND);
 	SDL_SetRenderVSync(state.renderer.get(), 1);
+	g_loading.main_thread = std::this_thread::get_id();
+	start_timeline(state.window_state.startup_timings);
 	if (!state.hidden) {
 		// Prime the renderer while hidden, then synchronously map the native
 		// window. SDL window operations are asynchronous on several backends
 		// (including Cocoa), so without SDL_SyncWindow() it might not become
 		// visible until Python begins polling events.
-		const std::uint32_t splash_seed = std::random_device{}();
-		const std::unique_ptr<SDL_Texture, void (*)(SDL_Texture*)> splash(
-			state.window_state.aqua_splash
-				? load_aqua_splash(state.renderer.get(), state.state_directory / "aqua-splash.bmp")
-				: nullptr,
-			SDL_DestroyTexture);
-		draw_loading_screen(state.renderer.get(), state.window.get(), state.window_state.scale, splash_seed, splash.get());
+		state.loading_seed = std::random_device{}();
+		state.loading_splash = state.window_state.aqua_splash
+			? load_aqua_splash(state.renderer.get(), state.state_directory / "aqua-splash.bmp")
+			: nullptr;
+		state.loading = true;
+		draw_loading_frame(state, 0.0f);
 		if (!SDL_ShowWindow(state.window.get())) {
 			std::cerr << "Tauon: failed to show the startup window: " << SDL_GetError() << '\n';
 			return false;
@@ -1369,13 +1728,31 @@ bool initialise_native_app(NativeState& state, int argc, char** argv) {
 		SDL_PumpEvents();
 		// Present once more after mapping in case the video backend discarded the
 		// hidden window's drawable contents.
-		draw_loading_screen(state.renderer.get(), state.window.get(), state.window_state.scale, splash_seed, splash.get());
+		draw_loading_frame(state, 0.0f);
 		SDL_PumpEvents();
 	}
 	return true;
 }
 
+void release_loading_textures(NativeState& state) {
+	state.loading = false;
+	if (state.loading_splash != nullptr) {
+		SDL_DestroyTexture(state.loading_splash);
+		state.loading_splash = nullptr;
+	}
+	if (state.loading_background != nullptr) {
+		SDL_DestroyTexture(state.loading_background);
+		state.loading_background = nullptr;
+	}
+}
+
+void finish_loading(NativeState& state) {
+	finish_timeline();
+	release_loading_textures(state);
+}
+
 void shutdown_native_sdl(NativeState& state) {
+	release_loading_textures(state);
 	set_launcher_owned(nullptr, nullptr);
 #if defined(_WIN32)
 	// SDL and GTK can have background DLL callbacks still in flight while the
@@ -1710,6 +2087,247 @@ PyObject* bridge_pump_events(PyObject*, PyObject*) {
 	Py_RETURN_NONE;
 }
 
+// Redraw the splash with the bar at progress, keeping Python's render state
+void redraw_loading_screen(NativeState& state, float progress) {
+	SDL_Renderer* renderer = state.renderer.get();
+	SDL_Window* window = state.window.get();
+	if ((SDL_GetWindowFlags(window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0) {
+		return;
+	}
+	SDL_Texture* target = SDL_GetRenderTarget(renderer);
+	float r = 0.0f;
+	float g = 0.0f;
+	float b = 0.0f;
+	float a = 0.0f;
+	SDL_GetRenderDrawColorFloat(renderer, &r, &g, &b, &a);
+	SDL_BlendMode blend = SDL_BLENDMODE_BLEND;
+	SDL_GetRenderDrawBlendMode(renderer, &blend);
+	SDL_SetRenderTarget(renderer, nullptr);
+	const bool clipped = SDL_RenderClipEnabled(renderer);
+	SDL_Rect clip{};
+	if (clipped) {
+		SDL_GetRenderClipRect(renderer, &clip);
+		SDL_SetRenderClipRect(renderer, nullptr);
+	}
+	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+	draw_loading_frame(state, progress);
+	if (clipped) {
+		SDL_SetRenderClipRect(renderer, &clip);
+	}
+	SDL_SetRenderTarget(renderer, target);
+	SDL_SetRenderDrawBlendMode(renderer, blend);
+	SDL_SetRenderDrawColorFloat(renderer, r, g, b, a);
+}
+
+void draw_progress_frame(NativeState& state) {
+	if (state.loading && state.window && state.renderer) {
+		redraw_loading_screen(state, displayed_progress());
+	}
+}
+
+PyObject* bridge_loading_progress(PyObject*, PyObject* argument) {
+	const double progress = PyFloat_AsDouble(argument);
+	if (PyErr_Occurred()) return nullptr;
+	record_progress(static_cast<float>(std::clamp(progress, 0.0, 1.0)));
+	// The loading loop draws while Python loads on its own thread
+	if (g_marshal_calls.load() || !on_main_thread() || g_state == nullptr) {
+		Py_RETURN_NONE;
+	}
+	Py_BEGIN_ALLOW_THREADS
+	SDL_PumpEvents();
+	// Each present waits for vsync, so draw at most every 30 ms
+	const std::uint64_t now = SDL_GetTicks();
+	if (now - g_state->loading_drawn_at >= 30) {
+		draw_progress_frame(*g_state);
+		g_state->loading_drawn_at = now;
+	}
+	Py_END_ALLOW_THREADS
+	Py_RETURN_NONE;
+}
+
+PyObject* bridge_finish_loading(PyObject*, PyObject*) {
+	if (g_state != nullptr) {
+		finish_loading(*g_state);
+	}
+	Py_RETURN_NONE;
+}
+
+// Run a bridge call on the main thread while the loading loop is running;
+// called with the GIL held, and runs the call here once loading has ended
+PyObject* call_on_main_thread(PyObject* callable, PyObject* const* args, std::size_t nargsf, PyObject* kwnames) {
+	MainCall call;
+	call.callable = callable;
+	call.args = args;
+	call.nargs = PyVectorcall_NARGS(nargsf);
+	call.kwnames = kwnames;
+	bool queued = false;
+	{
+		std::lock_guard lock(g_loading.mutex);
+		if (g_loading.active) {
+			g_loading.calls.push_back(&call);
+			queued = true;
+		}
+	}
+	if (!queued) {
+		return PyObject_Vectorcall(callable, args, call.nargs, kwnames);
+	}
+	g_loading.wake.notify_one();
+	Py_BEGIN_ALLOW_THREADS
+	{
+		std::unique_lock lock(g_loading.mutex);
+		g_loading.finished.wait(lock, [&call] { return call.done; });
+	}
+	Py_END_ALLOW_THREADS
+	if (call.result == nullptr) {
+		PyErr_SetRaisedException(call.error);
+		return nullptr;
+	}
+	return call.result;
+}
+
+// Run queued calls; the main thread enters without the GIL and leaves without it
+void run_main_calls(PyThreadState*& thread_state) {
+	for (;;) {
+		MainCall* call = nullptr;
+		{
+			std::lock_guard lock(g_loading.mutex);
+			if (g_loading.calls.empty()) {
+				return;
+			}
+			call = g_loading.calls.front();
+			g_loading.calls.pop_front();
+		}
+		PyEval_RestoreThread(thread_state);
+		call->result = PyObject_Vectorcall(call->callable, call->args, call->nargs, call->kwnames);
+		if (call->result == nullptr) {
+			call->error = PyErr_GetRaisedException();
+		}
+		thread_state = PyEval_SaveThread();
+		{
+			std::lock_guard lock(g_loading.mutex);
+			call->done = true;
+		}
+		g_loading.finished.notify_all();
+	}
+}
+
+double display_refresh_rate(SDL_Window* window) {
+	const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+	if (mode != nullptr && mode->refresh_rate >= 20.0f && mode->refresh_rate <= 500.0f) {
+		return mode->refresh_rate;
+	}
+	return 60.0;
+}
+
+// Start Python's loading thread with start(), then keep the window alive, draw the
+// splash every refresh and run the loader's SDL calls until loading_step_done()
+PyObject* bridge_run_loading(PyObject*, PyObject* start) {
+	if (g_state == nullptr || !g_state->renderer || !on_main_thread()) {
+		PyErr_SetString(PyExc_RuntimeError, "run_loading needs the launcher's main thread");
+		return nullptr;
+	}
+	{
+		std::lock_guard lock(g_loading.mutex);
+		g_loading.active = true;
+		g_loading.step_done = false;
+	}
+	g_marshal_calls.store(true);
+	PyObject* started = PyObject_CallNoArgs(start);
+	if (started == nullptr) {
+		{
+			std::lock_guard lock(g_loading.mutex);
+			g_loading.active = false;
+		}
+		g_marshal_calls.store(false);
+		return nullptr;
+	}
+	Py_DECREF(started);
+
+	NativeState& state = *g_state;
+	SDL_Renderer* renderer = state.renderer.get();
+	PyThreadState* thread_state = PyEval_SaveThread();
+	// Pace frames here instead, so queued calls never wait behind a vsync
+	SDL_SetRenderVSync(renderer, 0);
+	// One frame per refresh: drawing more often kept the main thread from the loader's calls
+	const auto frame = std::chrono::nanoseconds(
+		static_cast<std::int64_t>(1e9 / display_refresh_rate(state.window.get()))
+	);
+	auto next_frame = std::chrono::steady_clock::now();
+	for (;;) {
+		run_main_calls(thread_state);
+		{
+			std::lock_guard lock(g_loading.mutex);
+			if (g_loading.step_done && g_loading.calls.empty()) {
+				// Calls from here on run on their own threads, as before loading
+				g_loading.active = false;
+				g_marshal_calls.store(false);
+				break;
+			}
+		}
+		const auto now = std::chrono::steady_clock::now();
+		if (now >= next_frame) {
+			SDL_PumpEvents();
+			draw_progress_frame(state);
+			next_frame = now + frame;
+		}
+		std::unique_lock lock(g_loading.mutex);
+		g_loading.wake.wait_until(lock, next_frame, [] {
+			return !g_loading.calls.empty() || g_loading.step_done;
+		});
+	}
+	SDL_SetRenderVSync(renderer, 1);
+	PyEval_RestoreThread(thread_state);
+	Py_RETURN_NONE;
+}
+
+PyObject* bridge_loading_step_done(PyObject*, PyObject*) {
+	{
+		std::lock_guard lock(g_loading.mutex);
+		g_loading.step_done = true;
+	}
+	g_loading.wake.notify_all();
+	Py_RETURN_NONE;
+}
+
+// This launch's timings blended with earlier ones once loading has finished, else the earlier ones
+PyObject* bridge_loading_timings(PyObject*, PyObject*) {
+	std::vector<std::pair<float, float>> timings;
+	{
+		std::lock_guard lock(g_timeline.mutex);
+		timings = g_timeline.merged.empty() ? g_timeline.previous : g_timeline.merged;
+	}
+	PyObject* list = PyList_New(static_cast<Py_ssize_t>(timings.size() * 2));
+	if (list == nullptr) return nullptr;
+	for (std::size_t index = 0; index < timings.size(); ++index) {
+		PyObject* progress = PyFloat_FromDouble(std::round(timings[index].first * 10000.0) / 10000.0);
+		PyObject* ms = PyFloat_FromDouble(std::round(timings[index].second * 10.0) / 10.0);
+		if (progress == nullptr || ms == nullptr) {
+			Py_XDECREF(progress);
+			Py_XDECREF(ms);
+			Py_DECREF(list);
+			return nullptr;
+		}
+		PyList_SET_ITEM(list, static_cast<Py_ssize_t>(index * 2), progress);
+		PyList_SET_ITEM(list, static_cast<Py_ssize_t>(index * 2 + 1), ms);
+	}
+	return list;
+}
+
+// call_on_main(callable, *args): wrapped like every bridge function, so it runs
+// on the main thread while Python loads elsewhere
+PyObject* bridge_call_on_main(PyObject*, PyObject* args) {
+	const Py_ssize_t count = PyTuple_GET_SIZE(args);
+	if (count < 1) {
+		PyErr_SetString(PyExc_TypeError, "call_on_main needs a callable");
+		return nullptr;
+	}
+	PyObject* rest = PyTuple_GetSlice(args, 1, count);
+	if (rest == nullptr) return nullptr;
+	PyObject* result = PyObject_Call(PyTuple_GET_ITEM(args, 0), rest, nullptr);
+	Py_DECREF(rest);
+	return result;
+}
+
 PyObject* bridge_is_gamepad(PyObject*, PyObject* argument) {
 	const unsigned long identifier = PyLong_AsUnsignedLong(argument);
 	if (PyErr_Occurred()) return nullptr;
@@ -1967,6 +2585,12 @@ PyMethodDef bridge_methods[] = {
 	{"scancode_from_name", bridge_scancode_from_name, METH_O, "Return an SDL scancode by name."},
 	{"init_subsystem", bridge_init_subsystem, METH_O, "Initialize an SDL subsystem."},
 	{"pump_events", bridge_pump_events, METH_NOARGS, "Pump SDL events."},
+	{"loading_progress", bridge_loading_progress, METH_O, "Pump SDL events and show startup progress (0 to 1) on the splash."},
+	{"finish_loading", bridge_finish_loading, METH_NOARGS, "Release the splash once the first frame is ready."},
+	{"run_loading", bridge_run_loading, METH_O, "Call start(), then keep the splash drawn and run the loading thread's SDL calls until loading_step_done()."},
+	{"loading_step_done", bridge_loading_step_done, METH_NOARGS, "Tell run_loading that the loading thread is done."},
+	{"loading_timings", bridge_loading_timings, METH_NOARGS, "Startup timings to save for the next launch, as a flat progress/ms list."},
+	{"call_on_main", bridge_call_on_main, METH_VARARGS, "Call callable(*args) on the main thread."},
 	{"is_gamepad", bridge_is_gamepad, METH_O, "Return whether a joystick is a gamepad."},
 	{"open_gamepad", bridge_open_gamepad, METH_O, "Open a gamepad."},
 	{"gamepad_name", bridge_gamepad_name, METH_O, "Return a gamepad name."},
@@ -1994,6 +2618,104 @@ PyModuleDef bridge_module = {
 	nullptr,
 };
 
+// Wraps a bridge function so a call from another thread runs on the main thread
+// while Python loads on its own thread; otherwise it calls straight through
+struct MainThreadFunction {
+	PyObject_HEAD
+	PyObject* function;
+	vectorcallfunc vectorcall;
+};
+
+PyObject* main_thread_function_call(PyObject* self, PyObject* const* args, std::size_t nargsf, PyObject* kwnames) {
+	PyObject* function = reinterpret_cast<MainThreadFunction*>(self)->function;
+	if (!g_marshal_calls.load(std::memory_order_relaxed) || on_main_thread()) {
+		return PyObject_Vectorcall(function, args, nargsf, kwnames);
+	}
+	return call_on_main_thread(function, args, nargsf, kwnames);
+}
+
+void main_thread_function_dealloc(PyObject* self) {
+	PyTypeObject* type = Py_TYPE(self);
+	Py_XDECREF(reinterpret_cast<MainThreadFunction*>(self)->function);
+	PyObject_Free(self);
+	Py_DECREF(type);
+}
+
+// __name__, __doc__ and the rest come from the wrapped function
+PyObject* main_thread_function_getattro(PyObject* self, PyObject* name) {
+	return PyObject_GetAttr(reinterpret_cast<MainThreadFunction*>(self)->function, name);
+}
+
+PyObject* main_thread_function_repr(PyObject* self) {
+	return PyObject_Repr(reinterpret_cast<MainThreadFunction*>(self)->function);
+}
+
+PyTypeObject* main_thread_function_type = nullptr;
+
+bool ready_main_thread_function_type() {
+	static PyMemberDef members[] = {
+		{"__vectorcalloffset__", Py_T_PYSSIZET, offsetof(MainThreadFunction, vectorcall), Py_READONLY, nullptr},
+		{nullptr, 0, 0, 0, nullptr},
+	};
+	static PyType_Slot slots[] = {
+		{Py_tp_call, reinterpret_cast<void*>(PyVectorcall_Call)},
+		{Py_tp_dealloc, reinterpret_cast<void*>(main_thread_function_dealloc)},
+		{Py_tp_getattro, reinterpret_cast<void*>(main_thread_function_getattro)},
+		{Py_tp_repr, reinterpret_cast<void*>(main_thread_function_repr)},
+		{Py_tp_members, members},
+		{0, nullptr},
+	};
+	static PyType_Spec spec = {
+		"tauon_native.main_thread_function",
+		sizeof(MainThreadFunction),
+		0,
+		Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_VECTORCALL,
+		slots,
+	};
+	if (main_thread_function_type == nullptr) {
+		main_thread_function_type = reinterpret_cast<PyTypeObject*>(PyType_FromSpec(&spec));
+	}
+	return main_thread_function_type != nullptr;
+}
+
+// The loading machinery itself is thread safe and must not wait on the main thread
+bool runs_on_any_thread(std::string_view name) {
+	return name == "loading_progress" || name == "loading_step_done" || name == "run_loading" ||
+		name == "loading_timings";
+}
+
+bool wrap_module_functions(PyObject* module) {
+	PyObject* dict = PyModule_GetDict(module);
+	PyObject* items = PyDict_Items(dict);
+	if (items == nullptr) return false;
+	bool ok = true;
+	for (Py_ssize_t index = 0; ok && index < PyList_GET_SIZE(items); ++index) {
+		PyObject* item = PyList_GET_ITEM(items, index);
+		PyObject* name = PyTuple_GET_ITEM(item, 0);
+		PyObject* value = PyTuple_GET_ITEM(item, 1);
+		const char* text = PyUnicode_AsUTF8(name);
+		if (text == nullptr) {
+			ok = false;
+			break;
+		}
+		if (!PyCFunction_Check(value) || runs_on_any_thread(text)) {
+			continue;
+		}
+		auto* wrapper = PyObject_New(MainThreadFunction, main_thread_function_type);
+		if (wrapper == nullptr) {
+			ok = false;
+			break;
+		}
+		Py_INCREF(value);
+		wrapper->function = value;
+		wrapper->vectorcall = main_thread_function_call;
+		ok = PyDict_SetItem(dict, name, reinterpret_cast<PyObject*>(wrapper)) == 0;
+		Py_DECREF(wrapper);
+	}
+	Py_DECREF(items);
+	return ok;
+}
+
 PyMODINIT_FUNC PyInit_tauon_native() {
 	PyObject* module = PyModule_Create(&bridge_module);
 	if (module == nullptr || add_native_render_methods(module) != 0 || add_native_scan_methods(module) != 0
@@ -2004,6 +2726,7 @@ PyMODINIT_FUNC PyInit_tauon_native() {
 #if defined(_WIN32)
 			|| add_native_windows_drag_methods(module) != 0
 #endif
+			|| !ready_main_thread_function_type() || !wrap_module_functions(module)
 			) {
 		Py_XDECREF(module);
 		return nullptr;

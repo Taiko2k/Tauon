@@ -2,11 +2,13 @@
 #include <Python.h>
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -22,6 +24,10 @@
 #endif
 
 #include "native_render.h"
+
+#include <utility>
+
+#include <array>
 
 namespace {
 
@@ -974,10 +980,26 @@ PyObject* native_set_texture_color_mod(PyObject*, PyObject* args) {
 	return sdl_result(SDL_SetTextureColorMod(texture, red, green, blue));
 }
 
+// Made by the launcher before the splash shows and handed out once each
+std::array<SDL_Cursor*, SDL_SYSTEM_CURSOR_COUNT> prepared_cursors{};
+
+void prepare_system_cursors() {
+	for (int index = 0; index < SDL_SYSTEM_CURSOR_COUNT; ++index) {
+		if (prepared_cursors[index] == nullptr) {
+			prepared_cursors[index] = SDL_CreateSystemCursor(static_cast<SDL_SystemCursor>(index));
+		}
+	}
+}
+
 PyObject* native_create_system_cursor(PyObject*, PyObject* value) {
 	const long cursor_id = PyLong_AsLong(value);
 	if (cursor_id == -1 && PyErr_Occurred()) return nullptr;
-	SDL_Cursor* cursor = SDL_CreateSystemCursor(static_cast<SDL_SystemCursor>(cursor_id));
+	SDL_Cursor* cursor = nullptr;
+	if (cursor_id >= 0 && cursor_id < SDL_SYSTEM_CURSOR_COUNT && prepared_cursors[cursor_id] != nullptr) {
+		cursor = std::exchange(prepared_cursors[cursor_id], nullptr);
+	} else {
+		cursor = SDL_CreateSystemCursor(static_cast<SDL_SystemCursor>(cursor_id));
+	}
 	return pointer_to_python(cursor);
 }
 
