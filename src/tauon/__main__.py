@@ -127,6 +127,8 @@ def open_crash_log(path: Path) -> None:
 
 def main() -> None:
 	"""Launch Tauon by means of importing t_main.py"""
+	# Keep the splash responsive; t_main pumps again during its imports and loading
+	_tauon_native.pump_events()
 	from tauon.t_modules.t_main import main as t_main
 
 	t_main(holder)

@@ -114,6 +114,9 @@ import tauon as tauon_package
 from tauon.t_modules import t_image as native_image
 from tauon.t_modules import t_native as sdl3
 
+# The splash is up: keep the window responsive while loading (also below)
+sdl3.pump_events()
+
 builtins._ = lambda x: x
 
 from tauon.t_modules import t_tagscan, t_topchart  # noqa: E402
@@ -413,6 +416,8 @@ from tauon.t_modules.t_webserve import (  # noqa: E402
 	webserve2,
 )
 
+sdl3.pump_events()
+
 if sys.platform == "linux":
 	import gi
 
@@ -522,6 +527,8 @@ if TYPE_CHECKING:
 	from pylast import LastFMNetwork, SessionKeyGenerator
 
 	from tauon.t_modules.t_webserve import ThreadedHTTPServer
+
+sdl3.pump_events()
 
 # Detect platform. Branch on sys.platform directly so type checkers can narrow it (#1318)
 macos: bool = sys.platform == "darwin"
@@ -65880,6 +65887,7 @@ def main(holder: Holder) -> None:
 	# Pre-v81 Last.fm/Libre.fm network switch, applied by the v81 migration.
 	legacy_use_libre_fm = False
 	state_loaded = False
+	sdl3.pump_events()
 	for t in range(2):
 		#	 os.path.getsize(user_directory / "state.p") < 100
 		try:
@@ -66416,6 +66424,7 @@ def main(holder: Holder) -> None:
 	if 0 < db_version < 80:
 		backup_state_before_repair(user_directory)
 
+	sdl3.pump_events()
 	core_timer = Timer()
 	core_timer.set()
 	logging.info(f"Database loaded in {round(perf_timer.get(), 3)} seconds.")
@@ -66461,6 +66470,7 @@ def main(holder: Holder) -> None:
 		bag.download_directories.append(str(music_directory))
 
 	load_prefs(bag)
+	sdl3.pump_events()
 	show_upgrade_splash = False
 	if NagBox.ENABLED and prefs.release_splash_version != NagBox.SPLASH_VERSION:
 		show_upgrade_splash = db_version > 0
@@ -66687,7 +66697,9 @@ def main(holder: Holder) -> None:
 		clear_icon_cache(bag.dirs.scaled_asset_directory)
 
 	auto_scale(bag, t_window)
+	sdl3.pump_events()
 	scale_assets(tauon, bag, gui, prefs.scale_want)
+	sdl3.pump_events()
 	tauon.update_window_minimum_size()
 
 	# The saved scan queue unpickles as copies; scan the library's own tracks instead.
@@ -66785,6 +66797,7 @@ def main(holder: Holder) -> None:
 			)
 			# Immediately write down migrations to prevent later crashes from throwing things out of alignment
 			tauon.save_state()
+			sdl3.pump_events()
 		except ValueError:
 			logging.exception("That should not happen")
 			sys.exit(42)
@@ -66913,7 +66926,9 @@ def main(holder: Holder) -> None:
 	ddt.scale = gui.scale
 	ddt.force_subpixel_text = prefs.force_subpixel_text
 
+	sdl3.pump_events()
 	tauon.prime_fonts()
+	sdl3.pump_events()
 
 	text_box_canvas_rect = sdl3.FRect(0, 0, round(2000 * gui.scale), round(40 * gui.scale))
 	text_box_canvas_hide_rect = sdl3.FRect(0, 0, round(2000 * gui.scale), round(40 * gui.scale))
@@ -68397,6 +68412,7 @@ def main(holder: Holder) -> None:
 		tauon.restore_gallery_position(gui.gallery_positions[pctl.pl_to_id(pctl.active_playlist_viewing)])
 
 	for playlist in pctl.multi_playlist:
+		sdl3.pump_events()
 		pctl.try_reload_playlist_from_file(playlist, False)
 		if playlist.auto_scan:
 			tauon.rescan_playlist_folders(playlist)
@@ -70150,6 +70166,7 @@ def main(holder: Holder) -> None:
 	render_heartbeat_timer = Timer()
 	loop_pace_timer = Timer()
 
+	sdl3.pump_events()
 	tauon.set_tray_icons()
 	if prefs.use_tray or "--tray" in sys.argv:
 		tauon.show_tray()
