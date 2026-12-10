@@ -113,6 +113,12 @@ struct NativeState {
 	bool sdl_initialised = false;
 	bool hidden = false;
 	bool portable = false;
+	// The splash, kept until Python finishes loading so progress can redraw it
+	bool loading = false;
+	SDL_Texture* loading_splash = nullptr;
+	std::uint32_t loading_seed = 0;
+	float loading_drawn = -1.0f;
+	std::uint64_t loading_drawn_at = 0;
 #if defined(_WIN32)
 	HANDLE instance_lock_handle = INVALID_HANDLE_VALUE;
 #else
@@ -978,7 +984,6 @@ public:
 				indices_.data(), static_cast<int>(indices_.size())
 			);
 		}
-		SDL_RenderPresent(renderer_);
 	}
 
 private:
@@ -1196,26 +1201,51 @@ SDL_Texture* load_aqua_splash(SDL_Renderer* renderer, const std::filesystem::pat
 	return texture;
 }
 
+// A thin bar near the bottom edge; progress below 0 draws none
+void draw_loading_bar(SDL_Renderer* renderer, float width, float height, float scale, float progress, bool painted) {
+	if (progress < 0.0f) {
+		return;
+	}
+	progress = std::min(progress, 1.0f);
+	const float bar_w = std::round(std::min(width * 0.4f, 220.0f * scale));
+	const float bar_h = std::max(1.0f, std::round(2.0f * scale));
+	const SDL_FRect track{std::round((width - bar_w) / 2.0f), std::round(height - 44.0f * scale), bar_w, bar_h};
+	if (painted) {
+		SDL_SetRenderDrawColorFloat(renderer, 0.0f, 0.0f, 0.0f, 0.14f);
+	} else {
+		SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, 0.08f);
+	}
+	SDL_RenderFillRect(renderer, &track);
+	const SDL_FRect fill{track.x, track.y, std::round(bar_w * progress), bar_h};
+	SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, painted ? 0.9f : 0.5f);
+	SDL_RenderFillRect(renderer, &fill);
+}
+
 void draw_loading_screen(
-	SDL_Renderer* renderer, SDL_Window* window, double scale, std::uint32_t seed, SDL_Texture* splash
+	SDL_Renderer* renderer, SDL_Window* window, double scale, std::uint32_t seed, SDL_Texture* splash,
+	float progress = -1.0f
 ) {
 	int width = 0;
 	int height = 0;
 	SDL_GetWindowSizeInPixels(window, &width, &height);
 	float splash_w = 0.0f;
 	float splash_h = 0.0f;
-	if (splash != nullptr && width > 0 && height > 0 && SDL_GetTextureSize(splash, &splash_w, &splash_h) &&
-		splash_w > 0.0f && splash_h > 0.0f) {
+	const bool painted = splash != nullptr && width > 0 && height > 0 &&
+		SDL_GetTextureSize(splash, &splash_w, &splash_h) && splash_w > 0.0f && splash_h > 0.0f;
+	if (painted) {
 		// Fill the window, cropping the painted splash's overflow evenly
 		const float fit = std::max(width / splash_w, height / splash_h);
 		const float crop_w = width / fit;
 		const float crop_h = height / fit;
 		const SDL_FRect source{(splash_w - crop_w) / 2.0f, (splash_h - crop_h) / 2.0f, crop_w, crop_h};
 		SDL_RenderTexture(renderer, splash, &source, nullptr);
-		SDL_RenderPresent(renderer);
-		return;
+	} else {
+		StarField(renderer, static_cast<float>(width), static_cast<float>(height), static_cast<float>(scale), seed).draw();
 	}
-	StarField(renderer, static_cast<float>(width), static_cast<float>(height), static_cast<float>(scale), seed).draw();
+	draw_loading_bar(
+		renderer, static_cast<float>(width), static_cast<float>(height), static_cast<float>(scale), progress, painted
+	);
+	SDL_RenderPresent(renderer);
 }
 
 bool initialise_native_app(NativeState& state, int argc, char** argv) {
@@ -1345,13 +1375,14 @@ bool initialise_native_app(NativeState& state, int argc, char** argv) {
 		// window. SDL window operations are asynchronous on several backends
 		// (including Cocoa), so without SDL_SyncWindow() it might not become
 		// visible until Python begins polling events.
-		const std::uint32_t splash_seed = std::random_device{}();
-		const std::unique_ptr<SDL_Texture, void (*)(SDL_Texture*)> splash(
-			state.window_state.aqua_splash
-				? load_aqua_splash(state.renderer.get(), state.state_directory / "aqua-splash.bmp")
-				: nullptr,
-			SDL_DestroyTexture);
-		draw_loading_screen(state.renderer.get(), state.window.get(), state.window_state.scale, splash_seed, splash.get());
+		state.loading_seed = std::random_device{}();
+		state.loading_splash = state.window_state.aqua_splash
+			? load_aqua_splash(state.renderer.get(), state.state_directory / "aqua-splash.bmp")
+			: nullptr;
+		state.loading = true;
+		const std::uint32_t splash_seed = state.loading_seed;
+		SDL_Texture* const splash = state.loading_splash;
+		draw_loading_screen(state.renderer.get(), state.window.get(), state.window_state.scale, splash_seed, splash);
 		if (!SDL_ShowWindow(state.window.get())) {
 			std::cerr << "Tauon: failed to show the startup window: " << SDL_GetError() << '\n';
 			return false;
@@ -1369,13 +1400,22 @@ bool initialise_native_app(NativeState& state, int argc, char** argv) {
 		SDL_PumpEvents();
 		// Present once more after mapping in case the video backend discarded the
 		// hidden window's drawable contents.
-		draw_loading_screen(state.renderer.get(), state.window.get(), state.window_state.scale, splash_seed, splash.get());
+		draw_loading_screen(state.renderer.get(), state.window.get(), state.window_state.scale, splash_seed, splash);
 		SDL_PumpEvents();
 	}
 	return true;
 }
 
+void finish_loading(NativeState& state) {
+	state.loading = false;
+	if (state.loading_splash != nullptr) {
+		SDL_DestroyTexture(state.loading_splash);
+		state.loading_splash = nullptr;
+	}
+}
+
 void shutdown_native_sdl(NativeState& state) {
+	finish_loading(state);
 	set_launcher_owned(nullptr, nullptr);
 #if defined(_WIN32)
 	// SDL and GTK can have background DLL callbacks still in flight while the
@@ -1710,6 +1750,67 @@ PyObject* bridge_pump_events(PyObject*, PyObject*) {
 	Py_RETURN_NONE;
 }
 
+// Redraw the splash with the bar at progress, keeping Python's render state
+void redraw_loading_screen(NativeState& state, float progress) {
+	SDL_Renderer* renderer = state.renderer.get();
+	SDL_Window* window = state.window.get();
+	if ((SDL_GetWindowFlags(window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0) {
+		return;
+	}
+	SDL_Texture* target = SDL_GetRenderTarget(renderer);
+	float r = 0.0f;
+	float g = 0.0f;
+	float b = 0.0f;
+	float a = 0.0f;
+	SDL_GetRenderDrawColorFloat(renderer, &r, &g, &b, &a);
+	SDL_BlendMode blend = SDL_BLENDMODE_BLEND;
+	SDL_GetRenderDrawBlendMode(renderer, &blend);
+	SDL_SetRenderTarget(renderer, nullptr);
+	const bool clipped = SDL_RenderClipEnabled(renderer);
+	SDL_Rect clip{};
+	if (clipped) {
+		SDL_GetRenderClipRect(renderer, &clip);
+		SDL_SetRenderClipRect(renderer, nullptr);
+	}
+	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+	draw_loading_screen(
+		renderer, window, state.window_state.scale, state.loading_seed, state.loading_splash, progress
+	);
+	if (clipped) {
+		SDL_SetRenderClipRect(renderer, &clip);
+	}
+	SDL_SetRenderTarget(renderer, target);
+	SDL_SetRenderDrawBlendMode(renderer, blend);
+	SDL_SetRenderDrawColorFloat(renderer, r, g, b, a);
+}
+
+PyObject* bridge_loading_progress(PyObject*, PyObject* argument) {
+	const double progress = PyFloat_AsDouble(argument);
+	if (PyErr_Occurred()) return nullptr;
+	Py_BEGIN_ALLOW_THREADS
+	SDL_PumpEvents();
+	if (g_state != nullptr && g_state->loading && g_state->window && g_state->renderer) {
+		NativeState& state = *g_state;
+		const float value = static_cast<float>(std::clamp(progress, 0.0, 1.0));
+		const std::uint64_t now = SDL_GetTicks();
+		// Skip redraws that wouldn't move the bar, and cap them since each present waits for vsync
+		if (value - state.loading_drawn >= 0.004f && now - state.loading_drawn_at >= 30) {
+			redraw_loading_screen(state, value);
+			state.loading_drawn = value;
+			state.loading_drawn_at = now;
+		}
+	}
+	Py_END_ALLOW_THREADS
+	Py_RETURN_NONE;
+}
+
+PyObject* bridge_finish_loading(PyObject*, PyObject*) {
+	if (g_state != nullptr) {
+		finish_loading(*g_state);
+	}
+	Py_RETURN_NONE;
+}
+
 PyObject* bridge_is_gamepad(PyObject*, PyObject* argument) {
 	const unsigned long identifier = PyLong_AsUnsignedLong(argument);
 	if (PyErr_Occurred()) return nullptr;
@@ -1967,6 +2068,8 @@ PyMethodDef bridge_methods[] = {
 	{"scancode_from_name", bridge_scancode_from_name, METH_O, "Return an SDL scancode by name."},
 	{"init_subsystem", bridge_init_subsystem, METH_O, "Initialize an SDL subsystem."},
 	{"pump_events", bridge_pump_events, METH_NOARGS, "Pump SDL events."},
+	{"loading_progress", bridge_loading_progress, METH_O, "Pump SDL events and show startup progress (0 to 1) on the splash."},
+	{"finish_loading", bridge_finish_loading, METH_NOARGS, "Release the splash once the first frame is ready."},
 	{"is_gamepad", bridge_is_gamepad, METH_O, "Return whether a joystick is a gamepad."},
 	{"open_gamepad", bridge_open_gamepad, METH_O, "Open a gamepad."},
 	{"gamepad_name", bridge_gamepad_name, METH_O, "Return a gamepad name."},

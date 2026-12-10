@@ -59,6 +59,9 @@ native_bootstrap = bool(
 if not native_bootstrap:
 	raise RuntimeError("Tauon must be launched through the tauon-native executable")
 
+# Start the splash's progress bar as soon as the bridge is available
+_tauon_native.loading_progress(0.01)
+
 
 def transfer_args_and_exit() -> None:
 	"""Hand our arguments to the already running instance and exit"""
@@ -127,8 +130,8 @@ def open_crash_log(path: Path) -> None:
 
 def main() -> None:
 	"""Launch Tauon by means of importing t_main.py"""
-	# Keep the splash responsive; t_main pumps again during its imports and loading
-	_tauon_native.pump_events()
+	# Pumps events and starts the splash's progress bar; t_main reports the later stages
+	_tauon_native.loading_progress(0.04)
 	from tauon.t_modules.t_main import main as t_main
 
 	t_main(holder)
