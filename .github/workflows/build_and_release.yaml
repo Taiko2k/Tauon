@@ -286,7 +286,7 @@ jobs:
         run: |
           "dist/package/Tauon.app/Contents/MacOS/Tauon" --tray --native-smoke-test
           codesign --verify --deep --strict --verbose=2 "dist/package/Tauon.app"
-          ! find "dist/package/Tauon.app" -type f -exec otool -L {} \; 2>/dev/null \
+          ! find "dist/package/Tauon.app" -type f -exec otool -L {} + 2>/dev/null \
             | grep -E '/opt/homebrew|/usr/local|/Users/runner/work'
 
       - name: Import signing certificate and notary key
