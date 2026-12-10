@@ -1293,13 +1293,13 @@ void draw_loading_bar(SDL_Renderer* renderer, float width, float height, float s
 	const float bar_h = std::max(1.0f, std::round(2.0f * scale));
 	const SDL_FRect track{std::round((width - bar_w) / 2.0f), std::round(height - 44.0f * scale), bar_w, bar_h};
 	if (painted) {
-		SDL_SetRenderDrawColorFloat(renderer, 0.0f, 0.0f, 0.0f, 0.14f);
+		SDL_SetRenderDrawColorFloat(renderer, 0.0f, 0.0f, 0.0f, 0.22f);
 	} else {
 		SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, 0.08f);
 	}
 	SDL_RenderFillRect(renderer, &track);
 	// Whole pixels, then the leading pixel at partial strength so the edge moves smoothly
-	const float alpha = painted ? 0.9f : 0.5f;
+	const float alpha = painted ? 0.7f : 0.5f;
 	const float filled = bar_w * progress;
 	const float whole = std::floor(filled);
 	const SDL_FRect fill{track.x, track.y, whole, bar_h};
