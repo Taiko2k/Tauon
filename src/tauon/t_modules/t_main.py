@@ -543,6 +543,7 @@ if TYPE_CHECKING:
 	from PIL.ImageFile import ImageFile
 	from pylast import LibreFMNetwork
 	from websocket import WebSocketApp
+	from collections.abc import Iterator
 
 	from tauon.t_modules.t_bootstrap import Holder
 	from tauon.t_modules.t_dbus import MPRIS, SuspendInhibitor
@@ -24214,6 +24215,7 @@ class Tauon:
 					position=old_position,
 					aqua_splash=bool(prefs.aero) and splash_ready(self.state_directory),
 					software_renderer=prefs.software_renderer,
+					startup_timings=tuple(sdl3.loading_timings()),
 				)
 				with atomic_save(self.state_directory / WINDOW_STATE_FILENAME, "w") as file:
 					file.write(serialize_window_state(window_state))
@@ -65295,7 +65297,8 @@ def menu_is_open() -> bool:
 #	mode_menu             = tauon.mode_menu
 #	extra_menu            = tauon.extra_menu
 
-def main(holder: Holder) -> None:
+def main(holder: Holder) -> Iterator[None]:
+	"""Load on the loader thread up to the yield, then run the main loop on the main thread"""
 	global milky_ready
 	global milky_error
 
@@ -66569,9 +66572,6 @@ def main(holder: Holder) -> None:
 	# sss = SDL_SysWMinfo()
 	# SDL_GetWindowWMInfo(t_window, sss)
 
-	if prefs.use_gamepad:
-		sdl3.init_subsystem(sdl3.SDL_INIT_GAMEPAD)
-
 	if bag.windows and win_ver >= 10:
 		#logging.info(sss.info.win.window)
 		# CMake installs it into the tauon package; editable installs list that directory in __path__ too
@@ -66599,7 +66599,8 @@ def main(holder: Holder) -> None:
 					tauon.wake()
 
 				close_callback = ctypes.WINFUNCTYPE(ctypes.c_void_p, ctypes.c_int)(SMTC_button_callback)
-				bag.smtc = bag.sm.init(close_callback) == 0
+				# Set up beside the window, on the main thread
+				bag.smtc = sdl3.call_on_main(bag.sm.init, close_callback) == 0
 			except Exception:
 				logging.exception("Failed to load TauonSMTC.dll - Media keys will not work!")
 		else:
@@ -66775,7 +66776,8 @@ def main(holder: Holder) -> None:
 	tauon.import_resorts[:] = import_resorts
 	tauon.search_string_cache     = search_string_cache
 	tauon.search_dia_string_cache = search_dia_string_cache
-	signal.signal(signal.SIGINT, tauon.signal_handler)
+	# Python only installs signal handlers from the main thread
+	sdl3.call_on_main(signal.signal, signal.SIGINT, tauon.signal_handler)
 	pctl = tauon.pctl
 	try:
 		pctl.stop_mode = StopMode(bag.loaded_stop_mode)
@@ -68505,8 +68507,11 @@ def main(holder: Holder) -> None:
 		except Exception:
 			logging.exception("Failed to initialise macOS menubar support.")
 		else:
-			tauon.macos_menu_bar = MacMenuBar(tauon)
-			tauon.macos_menu_bar.install()
+			# AppKit only works on the main thread
+			def install_menu_bar() -> None:
+				tauon.macos_menu_bar = MacMenuBar(tauon)
+				tauon.macos_menu_bar.install()
+			sdl3.call_on_main(install_menu_bar)
 
 	# pctl.switch_playlist(len(pctl.multi_playlist) - 1)
 
@@ -70241,7 +70246,12 @@ def main(holder: Holder) -> None:
 		tauon.min_to_tray()
 
 	sdl3.loading_progress(1.0)
+	# Hand over to the main thread (see __main__.main) for the main loop
+	yield
 	sdl3.finish_loading()
+	# Device enumeration stalls the main thread for tens of ms, so not while the splash animates
+	if prefs.use_gamepad:
+		sdl3.init_subsystem(sdl3.SDL_INIT_GAMEPAD)
 
 	while pctl.running:
 		# Pace the loop to the display refresh rate: sleep off whatever part of

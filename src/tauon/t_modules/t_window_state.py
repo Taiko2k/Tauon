@@ -21,6 +21,8 @@ class WindowState:
 	aqua_splash: bool = False
 	# Ask the launcher for SDL's software renderer instead of OpenGL (#2471)
 	software_renderer: bool = False
+	# Loading progress against milliseconds, flattened pairs; the launcher paces the splash's bar with them
+	startup_timings: tuple[float, ...] = ()
 
 
 def parse_window_state(text: str, defaults: WindowState) -> WindowState:
@@ -104,6 +106,7 @@ def serialize_window_state(state: WindowState) -> str:
 			"position": state.position,
 			"aqua_splash": state.aqua_splash,
 			"software_renderer": state.software_renderer,
+			"startup_timings": list(state.startup_timings),
 		},
 		indent=2,
 	) + "\n"

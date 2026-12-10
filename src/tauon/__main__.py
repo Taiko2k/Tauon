@@ -129,12 +129,36 @@ def open_crash_log(path: Path) -> None:
 
 
 def main() -> None:
-	"""Launch Tauon by means of importing t_main.py"""
-	# Pumps events and starts the splash's progress bar; t_main reports the later stages
-	_tauon_native.loading_progress(0.04)
-	from tauon.t_modules.t_main import main as t_main
+	"""Launch Tauon by means of importing t_main.py.
 
-	t_main(holder)
+	t_main loads on a loader thread while the launcher keeps the window responsive and
+	the splash drawn, running the loader's SDL calls on the main thread. t_main.main()
+	yields once loading is done, and the main loop then carries on here.
+	"""
+	_tauon_native.loading_progress(0.04)
+	import threading
+
+	loaded: dict[str, object] = {}
+
+	def load() -> None:
+		try:
+			from tauon.t_modules.t_main import main as t_main
+
+			app = t_main(holder)
+			next(app)
+			loaded["app"] = app
+		except BaseException as error:  # Re-raised on the main thread
+			loaded["error"] = error
+		finally:
+			_tauon_native.loading_step_done()
+
+	loader = threading.Thread(target=load, name="Loader", daemon=True)
+	_tauon_native.run_loading(loader.start)
+	loader.join()
+	if "error" in loaded:
+		raise loaded["error"]  # type: ignore[misc]
+	for _ in loaded["app"]:  # type: ignore[attr-defined]
+		pass
 
 
 # Assume that it's a classic Linux install, use standard paths
