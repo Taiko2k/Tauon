@@ -1298,9 +1298,18 @@ void draw_loading_bar(SDL_Renderer* renderer, float width, float height, float s
 		SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, 0.08f);
 	}
 	SDL_RenderFillRect(renderer, &track);
-	const SDL_FRect fill{track.x, track.y, std::round(bar_w * progress), bar_h};
-	SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, painted ? 0.9f : 0.5f);
+	// Whole pixels, then the leading pixel at partial strength so the edge moves smoothly
+	const float alpha = painted ? 0.9f : 0.5f;
+	const float filled = bar_w * progress;
+	const float whole = std::floor(filled);
+	const SDL_FRect fill{track.x, track.y, whole, bar_h};
+	SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, alpha);
 	SDL_RenderFillRect(renderer, &fill);
+	if (filled > whole && whole < bar_w) {
+		const SDL_FRect edge{track.x + whole, track.y, 1.0f, bar_h};
+		SDL_SetRenderDrawColorFloat(renderer, 1.0f, 1.0f, 1.0f, alpha * (filled - whole));
+		SDL_RenderFillRect(renderer, &edge);
+	}
 }
 
 // Paint the splash itself: the Candy Factory image cropped to fill, or the star field
@@ -1686,6 +1695,7 @@ bool initialise_native_app(NativeState& state, int argc, char** argv) {
 	}
 
 	set_launcher_owned(state.window.get(), state.renderer.get());
+	prepare_system_cursors();
 	SDL_SetRenderDrawBlendMode(state.renderer.get(), SDL_BLENDMODE_BLEND);
 	SDL_SetRenderVSync(state.renderer.get(), 1);
 	g_loading.main_thread = std::this_thread::get_id();
@@ -2238,6 +2248,7 @@ PyObject* bridge_run_loading(PyObject*, PyObject* start) {
 	PyThreadState* thread_state = PyEval_SaveThread();
 	// Pace frames here instead, so queued calls never wait behind a vsync
 	SDL_SetRenderVSync(renderer, 0);
+	// One frame per refresh: drawing more often kept the main thread from the loader's calls
 	const auto frame = std::chrono::nanoseconds(
 		static_cast<std::int64_t>(1e9 / display_refresh_rate(state.window.get()))
 	);
