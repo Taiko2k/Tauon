@@ -639,6 +639,7 @@ class LoadImageAsset:
 		self.renderer = bag.renderer
 		self.path = path
 		self.scale_name = scale_name
+		self.is_full_path = is_full_path
 
 		raw_image = native_image.load(c_char_p(self.path.encode()))
 		self.texture = sdl3.create_texture_from_surface(self.renderer, raw_image)
@@ -668,6 +669,8 @@ class LoadImageAsset:
 		if texture is None:
 			raw_image = native_image.load(c_char_p(self.path.encode()))
 			texture = sdl3.create_texture_from_surface(renderer, raw_image)
+			if self.is_full_path:
+				sdl3.set_texture_alpha_mod(texture, self.bag.prefs.custom_bg_opacity)
 			self._alt_textures[key] = texture
 		return texture
 
@@ -681,7 +684,8 @@ class LoadImageAsset:
 		self._destroy_alt_textures()
 		if self.scale_name:
 			self.path = str(self.dirs.scaled_asset_directory / self.scale_name)
-		self.__init__(bag=self.bag, path=self.path, reload=True, scale_name=self.scale_name)
+		self.__init__(
+			bag=self.bag, path=self.path, is_full_path=self.is_full_path, reload=True, scale_name=self.scale_name)
 
 	def render(self, x: float, y: float, _colour: ColourRGBA | None = None, renderer: sdl3.LP_SDL_Renderer | None = None) -> None:
 		self.rect.x = round(x)
@@ -68565,7 +68569,7 @@ def main(holder: Holder) -> Iterator[None]:
 	pl_bg = None
 	if (tauon.user_directory / "bg.png").exists():
 		pl_bg = LoadImageAsset(
-			scaled_asset_directory=tauon.dirs.scaled_asset_directory,
+			bag=bag,
 			path=str(tauon.user_directory / "bg.png"),
 			is_full_path=True,
 		)
