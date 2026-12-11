@@ -2452,12 +2452,17 @@ class Aero:
 			uw = w - self.s(24)
 			uh = max(1.0, self.s(2))
 			uy = y + h + self.s(1) - uh
-			col = mix(hsl(self.acc, 0.95, 0.55), hsl(self.oacc, 0.9, 0.64), self.mono)
-			glow = mix(col, hsl(self.oacc, 0.9, 0.58), self.mono)
-			self.soft((ux, uy, uw, uh), uh / 2, 4 * self.gui.scale, 0, glow)
-			self.shape((ux, uy, uw, uh), uh / 2, col)
+			self.lit_line((ux, uy, uw, uh))
 		elif hover:
 			self.shape(rect, r, self.HOVER)
+
+	def lit_line(self, rect) -> None:
+		"""The active tab's glowing accent underline, also the playlist panel's playing marker."""
+		col = mix(hsl(self.acc, 0.95, 0.55), hsl(self.oacc, 0.9, 0.64), self.mono)
+		glow = mix(col, hsl(self.oacc, 0.9, 0.58), self.mono)
+		r = min(rect[2], rect[3]) / 2
+		self.soft(rect, r, 4 * self.gui.scale, 0, glow)
+		self.shape(rect, r, col)
 
 	def tab_rect(self, rect) -> tuple[float, float, float, float]:
 		"""Tabs are pills with a little space around them."""
@@ -2465,12 +2470,15 @@ class Aero:
 		return (x + self.s(1), y + self.s(1), w - self.s(2), h - self.s(2))
 
 	def tab_playing_mark(self, rect) -> None:
-		"""A small lit dot in the tab that playback comes from."""
+		"""A faint version of the active tab's underline, in its place, for the
+		tab playback comes from. Not drawn on the active tab, whose underline covers it."""
 		x, y, w, h = rect
-		d = self.s(4)
-		H = _hue_lerp(self.acc, self.oacc, self.mono)
-		self.soft((x + w - self.s(7) - d, y + self.s(5), d, d), d / 2, 2 * self.gui.scale, 0, hsl(H, 1.0, 0.6, 0.8))
-		self.shape((x + w - self.s(7) - d, y + self.s(5), d, d), d / 2, hsl(H, 0.9, 0.75))
+		uh = max(1.0, self.s(2))
+		uw = w - self.s(24)
+		if uw <= 0:
+			return
+		col = mix(hsl(self.acc, 0.8, 0.7, 0.45), hsl(self.oacc, 0.7, 0.72, 0.4), self.mono)
+		self.shape((x + self.s(12), y + h + self.s(1) - uh, uw, uh), uh / 2, col)
 
 	def sunken(self, rect, r: float) -> None:
 		"""A recessed track: sunken fill, inner shadow, ring and lower lip."""

@@ -41510,7 +41510,8 @@ class TopPanel:
 			if not gui.radio_view and i == pctl.active_playlist_playing and \
 					pctl.playing_state in (PlayingState.PLAYING, PlayingState.PAUSED):
 				if aero is not None:
-					aero.tab_playing_mark(aero.tab_rect(rect))
+					if not active:
+						aero.tab_playing_mark(aero.tab_rect(rect))
 				else:
 					ddt.rect((x, y + round(gui.scale), tab_width, bar_highlight_size), alpha_mod(fg, 80))
 
@@ -50726,7 +50727,36 @@ class PlaylistBox:
 
 	def depth_text_start(self, depth: int) -> float:
 		"""Text inset for a row; the first bar fits in the normal margin."""
-		return 10 * self.gui.scale + max(0, depth - 1) * self.bar_step()
+		# Candy Factory: room between the selection pill's start and the text
+		pad = 3 * self.gui.scale if self.tauon.aero.active else 0
+		return 10 * self.gui.scale + pad + max(0, depth - 1) * self.bar_step()
+
+	def bubble_rect(self, tab_start: float, yy: int, tab_width: float) -> tuple[float, float, float, float]:
+		"""Candy Factory's row pill: the shared row inset, nudged 2px left and 4px wider."""
+		scale = self.gui.scale
+		x, y, w, h = self.tauon.aero.row_rect((tab_start, yy - round(1 * scale), tab_width, self.tab_h - 1))
+		return (x - 2 * scale, y, w + 4 * scale, h)
+
+	def bubble_text_w(self, text_x: float, tab_start: float, tab_width: float, max_w: float) -> float:
+		"""Under Candy Factory, cap a row's text width so its ellipsis stays inside the pill,
+		with the same padding as on the left (ddt.text allows 12px past max_w)."""
+		if not self.tauon.aero.active:
+			return max_w
+		x, _y, w, _h = self.bubble_rect(tab_start, 0, tab_width)
+		return min(max_w, x + w - 7 * self.gui.scale - 12 - text_x)
+
+	def draw_playing_marker(self, tab_start: float, yy: int, indicate_w: int) -> None:
+		"""The bar on the left of the row playback comes from."""
+		gui = self.gui
+		if self.tauon.aero.active:
+			w = max(2.0, 2 * gui.scale)
+			inset = 4 * gui.scale
+			self.tauon.aero.lit_line((tab_start - w, yy - round(1 * gui.scale) + inset, w, self.tab_h - 1 - inset * 2))
+			return
+		indicator_colour = self.colours.title_playing
+		if self.colours.lm:
+			indicator_colour = self.colours.seek_bar_fill
+		self.ddt.rect((tab_start - 2 * gui.scale, yy - round(1 * gui.scale), indicate_w, self.tab_h), indicator_colour)
 
 	def dragged_entry(self) -> int | PlaylistFolder | None:
 		if self.drag_folder is not None:
@@ -50937,7 +50967,7 @@ class PlaylistBox:
 		if self.tauon.aero.active:
 			if bg.a:
 				aero = self.tauon.aero
-				aero.selection(aero.row_rect((tab_start, yy - round(1 * gui.scale), tab_width, self.tab_h - 1)))
+				aero.selection(self.bubble_rect(tab_start, yy, tab_width))
 		else:
 			self.ddt.rect((tab_start, yy - round(1 * gui.scale), tab_width, self.tab_h), bg)
 
@@ -50957,19 +50987,16 @@ class PlaylistBox:
 			self.ddt.text((tab_start + tab_width - 8 * gui.scale, yy + self.text_offset, 1), count, count_colour, 211, bg=real_bg)
 			right_space += self.ddt.get_text_w(count, 211)
 
-		if folder.pinned and self.prefs.tabs_on_top:
+		if folder.pinned and self.prefs.tabs_on_top and not self.tauon.aero.active:
 			cl = ColourRGBA(0, 0, 0, 40) if light_mode else ColourRGBA(255, 255, 255, 25)
 			self.lock_icon.render(tab_start + tab_width - self.lock_icon.w, yy, cl)
 
 		self.ddt.text(
 			(text_x, yy + self.text_offset), folder.title, ensure_contrast(tab_title_colour, real_bg), 211,
-			max_w=tab_start + tab_width - text_x - right_space, bg=real_bg)
+			max_w=self.bubble_text_w(text_x, tab_start, tab_width, tab_start + tab_width - text_x - right_space), bg=real_bg)
 
 		if folder.collapsed and playing_id in inside:
-			indicator_colour = self.colours.title_playing
-			if self.colours.lm:
-				indicator_colour = self.colours.seek_bar_fill
-			self.ddt.rect((tab_start - 2 * gui.scale, yy - round(1 * gui.scale), indicate_w, self.tab_h), indicator_colour)
+			self.draw_playing_marker(tab_start, yy, indicate_w)
 
 	def draw(self, x: int, y: int, w: int, h: int) -> None:
 		tauon = self.tauon
@@ -51242,7 +51269,7 @@ class PlaylistBox:
 			if tauon.aero.active:
 				# Candy Factory: a glass pill for the open playlist, a faint one for a drop target
 				aero = tauon.aero
-				row_rect = aero.row_rect((tab_start, yy - round(1 * gui.scale), tab_width, self.tab_h - 1))
+				row_rect = self.bubble_rect(tab_start, yy, tab_width)
 				if i == pctl.active_playlist_viewing or (tauon.tab_menu.active and tauon.tab_menu.reference == i):
 					aero.selection(row_rect)
 				elif bg.a:
@@ -51256,7 +51283,7 @@ class PlaylistBox:
 				# text_start = 40 * gui.scale
 				text_start = 32 * gui.scale
 
-			if not pl.hidden and self.prefs.tabs_on_top:
+			if not pl.hidden and self.prefs.tabs_on_top and not tauon.aero.active:
 				cl = ColourRGBA(255, 255, 255, 25)
 
 				if light_mode:
@@ -51265,7 +51292,7 @@ class PlaylistBox:
 				xx = tab_start + tab_width - self.lock_icon.w
 				self.lock_icon.render(xx, yy, cl)
 
-			text_max_w = tab_width - text_start - 15 * gui.scale
+			text_max_w = self.bubble_text_w(tab_start + text_start, tab_start, tab_width, tab_width - text_start - 15 * gui.scale)
 			# if indicator_run_x:
 			#     text_max_w = tab_width - (indicator_run_x + text_start + 17 * gui.scale + slide)
 			if i == pctl.active_playlist_viewing:
@@ -51290,11 +51317,7 @@ class PlaylistBox:
 
 			# if not self.prefs.tabs_on_top:
 			if i == pctl.active_playlist_playing:
-				indicator_colour = self.colours.title_playing
-				if self.colours.lm:
-					indicator_colour = self.colours.seek_bar_fill
-
-				ddt.rect((tab_start + 0 - 2 * gui.scale, yy - round(1 * gui.scale), indicate_w, self.tab_h), indicator_colour)
+				self.draw_playing_marker(tab_start, yy, indicate_w)
 
 			# # If mouse over
 			if hit:
