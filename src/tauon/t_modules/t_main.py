@@ -9590,6 +9590,10 @@ class Tauon:
 
 		if self.top_panel.activity.open and coll_point((x, y), self.top_panel.activity.panel_rect):
 			return sdl3.SDL_HITTEST_NORMAL
+		# The settings box can sit over the top bar's drag zone
+		box = self.pref_box
+		if box.enabled and coll_point((x, y), (box.box_x, box.box_y, box.w, box.h)):
+			return sdl3.SDL_HITTEST_NORMAL
 
 		# Standard player mode
 		if not gui.maximized:
@@ -40315,7 +40319,8 @@ class Over:
 			ddt.rect((x, y, full_w, header_h), chrome)
 			ddt.rect((x, y + header_h - line, full_w, line), divider)
 		ddt.text_background_colour = chrome
-		close_w = round(32 * s)
+		# Matches settings_icon_button's cap so no edge is dead to both drag and click
+		close_w = round(30 * s)
 		close_rect = (x + full_w - round(8 * s) - close_w, y + (header_h - close_w) // 2, close_w, close_w)
 		grip_w = round(22 * s)
 		search_x = x + round(6 * s) + grip_w
