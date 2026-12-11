@@ -6134,6 +6134,7 @@ void pump_decode() {
 		stop_out();
 		fade_fill = 0;
 		fade_position = 0;
+		reset_set_byte = 0;
 		reset_set_value = 0;
 		buff_reset();
 		start_out();
@@ -6221,6 +6222,7 @@ void pump_decode() {
 		log_msg(LOG_INFO, "ph: Requesting device samplerate %d", sample_rate_src);
 		fade_fill = 0;
 		fade_position = 0;
+		reset_set_byte = 0;
 		reset_set_value = 0;
 		buff_reset();
 		buffer_lock();
