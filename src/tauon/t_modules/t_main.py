@@ -53050,6 +53050,9 @@ class QueueBox:
 		return alpha_mod(ensure_contrast(alpha_blend(colour, bg), bg, minimum), 255)
 
 	def artist_ink(self, bg: ColourRGBA) -> ColourRGBA:
+		# Candy Factory's panel is see-through: use the skin's muted text, not a tint of the glass
+		if self.tauon.aero.active and bg.a < 255:
+			return self.colours.artist_text
 		colour = ColourRGBA(0, 0, 0, 130) if test_lumi(bg) < 0.2 else rgb_add_hls(bg, 0, 0.28, -0.15)
 		return self.ink(colour, bg, 3.0)
 
@@ -53662,10 +53665,13 @@ class QueueBox:
 			self.ddt.rect(box_rect, ColourRGBA(255, 255, 255, 2))
 			self.ddt.text_background_colour = alpha_blend(ColourRGBA(255, 255, 255, 2), self.ddt.text_background_colour)
 
-		text_colour = rgb_add_hls(self.colours.queue_background, 0, 0.3, -0.15)
-		if test_lumi(self.colours.queue_background) < 0.2:
-			text_colour = ColourRGBA(0, 0, 0, 200)
-		text_colour = self.ink(text_colour, self.colours.queue_background, 3.0)
+		if self.tauon.aero.active:
+			text_colour = self.artist_ink(self.colours.queue_background)
+		else:
+			text_colour = rgb_add_hls(self.colours.queue_background, 0, 0.3, -0.15)
+			if test_lumi(self.colours.queue_background) < 0.2:
+				text_colour = ColourRGBA(0, 0, 0, 200)
+			text_colour = self.ink(text_colour, self.colours.queue_background, 3.0)
 		if not self.pctl.force_queue and h > 40 * scale:
 			text = _("Add to Queue") if self.inp.quick_drag else _("Queue is Empty")
 			heading = self.ink(alpha_mod(self.colours.index_text, 200), self.ddt.text_background_colour, 3.0)
