@@ -111,8 +111,9 @@ def set_artist_values(track: TrackClass | TrackFile, field: str, values: list[st
 	ARTISTS values become the list and stop the display text being split later.
 	"""
 	list_attr = "artists" if field == "artist" else "album_artists"
-	values = [value for value in values if value]
-	list_values = [value for value in list_values if value]
+	# Drop blanks and repeats (e.g. ALBUMARTIST and ALBUM ARTIST both set), keeping order
+	values = list(dict.fromkeys(value for value in values if value))
+	list_values = list(dict.fromkeys(value for value in list_values if value))
 	if len(values) > 1:
 		setattr(track, field, artist_joiner.join(values))
 	elif values:
