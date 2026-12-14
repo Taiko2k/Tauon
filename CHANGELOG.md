@@ -2,6 +2,9 @@
 Changelog
 ---------
 
+### v15.1.2
+
+ - Fixed no sound with the PipeWire backend and Default device on some setups
 
 ### v15.1.1
 

@@ -5037,76 +5037,71 @@ int disconnect_pulse() {
 		}
 		pthread_mutex_unlock(&pipe_devices_mutex);
 
-		// Get and copy stream properties
-		const struct pw_properties *props = pw_stream_get_properties(global_stream);
-		if (props == NULL) {
-			log_msg(LOG_ERROR, "Failed to get stream properties");
-			return -EINVAL;
-		}
-
-		struct pw_properties *mutable_props = pw_properties_copy(props);
-		if (mutable_props == NULL) {
-			log_msg(LOG_ERROR, "Failed to copy stream properties");
-			return -ENOMEM;
-		}
+		// The stream is reused across connects, and pw_stream_update_properties
+		// only merges. A NULL value is what removes a key set by an earlier connect.
+		char rate_str[32];
+		char latency_str[32];
+		char target_str[256];
+		const char *rate_value = NULL;
+		const char *latency_value = NULL;
+		const char *target_value = NULL;
 
 		// When avoiding resampling, ask the graph/driver to run at our rate so
 		// the device re-clocks instead of resampling us. Without this the format
 		// rate alone just gets adapted to the running graph rate. When resampling
 		// is allowed, clear it so we don't disturb the shared graph rate.
-		if (dsd_active) {
-			// Leave the graph rate alone. A DSD stream is passthrough, so the
-			// sink takes the rate from the negotiated format; pw-cat does not
-			// set this either and forcing it risks disturbing the graph.
-			pw_properties_set(mutable_props, PW_KEY_NODE_RATE, NULL);
-		} else if (config_resample == 0) {
-			pw_properties_setf(mutable_props, PW_KEY_NODE_RATE, "1/%d", pipe_set_samplerate);
-		} else {
-			pw_properties_set(mutable_props, PW_KEY_NODE_RATE, NULL);
+		// A DSD stream is passthrough, so the sink takes the rate from the
+		// negotiated format; pw-cat does not set this either.
+		if (!dsd_active && config_resample == 0) {
+			snprintf(rate_str, sizeof(rate_str), "1/%d", pipe_set_samplerate);
+			rate_value = rate_str;
 		}
 
 		// Ask for a quantum of a quarter of the device buffer, the same period
 		// the other backends use. Automatic (0) leaves it to the graph default.
 		// PipeWire clamps it to its own min/max quantum.
-		if (dsd_active || config_dev_buffer <= 0) {
-			pw_properties_set(mutable_props, PW_KEY_NODE_LATENCY, NULL);
-		} else {
+		if (!dsd_active && config_dev_buffer > 0) {
 			int latency_rate = pipe_set_samplerate > 0 ? pipe_set_samplerate : 48000;
 			int period_ms = config_dev_buffer < 4 ? 1 : config_dev_buffer / 4;
 			int quantum = (int) ((int64_t) period_ms * latency_rate / 1000);
 			if (quantum < 32) quantum = 32;
-			pw_properties_setf(mutable_props, PW_KEY_NODE_LATENCY, "%d/%d", quantum, latency_rate);
+			snprintf(latency_str, sizeof(latency_str), "%d/%d", quantum, latency_rate);
+			latency_value = latency_str;
 			log_msg(LOG_INFO, "ph: Requesting PipeWire quantum %d/%d", quantum, latency_rate);
 		}
 
-		// Set the target device if selected
+		// Target the selected device. For the default device leave target.object
+		// unset: an empty string makes WirePlumber look for a node with an empty
+		// name, which can link us to an unnamed capture stream (#2490).
 		if (selected_index != -1) {
 			pthread_mutex_lock(&pipe_devices_mutex);
 			const char *device_name = pipe_devices.devices[selected_index].name;
+			if (device_name && device_name[0]) {
+				snprintf(target_str, sizeof(target_str), "%s", device_name);
+				target_value = target_str;
+			}
 			pthread_mutex_unlock(&pipe_devices_mutex);
 
-			if (device_name) {
-				pw_properties_set(mutable_props, PW_KEY_TARGET_OBJECT, device_name);
-				log_msg(LOG_INFO, "Selected device index: %zu (%s)", selected_index, device_name);
+			if (target_value) {
+				log_msg(LOG_INFO, "Selected device index: %zu (%s)", selected_index, target_value);
 			} else {
-				log_msg(LOG_ERROR, "Selected device has no name");
-				pw_properties_set(mutable_props, PW_KEY_TARGET_OBJECT, "");
+				log_msg(LOG_ERROR, "Selected device has no name, using default device");
 			}
 		} else {
-			// Optionally, handle the case where no device is selected
-			pw_properties_set(mutable_props, PW_KEY_TARGET_OBJECT, "");
 			log_msg(LOG_INFO, "Using default device.");
 		}
 
-		// Update the stream properties
-		ret = pw_stream_update_properties(global_stream, &mutable_props->dict);
+		struct spa_dict_item update_items[] = {
+			SPA_DICT_ITEM_INIT(PW_KEY_NODE_RATE, rate_value),
+			SPA_DICT_ITEM_INIT(PW_KEY_NODE_LATENCY, latency_value),
+			SPA_DICT_ITEM_INIT(PW_KEY_TARGET_OBJECT, target_value),
+		};
+		struct spa_dict update_dict = SPA_DICT_INIT_ARRAY(update_items);
+		ret = pw_stream_update_properties(global_stream, &update_dict);
 		if (ret < 0) {
 			log_msg(LOG_ERROR, "Failed to update stream properties: %d", ret);
-			pw_properties_free(mutable_props);
 			return ret;
 		}
-
-		pw_properties_free(mutable_props);
 
 		// Connect the stream
 		ret = pw_stream_connect(
