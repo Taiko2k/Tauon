@@ -65242,11 +65242,10 @@ def worker1(tauon: Tauon) -> None:
 						gui.to_got = 0
 						tauon.load_orders.clear()
 						tauon.added = []
-						tauon.loaderCommand = LoaderCommand.DONE
 						tauon.loaderCommandReady = False
+						tauon.loaderCommand = LoaderCommand.DONE
 						break
 
-					tauon.loaderCommand = LoaderCommand.DONE
 					#logging.info("LOAD ORDER")
 					order.tracks = tauon.added
 
@@ -65264,6 +65263,9 @@ def worker1(tauon: Tauon) -> None:
 					active_drop_action = None
 					order.stage = 2
 					tauon.loaderCommandReady = False
+					# Signal DONE last: the main thread dispatches the next order on it,
+					# and clearing the ready flag after that would strand the order (#2491)
+					tauon.loaderCommand = LoaderCommand.DONE
 					#logging.info("DONE LOADING")
 					break
 
