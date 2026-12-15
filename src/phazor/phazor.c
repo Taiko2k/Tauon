@@ -1306,6 +1306,9 @@ void buff_reset() {
 	low = 0;
 	high = 0;
 	watermark = high_mark;
+	// Anything still pending now lands on the first frame of the empty ring
+	reset_set_byte = 0;
+	rg_byte = 0;
 	if (speed_src != NULL) src_reset(speed_src);
 	speed_engaged = false;
 	speed_tail = false;
@@ -6129,7 +6132,6 @@ void pump_decode() {
 		stop_out();
 		fade_fill = 0;
 		fade_position = 0;
-		reset_set_byte = 0;
 		reset_set_value = 0;
 		buff_reset();
 		start_out();
@@ -6217,7 +6219,6 @@ void pump_decode() {
 		log_msg(LOG_INFO, "ph: Requesting device samplerate %d", sample_rate_src);
 		fade_fill = 0;
 		fade_position = 0;
-		reset_set_byte = 0;
 		reset_set_value = 0;
 		buff_reset();
 		buffer_lock();
