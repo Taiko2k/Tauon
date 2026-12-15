@@ -386,7 +386,7 @@ def test_a_folder_that_cannot_be_read_is_skipped_and_the_import_carries_on() -> 
 	assert not service.import_complete
 
 
-def test_import_keeps_ratings_the_server_does_not_have() -> None:
+def test_import_keeps_ratings_on_a_server_without_any() -> None:
 	star_store = FakeStarStore()
 	r, request_json, _calls = _make_server()
 	tauon = SimpleNamespace(
@@ -402,3 +402,37 @@ def test_import_keeps_ratings_the_server_does_not_have() -> None:
 	star_store.ratings[track_id] = 8
 	service.get_music3(return_list=True)
 	assert star_store.ratings[track_id] == 8
+
+
+@pytest.mark.parametrize(
+	("ratings", "pending", "clear", "expected"),
+	[
+		# Removed on the server
+		({1: 0, 2: 3}, set(), True, {"one": 0, "two": 6}),
+		# Rated here, not sent yet
+		({1: 0, 2: 3}, {"a"}, True, {"one": 8, "two": 6}),
+		# Another release of the song still has one, whichever comes first
+		({1: 4, 3: 0}, set(), True, {"one": 8, "two": 2}),
+		({3: 0, 1: 4}, set(), True, {"one": 8, "two": 2}),
+		# The other release wasn't in the import
+		({3: 0}, set(), True, {"one": 8, "two": 2}),
+		# Both releases lost theirs
+		({1: 0, 3: 0}, set(), True, {"one": 0, "two": 2}),
+		# The server may not store ratings
+		({1: 0, 2: 0, 3: 0}, set(), False, {"one": 8, "two": 2}),
+	],
+)
+def test_ratings_removed_on_the_server(
+	ratings: dict[int, int], pending: set[str], clear: bool, expected: dict[str, int],
+) -> None:
+	keys = {1: "one", 2: "two", 3: "one"}
+	# Track 3 is another release of track 1, there when the import or the case has it
+	there = {1, 2} | set(ratings)
+	held = {"one": 8, "two": 2}
+	service = SubsonicService.__new__(SubsonicService)
+	service.pctl = SimpleNamespace(master_library={
+		i: SimpleNamespace(url_key=url, is_network=True) for i, url in ((1, "a"), (2, "b"), (3, "c")) if i in there})
+	service.star_store = SimpleNamespace(
+		key=keys.get, get_rating=lambda i: held[keys[i]], set_rating=lambda i, value: held.update({keys[i]: value}))
+	service._apply_ratings(ratings, pending, clear)  # noqa: SLF001
+	assert held == expected

@@ -689,6 +689,24 @@ class SubsonicService(RemotePlaylistSource):
 		library = self.pctl.master_library
 		apply_loves(self.tauon, SUBSONIC, {i: str(library[i].url_key) in starred for i in track_ids})
 
+	def _apply_ratings(self, ratings: dict[int, int], pending: set[str], clear: bool) -> None:
+		"""Match ratings to the server's stars, 0 for none. If clear, one the server lacks was removed there.
+
+		Tracks with the same artist and title share a rating, so it stays if any of them is rated on
+		the server, has an unsent rating, or wasn't in the import.
+		"""
+		library = self.pctl.master_library
+		store = self.star_store
+		kept = {store.key(i) for i, rating in ratings.items() if rating or library[i].url_key in pending}
+		kept |= {store.key(i) for i, track in list(library.items()) if track.is_network and i not in ratings}
+		for track_id, rating in ratings.items():
+			if library[track_id].url_key in pending:
+				continue
+			if rating:
+				store.set_rating(track_id, rating * 2)
+			elif clear and store.get_rating(track_id) and store.key(track_id) not in kept:
+				store.set_rating(track_id, 0)
+
 	def _song_ids(self, entries: list) -> list[int]:
 		"""Tauon track ids for song entries, adding any that aren't in the library yet."""
 		entries = [e for e in entries if isinstance(e, dict) and e.get("id")]
@@ -1430,6 +1448,7 @@ class SubsonicService(RemotePlaylistSource):
 		# A rating made here since the import began is newer than the server's
 		pending_ratings = self.tauon.server_sync.pending(SUBSONIC, RATING, began)
 
+		ratings: dict[int, int] = {}
 		for sset in songsets:
 			for nt, name, song_id, rating in sset:
 				id = existing.get(song_id)
@@ -1442,10 +1461,10 @@ class SubsonicService(RemotePlaylistSource):
 
 				playlist.append(nt.index)
 
-				# Servers leave out the rating of an unrated song, as do those without ratings, so
-				# having none doesn't clear one made here
-				if rating and nt.url_key not in pending_ratings:
-					self.star_store.set_rating(nt.index, rating * 2)
+				ratings[nt.index] = rating
+
+		# Servers this basic may not store ratings at all, so need to have shown one
+		self._apply_ratings(ratings, pending_ratings, clear=not tag_mode or any(ratings.values()))
 
 		if liked_tracks is not None:
 			self._apply_stars(playlist, liked_tracks)
