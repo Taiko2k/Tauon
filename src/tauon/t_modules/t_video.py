@@ -8,7 +8,10 @@ position reaches its timestamp.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import io
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -16,13 +19,17 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from PIL import Image
 
 from tauon.t_modules import t_native as sdl3
 from tauon.t_modules.t_enums import GuiMode, PlayingState
 from tauon.t_modules.t_extra import ColourRGBA
 
 if TYPE_CHECKING:
+	from collections.abc import Callable
+
 	from tauon.t_modules.t_draw import TDraw
 	from tauon.t_modules.t_main import Tauon, TrackClass
 
@@ -116,6 +123,154 @@ def ffmpeg_probe(ffmpeg: str, path: str) -> tuple[float, dict[str, str]]:
 			if match:
 				tags.setdefault(match.group(1).lower(), match.group(2).strip())
 	return duration, tags
+
+
+# VideoThumbnailer.get() result while a thumbnail is still being made
+THUMB_PENDING: Any = object()
+
+
+class VideoThumbnailer:
+	"""Still images of video files for the gallery and art boxes, cached as JPEG.
+
+	A cover image attached to the file is used if there is one, else a
+	representative frame from a little way in.
+	"""
+
+	MAX_EDGE = 1280
+	MAX_SPAWNED = 2  # thumbnails non-blocking calls may have going at once
+
+	def __init__(self, cache_dir: str, ffmpeg: Callable[[], str | None], on_ready: Callable[[], None] | None = None) -> None:
+		self.cache_dir = cache_dir
+		self.ffmpeg = ffmpeg
+		self.on_ready = on_ready
+		self.lock = threading.Lock()
+		self.jobs: dict[str, tuple[threading.Event, bool]] = {}  # key -> (done, spawned)
+
+	def _key(self, path: str) -> str | None:
+		try:
+			st = os.stat(path)
+		except OSError:
+			return None
+		return hashlib.md5(f"{path}:{st.st_mtime_ns}:{st.st_size}".encode("utf-8", "replace")).hexdigest()  # noqa: S324 - not a security hash
+
+	def _paths(self, key: str) -> tuple[str, str]:
+		base = os.path.join(self.cache_dir, key)
+		return base + ".jpg", base + ".none"
+
+	def known_missing(self, path: str) -> bool:
+		"""FFmpeg has already found no picture in this file"""
+		key = self._key(path)
+		return key is None or os.path.isfile(self._paths(key)[1])
+
+	def get(self, path: str, block: bool = True, grace: float = 0.0) -> str | None:
+		"""Path of the thumbnail JPEG, making it if needed, or None if the file has no picture.
+
+		block=False is for the UI thread: FFmpeg runs on a thread, waited on for up
+		to grace seconds, and THUMB_PENDING is returned while it's going.
+		"""
+		key = self._key(path)
+		if key is None:
+			return None
+		jpg, none = self._paths(key)
+		with self.lock:
+			if os.path.isfile(jpg):
+				return jpg
+			if os.path.isfile(none):
+				return None
+			job = self.jobs.get(key)
+			started = job is None
+			if started:
+				if not block and sum(spawned for _done, spawned in self.jobs.values()) >= self.MAX_SPAWNED:
+					return THUMB_PENDING
+				job = (threading.Event(), not block)
+				self.jobs[key] = job
+		done = job[0]
+		if started and block:
+			self._run(key, path, done)
+		elif started:
+			threading.Thread(target=self._run, args=(key, path, done), name="video-thumb", daemon=True).start()
+		if block:
+			done.wait()
+		elif not done.wait(grace):
+			return THUMB_PENDING
+		return jpg if os.path.isfile(jpg) else None
+
+	def _run(self, key: str, path: str, done: threading.Event) -> None:
+		jpg, none = self._paths(key)
+		try:
+			ffmpeg = self.ffmpeg()
+			if not ffmpeg:
+				return  # not marked missing: FFmpeg may turn up later
+			im = self.make(ffmpeg, path)
+			os.makedirs(self.cache_dir, exist_ok=True)
+			if im is None:
+				open(none, "wb").close()
+				logging.info(f"No picture for a video thumbnail in: {path}")
+				return
+			temp = jpg + ".part"
+			im.save(temp, "JPEG", quality=92)
+			os.replace(temp, jpg)
+		except Exception:
+			logging.exception(f"Failed to make a video thumbnail for: {path}")
+		finally:
+			with self.lock:
+				self.jobs.pop(key, None)
+			done.set()
+			if self.on_ready is not None:
+				self.on_ready()
+
+	@classmethod
+	def _grab(cls, ffmpeg: str, path: str, maps: list[str], seek: float = 0.0, vf: str = "") -> tuple[Image.Image | None, str]:
+		"""One PNG frame of the mapped stream, and FFmpeg's log"""
+		cmd = [ffmpeg, "-hide_banner", "-nostdin"]
+		if seek > 0:
+			cmd += ["-ss", f"{seek:.3f}"]
+		cmd += ["-i", path, *maps, "-an", "-sn", "-dn", "-frames:v", "1"]
+		if vf:
+			cmd += ["-vf", vf]
+		cmd += ["-f", "image2pipe", "-c:v", "png", "-"]
+		try:
+			result = subprocess.run(
+				cmd, capture_output=True, startupinfo=startup_info(), check=False, timeout=30)
+		except subprocess.TimeoutExpired:
+			logging.warning(f"FFmpeg took too long making a video thumbnail for: {path}")
+			return None, ""
+		log = result.stderr.decode(errors="replace")
+		if not result.stdout:
+			return None, log
+		try:
+			im = Image.open(io.BytesIO(result.stdout))
+			im.load()
+		except Exception:
+			logging.exception("FFmpeg's video thumbnail couldn't be read")
+			return None, log
+		return im, log
+
+	@classmethod
+	def make(cls, ffmpeg: str, path: str) -> Image.Image | None:
+		"""The file's attached cover, else a frame ~15% in, as RGB no larger than MAX_EDGE"""
+		# Attached pictures only: every video stream, minus the ones that aren't
+		im, log = cls._grab(ffmpeg, path, ["-map", "0:v", "-map", "-0:V"])
+		if im is None:
+			duration = 0.0
+			for line in log.splitlines():
+				match = _DURATION.match(line)
+				if match:
+					duration = int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3))
+					break
+			# thumbnail picks the most typical of a run of frames, skipping fades and flashes;
+			# non-square pixels are made square
+			vf = "thumbnail=24,scale=w='trunc(iw*sar/2)*2':h=ih,setsar=1"
+			seek = min(duration * 0.15, 90.0) if duration > 4 else 0.0
+			im, log = cls._grab(ffmpeg, path, ["-map", "0:V:0"], seek, vf)
+			if im is None and seek:
+				im, log = cls._grab(ffmpeg, path, ["-map", "0:V:0"], 0.0, vf)
+		if im is None:
+			return None
+		if im.mode != "RGB":
+			im = im.convert("RGB")
+		im.thumbnail((cls.MAX_EDGE, cls.MAX_EDGE), Image.Resampling.LANCZOS)
+		return im
 
 
 @dataclass

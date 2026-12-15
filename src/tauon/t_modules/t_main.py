@@ -428,7 +428,7 @@ from tauon.t_modules.t_macos_blur import MacOSBlur  # noqa: E402
 from tauon.t_modules.t_drag_icon import DragIcon  # noqa: E402
 from tauon.t_modules.t_macos_drag import MacOSDragOut  # noqa: E402
 from tauon.t_modules.t_waveform import WaveformCache  # noqa: E402
-from tauon.t_modules.t_video import VIDEO_EXTENSIONS, VideoPlayer, ffmpeg_probe  # noqa: E402
+from tauon.t_modules.t_video import THUMB_PENDING, VIDEO_EXTENSIONS, VideoPlayer, VideoThumbnailer, ffmpeg_probe  # noqa: E402
 from tauon.t_modules.t_wayland_activation import WaylandActivation  # noqa: E402
 from tauon.t_modules.t_wayland_drag import WaylandDragOut  # noqa: E402
 from tauon.t_modules.t_windows_drag import WindowsDragOut  # noqa: E402
@@ -8630,7 +8630,7 @@ class ThumbTracks:
 
 		source_type, source_location = source
 		source_mtime = ""
-		if source_type in (0, 1):
+		if source_type in (0, 1, 3):
 			try:
 				source_mtime = str(os.path.getmtime(source_location))
 			except OSError:
@@ -12719,7 +12719,7 @@ class Tauon:
 		text = _("Delete Image File")
 		line_colour = self.colours.menu_text
 
-		if info is None or track_object.is_network:
+		if info is None or track_object.is_network or info[0] == 3:
 			return Decorator(self.colours.menu_text_disabled, self.colours.menu_background, None)
 
 		if info and info[0] == 0:
@@ -18229,6 +18229,8 @@ class Tauon:
 				line += "E "
 			elif showc[0] == 2:
 				line += "N "
+			elif showc[0] == 3:
+				line += "V "
 			else:
 				line += "F "
 
@@ -18245,6 +18247,8 @@ class Tauon:
 				line += "Embedded"
 			elif showc[0] == 2:
 				line += "Network"
+			elif showc[0] == 3:
+				line += "Video"
 			else:
 				line += "File"
 
@@ -23860,7 +23864,7 @@ class Tauon:
 		self.gall_ren.gall = {}
 
 		if delete_disk:
-			dirs = [self.g_cache_directory, self.n_cache_directory, self.e_cache_directory]
+			dirs = [self.g_cache_directory, self.n_cache_directory, self.e_cache_directory, self.album_art_gen.video_thumbs.cache_dir]
 			for direc in dirs:
 				if os.path.isdir(direc):
 					for item in os.listdir(direc):
@@ -29992,6 +29996,9 @@ class AlbumArt:
 		self.caller_history: dict[str, ImageObject] = {}  # caller_id -> unit it last displayed (held during loads)
 		# Network art: one download per image, shared, plus the next track's art fetched ahead
 		self.net_art = NetArtFetcher(str(tauon.n_cache_directory), self.download_net_art, on_ready=self.net_art_ready)
+		# Stills of video files (source type 3)
+		self.video_thumbs = VideoThumbnailer(
+			str(self.cache_directory / "video-thumbs"), lambda: self.tauon.video.ffmpeg(), on_ready=self.net_art_ready)
 
 		# Animated art playback. The clock is kept per source image rather than
 		# per cache unit, so the same art shown at two sizes stays in step and
@@ -30084,6 +30091,7 @@ class AlbumArt:
 		# 0 = File
 		# 1 = Embedded in tag
 		# 2 = Network location
+		# 3 = Video file's own picture (attached cover or a frame)
 
 		custom_radio_image = None
 		if tr.file_ext == "RADIO":
@@ -30116,6 +30124,10 @@ class AlbumArt:
 				source_list.append([1, filepath])
 		except Exception:
 			logging.exception("Failed to get embedded image")
+
+		# A video's own picture comes before folder images, which a folder of videos shares
+		if VideoPlayer.is_video_file(tr) and self.tauon.video.ffmpeg() and not self.video_thumbs.known_missing(filepath):
+			source_list.append([3, filepath])
 
 		if not tr.is_network:
 
@@ -30221,7 +30233,11 @@ class AlbumArt:
 		if track_object.is_network:
 			self.show_message(_("Saving network images not implemented"))
 			return 0
-		if source[offset][0] > 0:
+		if source[offset][0] == 3:
+			target = self.video_thumbs.get(source[offset][1])
+			if not target:
+				return 0
+		elif source[offset][0] > 0:
 			pic = self.get_embed(track_object)
 			if not pic:
 				self.show_message(_("Image save error."), _("No embedded album art."), mode="warning")
@@ -30380,10 +30396,22 @@ class AlbumArt:
 					source_image = open(path, "rb")
 			except Exception:
 				logging.exception("Failed to get source")
+		elif subsource[0] == 3:
+			# Blocks while FFmpeg makes it
+			path = self.video_thumbs.get(subsource[1])
+			if path:
+				source_image = open(path, "rb")
+			else:
+				self.video_thumb_missing(track)
 		else:
 			source_image = open(subsource[1], "rb")
 
 		return source_image
+
+	def video_thumb_missing(self, track: TrackClass) -> None:
+		"""A video turned out to have no picture: list its sources again without it"""
+		self.source_cache.pop(track.index, None)
+		self.gui.request_frame()
 
 	def get_base64(self, track: TrackClass, size):
 		# Wait if an identical track is already being processed
@@ -30901,6 +30929,19 @@ class AlbumArt:
 					if path is None:
 						return None
 					source_image = open(path, "rb")
+			elif source[offset][0] == 3:
+				if in_worker or theme_only:
+					# Theme-only loads aren't retried, and FFmpeg takes ~0.1 s
+					path = self.video_thumbs.get(source[offset][1])
+				else:
+					# On the UI thread: FFmpeg runs on a thread, blocking only briefly
+					path = self.video_thumbs.get(source[offset][1], block=False, grace=0.2)
+					if path is THUMB_PENDING:
+						return 0
+				if path is None:
+					self.video_thumb_missing(track)
+					return None
+				source_image = open(path, "rb")
 			else:
 				# source_image = open(source[offset][1], 'rb')
 				source_image = self.get_source_raw(0, 0, track, source[offset])
