@@ -25,7 +25,6 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
@@ -35,7 +34,7 @@ from typing import TYPE_CHECKING
 import requests
 
 from tauon.t_modules.t_db_state import allocate_track_id
-from tauon.t_modules.t_extra import StarRecord, Timer, describe_error, describe_http_status, keep_private, with_url_scheme
+from tauon.t_modules.t_extra import Timer, describe_error, describe_http_status, keep_private, with_url_scheme
 from tauon.t_modules.t_net_art import read_body
 from tauon.t_modules.t_remote_playlists import RemotePlaylist, RemotePlaylistSource
 from tauon.t_modules.t_scrobble_queue import Outcome, http_outcome
@@ -48,6 +47,7 @@ from tauon.t_modules.t_server_sync import (
 	PlaylistGoneError,
 	RemotePlaylistState,
 	ScanCancelledError,
+	apply_loves,
 )
 
 if TYPE_CHECKING:
@@ -100,6 +100,8 @@ class Jellyfin(RemotePlaylistSource):
 		self.scanning: bool = False
 		# Set from the activity popover, the scan stops at its next page
 		self.cancel_scan = False
+		# Whether the last listing had as many items as the server said. Nothing is purged if not.
+		self.listing_complete = False
 		# Tracks the running scan expects, for the activity row's progress; 0 when unknown
 		self.scan_total = 0
 		self.scan_stage = ""
@@ -497,6 +499,11 @@ class Jellyfin(RemotePlaylistSource):
 			logging.error(f"Error fetching Jellyfin playlist: [{response.status_code}] {response.reason}")
 			return None
 
+		if not response.json().get("Items") and response.json().get("TotalRecordCount"):
+			# Taken as empty, it would be emptied here too
+			logging.error("Jellyfin sent no items for a playlist that has some")
+			return None
+
 		existing = self._existing()
 		server_ids: list[str] = []
 		track_ids: list[int] = []
@@ -764,6 +771,10 @@ class Jellyfin(RemotePlaylistSource):
 		finally:
 			self._scan_done()
 
+	def _favourites_failed(self) -> None:
+		if not self.tauon.regen_background:
+			self.show_message(_("Couldn't load favourites from Jellyfin"), mode="warning")
+
 	def _scan_done(self) -> None:
 		self.scanning = False
 		self.cancel_scan = False
@@ -794,9 +805,11 @@ class Jellyfin(RemotePlaylistSource):
 			)
 		except Exception:
 			logging.exception("Error listing Jellyfin favourite albums")
+			self._favourites_failed()
 			return None
 		if response.status_code != HTTPStatus.OK:
 			logging.error(f"Error listing Jellyfin favourite albums: [{response.status_code}] {response.reason}")
+			self._favourites_failed()
 			return None
 		album_ids = [item["Id"] for item in response.json().get("Items", []) if item.get("Id")]
 		tracks: list[int] = []
@@ -813,6 +826,7 @@ class Jellyfin(RemotePlaylistSource):
 		self, return_list: bool = False, parent_id: str | None = None, extra: dict[str, str] | None = None,
 	) -> list[int] | None:
 		"""Import every track, or only those in the library parent_id, or matching the extra query."""
+		began = time.monotonic()
 		self.gui.request_frame()
 		self.scanning = True
 		self.gui.to_got = 0
@@ -897,11 +911,10 @@ class Jellyfin(RemotePlaylistSource):
 				stored.append((nt, track.get("AlbumId")))
 
 				# Sync favorite
-				star = self.tauon.star_store.full_get(nt.index)
 				user_data = track.get("UserData")
 
-				if user_data:
-					fav_status[nt] = user_data.get("IsFavorite")
+				if user_data and user_data.get("IsFavorite") is not None:
+					fav_status[nt] = user_data["IsFavorite"]
 
 		self._separate_albums(stored)
 
@@ -913,7 +926,7 @@ class Jellyfin(RemotePlaylistSource):
 		# the gallery from the unsorted order and it goes stale once sorted
 		playlist.sort(key=lambda x: self.pctl.master_library[x].parent_folder_path)
 		self.tauon.sort_track_2(0, playlist)
-		self._set_favs(fav_status)
+		self._set_favs(fav_status, began)
 
 		self.scan_stage = ""
 		if return_list:
@@ -929,23 +942,8 @@ class Jellyfin(RemotePlaylistSource):
 		self.tauon.wake()
 		return None
 
-	def _set_favs(self, d: dict[TrackClass, bool]) -> None:
-		# An unsent love made here is newer than what the server says
-		pending = self.tauon.server_sync.pending(JELLYFIN, LOVE)
-		for tr, v in d.items():
-			if tr.url_key in pending:
-				continue
-			star = self.tauon.star_store.full_get(tr.index)
-
-			if v:
-				if star is None:
-					star = StarRecord()
-				if not star.loved:
-					star.loved = True
-				self.tauon.star_store.insert(tr.index, star)
-			elif star is not None and star.loved:
-				# Only the love goes, hated and the rest stay
-				self.tauon.star_store.insert(tr.index, replace(star, loved=False, loved_timestamp=0))
+	def _set_favs(self, d: dict[TrackClass, bool], since: float | None = None) -> None:
+		apply_loves(self.tauon, JELLYFIN, {tr.index: v for tr, v in d.items()}, since)
 
 	def _server_time(self, response: requests.Response | None = None) -> float:
 		"""The server's clock, from a response's Date header."""
@@ -976,9 +974,13 @@ class Jellyfin(RemotePlaylistSource):
 			return response.json()
 
 		first = fetch(0, True)
-		total = first.get("TotalRecordCount", 0)
-		self.scan_total = total
 		pages = {0: first.get("Items", [])}
+		total = first.get("TotalRecordCount")
+		if total is None:
+			if len(pages[0]) >= page_size:
+				raise OSError("Jellyfin didn't say how many items there are")
+			total = len(pages[0])
+		self.scan_total = total
 		self._count_page(len(pages[0]))
 		# Step by what the server sent, in case it caps the page size
 		stride = len(pages[0])
@@ -993,7 +995,9 @@ class Jellyfin(RemotePlaylistSource):
 			except BaseException:
 				pool.shutdown(cancel_futures=True)
 				raise
-		return [item for start_index in sorted(pages) for item in pages[start_index]]
+		items = [item for start_index in sorted(pages) for item in pages[start_index]]
+		self.listing_complete = len(items) == total
+		return items
 
 	def _pages(self, params: dict[str, object], page_size: int = ITEM_PAGE_SIZE) -> Iterator[list[dict]]:
 		"""Yield pages of items, raising OSError if one can't be fetched."""
@@ -1010,10 +1014,11 @@ class Jellyfin(RemotePlaylistSource):
 			data = response.json()
 			page = data.get("Items", [])
 			if start_index == 0:
-				total = data.get("TotalRecordCount", 0)
+				total = data.get("TotalRecordCount")
 			yield page
 			start_index += len(page)
-			if not page or start_index >= total:
+			# Without a total, go on until there are no more
+			if not page or (total is not None and start_index >= total):
 				return
 
 	def _items(self, params: dict[str, object], page_size: int = ITEM_PAGE_SIZE) -> list[dict]:
@@ -1079,7 +1084,7 @@ class Jellyfin(RemotePlaylistSource):
 		if not track_ids:
 			return None
 		server_ids = [self.pctl.master_library[t].url_key for t in track_ids]
-		suspects = sync.purge_removed(JELLYFIN, cache, server_ids) if cache is not None and parent_id is None else []
+		suspects = sync.purge_removed(JELLYFIN, cache, server_ids) if cache is not None and parent_id is None and self.listing_complete else []
 		sync.store_library(
 			code, LibraryCache("", server_ids, started, {"suspects": suspects or []}, server=self._server_key()))
 		return track_ids
@@ -1091,6 +1096,7 @@ class Jellyfin(RemotePlaylistSource):
 		listing without media details, which finds removals and catches plays and favourites, as
 		those don't count as saving the item. Plays sent with an earlier date are caught too.
 		"""
+		began = time.monotonic()
 		scope: dict[str, object] = {"userId": self.userId, "includeItemTypes": ["Audio"], "recursive": True}
 		if parent_id:
 			scope["parentId"] = parent_id
@@ -1109,6 +1115,7 @@ class Jellyfin(RemotePlaylistSource):
 					"enableUserData": True}, BARE_PAGE_SIZE)
 			if item.get("Id")]
 		ids = [item["Id"] for item in listed]
+		listing_complete = self.listing_complete
 
 		# Added or changed since last time; a rescan or tag edit saves the item again
 		self.gui.to_got = 0
@@ -1133,7 +1140,7 @@ class Jellyfin(RemotePlaylistSource):
 			for item in self._items({"userId": self.userId, "ids": ",".join(missing[i:i + 100]), **full}):
 				if item.get("Id"):
 					existing[item["Id"]] = self._store_track(item, existing).index
-		suspects = self.tauon.server_sync.purge_removed(JELLYFIN, cache, ids) if parent_id is None else []
+		suspects = self.tauon.server_sync.purge_removed(JELLYFIN, cache, ids) if parent_id is None and listing_complete else []
 
 		library = self.pctl.master_library
 		favourites: dict[TrackClass, bool] = {}
@@ -1143,8 +1150,9 @@ class Jellyfin(RemotePlaylistSource):
 			if track_id is None or not user_data:
 				continue
 			library[track_id].server_plays = int(user_data.get("PlayCount") or 0)
-			favourites[library[track_id]] = bool(user_data.get("IsFavorite"))
-		self._set_favs(favourites)
+			if user_data.get("IsFavorite") is not None:
+				favourites[library[track_id]] = user_data["IsFavorite"]
+		self._set_favs(favourites, began)
 
 		track_ids = self._sorted([existing[x] for x in ids if x in existing])
 		self.gui.to_got = len(track_ids)

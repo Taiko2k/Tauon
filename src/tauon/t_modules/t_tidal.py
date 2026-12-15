@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 import webbrowser
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,16 +17,16 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 from tauon.t_modules.t_db_state import allocate_track_id
-from tauon.t_modules.t_extra import StarRecord
+from tauon.t_modules.t_extra import describe_error
 from tauon.t_modules.t_remote_playlists import RemotePlaylist
 from tauon.t_modules.t_scrobble_queue import Outcome, http_outcome
-from tauon.t_modules.t_server_sync import LOVE, TIDAL, PlaylistGoneError, RemotePlaylistState
+from tauon.t_modules.t_server_sync import LOVE, TIDAL, PlaylistGoneError, RemotePlaylistState, ScanCancelledError, apply_loves
 
 allow_tidal = False
 try:
 	from tidalapi.album import Album
 	from tidalapi.artist import Artist
-	from tidalapi.exceptions import ObjectNotFound, TidalAPIError, TooManyRequests
+	from tidalapi.exceptions import AuthenticationError, ObjectNotFound, TidalAPIError, TooManyRequests
 	from tidalapi.media import Quality, Track
 	from tidalapi.playlist import Playlist, UserPlaylist
 	from tidalapi.session import Session
@@ -55,6 +55,26 @@ SEARCH_KINDS = (SEARCH_ARTIST, SEARCH_ALBUM, SEARCH_TRACK, SEARCH_PLAYLIST)
 STREAM_REUSE_S = 60
 # Most items a playlist request returns
 PAGE = 100
+# Items per request when listing favourites
+FAVOURITES_PAGE = 50
+# Share of the favourites a listing can lack and still be trusted
+FAVOURITES_LEFT_OUT = 0.1
+# Times a rate limited or failing request is tried again, and the longest wait before one
+RETRIES = 4
+RETRY_WAIT_MAX_S = 60
+
+LINK_RE = re.compile(r"tidal\.com/(?:browse/)?(album|playlist|mix|track|artist)/([\w-]+)(?:/track/(\d+))?")
+
+
+def parse_links(text: str) -> list[tuple[str, str]]:
+	"""The (kind, id) of each TIDAL link in text. A track linked within its album counts as the track."""
+	links = []
+	for kind, tidal_id, track_id in LINK_RE.findall(text):
+		if track_id:
+			links.append(("track", track_id))
+		elif kind not in ("album", "track", "artist") or tidal_id.isdecimal():
+			links.append((kind, tidal_id))
+	return links
 
 
 def is_manifest(url: object) -> bool:
@@ -107,6 +127,14 @@ class Tidal:
 		self.manifest_dir = Path(tauon.cache_directory) / "tidal-manifests"
 		self.login_stage: int = 0
 		self.import_cache: dict[str, TrackClass] = {}
+		# One import at a time, as they share the activity row and its count
+		self.scan_lock = threading.Lock()
+		# For the activity row: scan_total is 0 while unknown, and counts albums if scan_albums
+		self.scanning = False
+		self.cancel_scan = False
+		self.can_cancel_scan = True
+		self.scan_total = 0
+		self.scan_albums = False
 		# Quality is set on the shared session while a stream is resolved
 		self.stream_lock = threading.Lock()
 		self.resolved: dict[str, tuple[float, int, str]] = {}
@@ -114,6 +142,11 @@ class Tidal:
 		self.loves_marker = Path(tauon.cache_directory) / "tidal-loves-synced"
 
 	def logout(self) -> None:
+		state = self._loves_state()
+		user = self._user_id()
+		if state is not None and user and state.get("user") != user:
+			# Any unsent changes were made under the other account
+			self._save_loves_state(user, set(state.get("unsent", [])) if not state.get("user") else set())
 		self.session = None
 		self.login_stage = 0
 		if os.path.isfile(self.save_path):
@@ -330,7 +363,179 @@ class Tidal:
 
 	# Library
 
+	def _warn(self, text: str, detail: str = "") -> None:
+		# A refresh nobody asked for mustn't interrupt
+		if self.tauon.regen_background:
+			logging.warning(f"{text} {detail}")
+		else:
+			self.tauon.show_message(text, detail, mode="warning")
+
+	def _progress(self, done: int) -> None:
+		self.tauon.gui.to_got = done
+		self.tauon.gui.request_frame()
+		self.tauon.wake()
+
+	def _scan_start(self, can_cancel: bool = True) -> None:
+		self.cancel_scan = False
+		self.can_cancel_scan = can_cancel
+		self.scan_total = 0
+		self.scan_albums = False
+		self.scanning = True
+		self._progress(0)
+
+	def _scan_done(self) -> None:
+		self.scanning = False
+		self.cancel_scan = False
+		self.scan_total = 0
+		self.scan_albums = False
+		self.tauon.gui.request_frame()
+		self.tauon.wake()
+
+	def _import(self, fetch: Callable[[], list[int]]) -> list[int] | None:
+		"""Run an import with an activity row. None if it failed, which is reported here, or was cancelled."""
+		with self.scan_lock:
+			self._scan_start()
+			try:
+				self.try_load()
+				if not allow_tidal:
+					return None
+				if not self.session:
+					self._warn(_("Not logged in to TIDAL"), _("Log in from Settings › Connect."))
+					return None
+				self.build_cache()
+				return fetch()
+			except ScanCancelledError:
+				logging.info("TIDAL import cancelled")
+				return None
+			except Exception as e:
+				logging.exception("Error importing from TIDAL")
+				self._warn(_("Couldn't load from TIDAL"), describe_error(e))
+				return None
+			finally:
+				self._scan_done()
+
+	def _check_cancel(self) -> None:
+		if self.cancel_scan:
+			raise ScanCancelledError
+
+	def _retry[T](self, request: Callable[[], T]) -> T:
+		"""Make a request, waiting and trying again if TIDAL is rate limiting or has a server error."""
+		for attempt in range(RETRIES + 1):
+			self._check_cancel()
+			wait = 2 ** attempt
+			try:
+				return request()
+			except TooManyRequests as e:
+				if attempt == RETRIES:
+					raise
+				if e.retry_after > 0:
+					wait = e.retry_after
+			except requests.HTTPError as e:
+				if attempt == RETRIES or e.response is None or e.response.status_code < 500:
+					raise
+			wait = min(wait, RETRY_WAIT_MAX_S)
+			logging.info(f"TIDAL request refused, trying again in {wait}s")
+			until = time.monotonic() + wait
+			while time.monotonic() < until:
+				self._check_cancel()
+				time.sleep(0.1)
+		raise AssertionError("unreachable")
+
+	def _list_favourites(self, fetch: Callable[..., list], total: int, count: bool) -> tuple[dict[object, object], bool]:
+		"""Favourites by id, and whether the listing got to its end.
+
+		tidalapi's own *_paginated methods leave out pages that fail, which would look like
+		favourites that were removed.
+		"""
+		items: dict[object, object] = {}
+		offset = 0
+		while True:
+			page = self._retry(lambda offset=offset: fetch(limit=FAVOURITES_PAGE, offset=offset))
+			known = len(items)
+			items.update((item.id, item) for item in page)
+			if count:
+				self._progress(len(items))
+			if not page:
+				return items, offset + FAVOURITES_PAGE >= total
+			# By what came, as pages can be short. Any overlap is dropped.
+			offset += len(page)
+			if len(items) == known or (offset >= total and len(page) < FAVOURITES_PAGE):
+				return items, offset >= total
+
+	def _favourites(self, f: Favorites, kind: str) -> tuple[list, int | None]:
+		"""A listing of the favourite albums or tracks, and how many it left out, or None if that isn't certain."""
+		fetch = getattr(f, kind)
+		get_count = getattr(f, f"get_{kind}_count")
+		tracks = kind == "tracks"
+		total = self._retry(get_count)
+		if tracks:
+			self.scan_total = total
+		items, ended = self._list_favourites(fetch, total, tracks)
+		left_out = total - len(items)
+		# Only loves depend on being certain. One added or removed meanwhile moves the rest between pages.
+		certain = tracks and ended and left_out >= 0 and total == self._retry(get_count)
+		if certain and not total:
+			# tidalapi also gives 0 when there was no count
+			reply = self._retry(lambda: f.requests.map_request(f"{f.base_url}/{kind}", params={"limit": 1, "offset": 0}))
+			certain = reply.get("totalNumberOfItems") == 0
+		elif certain and left_out:
+			# TIDAL's count has tracks that are no longer available, which a listing may lack. Then
+			# it lacks the same few each time.
+			certain = left_out <= max(1, total * FAVOURITES_LEFT_OUT) and \
+				self._list_favourites(fetch, total, False) == (items, True)
+		if left_out:
+			logging.warning(f"Got {len(items)} of {total} TIDAL favourites")
+		return list(items.values()), left_out if certain else None
+
+	def _unavailable_loves(self, listed: list[Track]) -> set[str]:
+		"""Loved tracks that a listing lacks because TIDAL no longer has them, rather than as they were unloved."""
+		tauon = self.tauon
+		ids = {str(t.id) for t in listed}
+		unavailable: set[str] = set()
+		for track_id, tr in list(tauon.pctl.master_library.items()):
+			if tr.file_ext != "TIDAL" or tr.url_key in ids or tr.url_key in unavailable:
+				continue
+			star = tauon.star_store.full_get(track_id)
+			if star is None or not star.loved:
+				continue
+			try:
+				available = self._retry(lambda tr=tr: self.session.track(tr.url_key)).available
+			except ObjectNotFound:
+				available = False
+			if not available:
+				unavailable.add(tr.url_key)
+		return unavailable
+
+	def _tracks_of(self, albums: list[Album]) -> list[int]:
+		"""The tracks of albums, leaving out any album that can't be read, such as one TIDAL no longer has."""
+		self.scan_albums = True
+		self.scan_total = len(albums)
+		self._progress(0)
+		track_ids: list[int] = []
+		failed = 0
+		for done, album in enumerate(albums, 1):
+			try:
+				track_ids += [self.new_track(track).index for track in self._retry(album.tracks)]
+			except (ScanCancelledError, TooManyRequests, AuthenticationError, requests.ConnectionError, requests.Timeout):
+				# The rest would fail too
+				raise
+			except Exception as e:
+				if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 401:
+					raise
+				logging.exception(f"Could not read TIDAL album {album.id}")
+				failed += 1
+				if failed == len(albums):
+					raise
+			self._progress(done)
+		if failed:
+			self._warn(
+				_("Some albums couldn't be loaded from TIDAL"),
+				_("{N} of {total} were left out. They may no longer be available.").format(N=failed, total=len(albums)))
+		return track_ids
+
 	def build_cache(self) -> None:
+		# Afresh, or tracks since removed from the library would be handed out again
+		self.import_cache = {}
 		for nt in self.tauon.pctl.master_library.values():
 			if nt.url_key and nt.file_ext == "TIDAL":
 				self.import_cache[nt.url_key] = nt
@@ -400,188 +605,166 @@ class Tidal:
 			pctl.gen_codes[self.tauon.pl_to_id(pl)] = code
 		return pl
 
-	def track(self, id: str) -> list | None:
-		self.try_load()
-		if not self.session:
-			return []
-		self.build_cache()
+	def track(self, id: str) -> list[int] | None:
+		return self._import(lambda: [self.new_track(self.session.track(id)).index])
 
-		t = self.session.track(id)
-		nt = self.new_track(t)
-		self.tauon.pctl.multi_playlist[self.tauon.pctl.active_playlist_viewing].playlist_ids.append(nt.index)
-		self.tauon.gui.request_tracklist_redraw()
-		return None
-
-	def fav_albums(self, return_list: bool = False) -> list[int] | None:
-		self.try_load()
-		if not self.session:
-			return None
-		self.build_cache()
-
-		try:
+	def fav_albums(self) -> list[int] | None:
+		"""The tracks of the user's favourite albums, or None if they couldn't be fetched."""
+		def fetch() -> list[int]:
 			f = Favorites(self.session, self.session.user.id)
-			playlist = []
-			for album in f.albums_paginated():
-				for track in album.tracks():
-					nt = self.new_track(track)
-					playlist.append(nt.index)
-		except Exception:
-			logging.exception("Error getting tidal user favorites")
-			return None
+			return self._tracks_of(self._favourites(f, "albums")[0])
 
-		if return_list:
+		return self._import(fetch)
+
+	def fav_tracks(self) -> list[int] | None:
+		"""The user's favourite tracks, or None if they couldn't all be fetched. Sets loves to match."""
+		def fetch() -> list[int]:
+			f = Favorites(self.session, self.session.user.id)
+			began = time.monotonic()
+			tracks, left_out = self._favourites(f, "tracks")
+			unavailable = self._unavailable_loves(tracks) if left_out else set()
+			playlist = [self.new_track(t).index for t in tracks]
+			self._set_loves(playlist, left_out is not None, began, unavailable)
 			return playlist
 
-		self._add_playlist("TIDAL Albums", playlist, "tfa")
-		self.tauon.show_message(_("Playlist load complete"), mode="done")
-		return None
+		return self._import(fetch)
 
-	def fav_tracks(self, return_list: bool = False) -> list[int] | None:
-		self.try_load()
-		if not self.session:
-			return None
-		self.build_cache()
-
+	def _loves_state(self) -> dict | None:
+		"""What the loves marker holds: the TIDAL user, and ids with an unsent change. None before the first sync."""
 		try:
-			f = Favorites(self.session, self.session.user.id)
-			playlist = [self.new_track(track).index for track in f.tracks_paginated()]
-		except Exception:
-			logging.exception("Error getting tidal user favorites")
+			state = json.loads(self.loves_marker.read_text(encoding="utf-8") or "{}")
+		except FileNotFoundError:
 			return None
+		except (OSError, ValueError):
+			logging.exception("Could not read the TIDAL loves marker")
+			return {}
+		return state if isinstance(state, dict) else {}
 
-		self._set_loves(playlist)
+	def _save_loves_state(self, user: str, unsent: set[str]) -> None:
+		try:
+			self.loves_marker.write_text(json.dumps({"user": user, "unsent": sorted(unsent)}), encoding="utf-8")
+		except OSError:
+			logging.exception("Could not save the TIDAL loves marker")
 
-		if return_list:
-			return playlist
+	def _user_id(self) -> str:
+		return str(getattr(getattr(self.session, "user", None), "id", None) or "")
 
-		self._add_playlist("TIDAL Tracks", playlist, "tft")
-		self.tauon.show_message(_("Playlist load complete"), mode="done")
-		return None
-
-	def _set_loves(self, favourites: list[int]) -> None:
-		"""Make loves match a full listing of the TIDAL favourites."""
+	def _set_loves(
+		self, favourites: list[int], complete: bool = True, since: float | None = None,
+		unavailable: set[str] | None = None,
+	) -> None:
+		"""Make loves match a listing of the TIDAL favourites. One that isn't complete only adds loves."""
 		tauon = self.tauon
-		pending = tauon.server_sync.pending(TIDAL, LOVE)
-		favourite = set(favourites)
+		library = tauon.pctl.master_library
+		favourite = {library[i].url_key for i in favourites}
+		tracks = {i: tr for i, tr in list(library.items()) if tr.file_ext == "TIDAL"}
+		state = self._loves_state()
 		# Loves made before they were synced aren't on TIDAL yet: send them rather than drop them
-		first = not self.loves_marker.exists()
-		to_send = []
-		for track_id, tr in list(tauon.pctl.master_library.items()):
-			if tr.file_ext != "TIDAL" or tr.url_key in pending:
-				continue
-			star = tauon.star_store.full_get(track_id)
-			if track_id in favourite:
-				if star is None:
-					star = StarRecord()
-				if not star.loved:
-					tauon.star_store.insert(track_id, replace(star, loved=True, loved_timestamp=time.time()))
-			elif star is not None and star.loved:
-				if first:
-					to_send.append((tr, LOVE, 1))
-				else:
-					# Only the love goes, hated and the rest stay
-					tauon.star_store.insert(track_id, replace(star, loved=False, loved_timestamp=0))
-		if to_send:
-			tauon.server_sync.queue_edits(to_send)
-		if first:
-			try:
-				self.loves_marker.touch()
-			except OSError:
-				logging.exception("Could not save the TIDAL loves marker")
+		first = state is None
+		user = self._user_id()
+		unsent = set(state.get("unsent", [])) if state else set()
+		if unsent and state.get("user") in (None, "", user):
+			# Changed while logged out of this account. Queued, they're left alone below.
+			edits = {}
+			for track_id, tr in tracks.items():
+				if tr.url_key in unsent:
+					star = tauon.star_store.full_get(track_id)
+					edits[tr.url_key] = (tr, LOVE, int(star is not None and star.loved))
+			if edits:
+				tauon.server_sync.queue_edits(list(edits.values()))
+		missing = apply_loves(
+			tauon, TIDAL,
+			{i: tr.url_key in favourite for i, tr in tracks.items() if tr.url_key not in (unavailable or ())},
+			since, drop=complete and not first)
+		if first and complete and missing:
+			tauon.server_sync.queue_edits([(tr, LOVE, 1) for tr in missing])
+		if not first or complete:
+			self._save_loves_state(user, set())
 		tauon.gui.request_tracklist_redraw()
 
+	def loves_dropped(self, server_ids: set[str]) -> None:
+		"""Remember loves changed while logged out, to send at the next listing rather than undo them."""
+		state = self._loves_state()
+		# Before the first sync there's no need, as that sends every love
+		if state is not None and server_ids:
+			self._save_loves_state(state.get("user") or "", server_ids | set(state.get("unsent", [])))
+
 	def playlist(self, id: str, return_list: bool = False) -> list[int] | None:
-		self.try_load()
-		if not self.session:
-			return None
-		self.build_cache()
+		title = ""
 
-		try:
+		def fetch() -> list[int]:
+			nonlocal title
 			p = self.session.playlist(id)
-			playlist = [self.new_track(track).index for track in p.tracks_paginated()]
-		except Exception:
-			logging.exception("Error getting tidal playlist")
-			return None
+			title = p.name
+			self.scan_total = p.num_tracks or 0
+			return [self.new_track(t).index for t in self._playlist_items(p, self._progress, whole=False) if isinstance(t, Track)]
 
-		if return_list:
+		playlist = self._import(fetch)
+		if playlist is None or return_list:
 			return playlist
-
-		self._add_playlist(p.name, playlist, f'tpl"{id}"')
+		self._add_playlist(title, playlist, f'tpl"{id}"')
 		return None
 
 	def mix(self, id: str, return_list: bool = False) -> list[int] | None:
-		self.try_load()
-		if not self.session:
-			return None
-		self.build_cache()
+		title = ""
 
-		try:
+		def fetch() -> list[int]:
+			nonlocal title
 			p = self.session.mix(id)
-			playlist = []
-			for item in p.items():
-				if isinstance(item, Track):
-					nt = self.new_track(item)
-					playlist.append(nt.index)
-		except Exception:
-			logging.exception("Error getting tidal mix")
-			return None
+			title = p.title
+			return [self.new_track(item).index for item in p.items() if isinstance(item, Track)]
 
-		if return_list:
+		playlist = self._import(fetch)
+		if playlist is None or return_list:
 			return playlist
-
-		self._add_playlist(p.title, playlist, f'tmix"{id}"')
+		self._add_playlist(title, playlist, f'tmix"{id}"')
 		return None
 
 	def artist_albums(self, a: Artist) -> list[Album]:
 		"""An artist's albums, then their EPs and singles."""
-		albums = list(a.get_albums())
+		albums = list(self._retry(a.get_albums))
 		try:
-			albums += a.get_ep_singles()
+			albums += self._retry(a.get_ep_singles)
+		except ScanCancelledError:
+			raise
 		except Exception:
 			logging.exception("Error getting TIDAL EPs and singles")
 		return list({album.id: album for album in albums}.values())
 
 	def artist(self, id: str, return_list: bool = False) -> list[int] | None:
-		self.try_load()
-		if not self.session:
-			return None
-		self.build_cache()
+		title = ""
 
-		try:
+		def fetch() -> list[int]:
+			nonlocal title
 			a = self.session.artist(id)
-			playlist = []
-			for album in self.artist_albums(a):
-				for track in album.tracks():
-					nt = self.new_track(track)
-					playlist.append(nt.index)
-		except Exception:
-			logging.exception("Error getting tidal artist")
-			return None
+			title = a.name
+			return self._tracks_of(self.artist_albums(a))
 
-		if return_list:
+		playlist = self._import(fetch)
+		if playlist is None or return_list:
 			return playlist
-
-		self._add_playlist(a.name, playlist, f'tar"{id}"')
+		self._add_playlist(title, playlist, f'tar"{id}"')
 		return None
 
 	def album_tracks(self, id: str) -> list[int] | None:
-		self.try_load()
-		if not self.session:
-			return None
-		self.build_cache()
-		try:
-			album = self.session.album(id)
-			return [self.new_track(track).index for track in album.tracks()]
-		except Exception:
-			logging.exception("Error getting TIDAL album")
-			return None
+		return self._import(lambda: [self.new_track(t).index for t in self.session.album(id).tracks()])
 
-	def append_album(self, id: str) -> None:
-		track_ids = self.album_tracks(id)
-		if not track_ids:
-			return
-		self.tauon.pctl.multi_playlist[self.tauon.pctl.active_playlist_viewing].playlist_ids.extend(track_ids)
-		self.tauon.gui.request_tracklist_redraw()
+	def open_links(self, links: list[tuple[str, str]], playlist_id: int) -> None:
+		"""Add pasted links, off the main thread: albums and tracks to the playlist, the rest as playlists."""
+		tauon = self.tauon
+		pctl = tauon.pctl
+		for kind, tidal_id in links:
+			if kind in ("album", "track"):
+				track_ids = self.album_tracks(tidal_id) if kind == "album" else self.track(tidal_id)
+				pl = pctl.id_to_pl(playlist_id)
+				if track_ids and pl is not None:
+					pctl.multi_playlist[pl].playlist_ids.extend(track_ids)
+			else:
+				{"playlist": self.playlist, "mix": self.mix, "artist": self.artist}[kind](tidal_id)
+		tauon.reload_albums(True)
+		pctl.notify_database_changed()
+		tauon.gui.request_tracklist_redraw()
+		tauon.wake()
 
 	# Global search
 
@@ -648,15 +831,7 @@ class Tidal:
 		"""Library ids for a search result, adding the tracks."""
 		kind, _text, tidal_id = item[0], item[1], item[2]
 		if kind == SEARCH_TRACK:
-			self.try_load()
-			if not self.session:
-				return None
-			self.build_cache()
-			try:
-				return [self.new_track(self.session.track(tidal_id)).index]
-			except Exception:
-				logging.exception("Error getting TIDAL track")
-				return None
+			return self.track(tidal_id)
 		if kind == SEARCH_ALBUM:
 			return self.album_tracks(tidal_id)
 		if kind == SEARCH_ARTIST:
@@ -676,6 +851,9 @@ class Tidal:
 		kind, text, tidal_id = item[0], item[1], item[2]
 		tauon.toast(_("Loading from TIDAL…"), duration=2.5)
 		track_ids = self.search_tracks(item)
+		if track_ids is None:
+			# Cancelled, or already reported
+			return
 		if not track_ids:
 			tauon.show_message(_("Couldn't load that from TIDAL"), mode="warning")
 			return
@@ -732,21 +910,56 @@ class Tidal:
 			return Outcome.RETRY
 		return Outcome.SENT if ok else Outcome.RETRY
 
-	def _playlist_items(self, p: Playlist) -> list[object]:
+	def _playlist_items(
+		self, p: Playlist, progress: Callable[[int], None] | None = None, whole: bool = True,
+	) -> list[object]:
+		"""A playlist's items in order. Raises if some are missing, unless whole is False.
+
+		A sync goes by these: one that's missing would look removed, and shift the rest from
+		their positions on the server, which is how they're removed there.
+		"""
 		items: list[object] = []
+		total = (p.num_tracks or 0) + max(getattr(p, "num_videos", 0) or 0, 0)
+		offset = 0
 		while True:
-			page = p.items(limit=PAGE, offset=len(items))
+			if progress is not None:
+				self._check_cancel()
+			page = p.items(limit=PAGE, offset=offset)
 			items += page
-			if len(page) < PAGE:
+			offset += PAGE
+			if progress is not None:
+				progress(sum(isinstance(item, Track) for item in items))
+			if not items and total:
+				# Taken as empty, it would be emptied here too
+				raise TidalAPIError("No items for a playlist that has some")
+			# A page can come short with more after it
+			if len(page) < PAGE and offset >= total:
+				if whole and len(items) < total:
+					raise TidalAPIError(f"Got {len(items)} of {total} playlist items")
 				return items
 
 	def fetch_remote_playlist(self, remote_id: str) -> RemotePlaylistState | None:
 		"""A playlist and its tracks, adding any that aren't in the library yet. None if it couldn't be fetched."""
+		with self.scan_lock:
+			# Background syncs follow every edit, so they go without an activity row
+			shown = not self.tauon.regen_background
+			if shown:
+				self._scan_start(can_cancel=False)
+			try:
+				return self._fetch_remote_playlist(remote_id, self._progress if shown else None)
+			finally:
+				if shown:
+					self._scan_done()
+
+	def _fetch_remote_playlist(
+		self, remote_id: str, progress: Callable[[int], None] | None,
+	) -> RemotePlaylistState | None:
 		if not self._ready():
 			return None
 		try:
 			p = self.session.playlist(remote_id)
-			items = self._playlist_items(p)
+			self.scan_total = p.num_tracks or 0
+			items = self._playlist_items(p, progress)
 		except ObjectNotFound:
 			raise PlaylistGoneError from None
 		except Exception:

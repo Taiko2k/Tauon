@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import types
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -64,7 +64,7 @@ def test_unchanged_path_or_tidal_link_does_not_override_cargo(clipboard, text):
 	Tauon.s_copy(tauon)
 	Tauon.paste(tauon)
 	assert tauon.load_orders == []
-	tauon.tidal.track.assert_not_called()
+	tauon.tidal.open_links.assert_not_called()
 	tauon.transfer.assert_called_once()
 
 
@@ -81,8 +81,11 @@ def test_tidal_link_does_not_also_paste_cargo(clipboard):
 	tauon = make_tauon()
 	Tauon.s_copy(tauon)
 	clipboard.text = "https://tidal.com/browse/track/123"
-	Tauon.paste(tauon)
-	tauon.tidal.track.assert_called_once_with("123")
+	with patch("tauon.t_modules.t_main.shooter") as shooter:
+		Tauon.paste(tauon)
+	(func, args), _kwargs = shooter.call_args
+	assert func is tauon.tidal.open_links
+	assert args[0] == [("track", "123")]
 	tauon.transfer.assert_not_called()
 
 

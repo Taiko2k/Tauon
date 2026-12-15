@@ -30,6 +30,7 @@ from tauon.t_modules.t_server_sync import (
 	merge_playlists,
 	parse_link,
 	uses_server,
+	apply_loves,
 )
 from tauon.t_modules.t_subsonic import SubsonicService
 
@@ -177,7 +178,7 @@ def make_sync(tmp_path: Path) -> tuple[ServerSync, SimpleNamespace, FakeService]
 	messages: list[tuple] = []
 	tauon = SimpleNamespace(
 		pctl=pctl, jellyfin=jellyfin, subsonic=FakeService(library, SUBSONIC), plex=FakeService(library, PLEX),
-		gui=SimpleNamespace(regen_single_id=None, request_frame=lambda: None), thread_manager=SimpleNamespace(ready=lambda _name: None),
+		cm_clean_db=False, gui=SimpleNamespace(regen_single_id=None, request_frame=lambda: None), thread_manager=SimpleNamespace(ready=lambda _name: None),
 		show_message=lambda *args, **_kwargs: messages.append(args), messages=messages)
 	sync = ServerSync(tauon, tmp_path / "server_sync.json")
 	# No background thread in tests
@@ -554,9 +555,10 @@ def test_jellyfin_unfavourite_keeps_the_rest_of_the_record() -> None:
 	service = Jellyfin.__new__(Jellyfin)
 	stars: dict[int, StarRecord] = {7: StarRecord(playtime=30, rating=4, loved=True, hated=True)}
 	service.tauon = SimpleNamespace(
-		server_sync=SimpleNamespace(pending=lambda *_args: set()),
-		star_store=SimpleNamespace(full_get=stars.get, insert=stars.__setitem__))
-	service._set_favs({FakeTrack(7, JELLYFIN, "x"): False})  # noqa: SLF001
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
+		star_store=SimpleNamespace(key=lambda i: i, full_get=stars.get, insert=stars.__setitem__),
+		pctl=SimpleNamespace(master_library={7: FakeTrack(7, JELLYFIN, "x")}))
+	service._set_favs({service.tauon.pctl.master_library[7]: False})  # noqa: SLF001
 	assert stars[7] == StarRecord(playtime=30, rating=4, loved=False, hated=True)
 
 
@@ -581,10 +583,11 @@ def test_jellyfin_delta_counts_the_listing(monkeypatch: pytest.MonkeyPatch) -> N
 	service.prefs = SimpleNamespace(jelly_server_url="https://jf.example")
 	service.tauon = SimpleNamespace(
 		t_title="Tauon", device="Test", t_version="test", wake=lambda: None, sort_track_2=lambda *_args: None,
+		pctl=service.pctl,
 		server_sync=SimpleNamespace(
-			pending=lambda *_args: set(), purge_removed=lambda *_args: [],
+			known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set(), purge_removed=lambda *_args: [],
 			store_library=lambda _code, cache: stored.append(cache)),
-		star_store=SimpleNamespace(full_get=lambda _index: None, insert=lambda *_args: None))
+		star_store=SimpleNamespace(key=lambda i: i, full_get=lambda _index: None, insert=lambda *_args: None))
 	monkeypatch.setattr(service, "_server_time", lambda *_args: 100)
 	counts: list[int] = []
 
@@ -1075,7 +1078,8 @@ def test_jellyfin_change_only_refresh_remembers_a_track_the_listing_lacks(
 	sync.store_library = lambda _code, cache: stored.append(cache)
 	service.tauon = SimpleNamespace(
 		t_title="Tauon", device="Test", t_version="test", wake=lambda: None, sort_track_2=lambda *_args: None,
-		server_sync=sync, star_store=SimpleNamespace(full_get=lambda _index: None, insert=lambda *_args: None))
+		pctl=service.pctl,
+		server_sync=sync, star_store=SimpleNamespace(key=lambda i: i, full_get=lambda _index: None, insert=lambda *_args: None))
 	monkeypatch.setattr(service, "_server_time", lambda *_args: 100)
 
 	def get(_url: str, *, params: dict[str, Any], **_kwargs: object) -> SimpleNamespace:
@@ -1119,13 +1123,14 @@ def make_favourites_jellyfin(monkeypatch: pytest.MonkeyPatch) -> Jellyfin:
 	service.scanning = False
 	service.scan_stage = ""
 	service.lyrics_scan_checked = set()
-	service.tauon.star_store = SimpleNamespace(full_get=lambda _i: None, insert=lambda *_a: None)
-	service.tauon.server_sync = SimpleNamespace(pending=lambda *_a: set())
+	service.tauon.star_store = SimpleNamespace(key=lambda i: i, full_get=lambda _i: None, insert=lambda *_a: None)
+	service.tauon.server_sync = SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set())
 	service.tauon.sort_track_2 = lambda *_a: None
 	service.tauon.TrackClass = BareTrack
 	service.tauon.album_art_gen = SimpleNamespace(source_cache={})
 	library: dict[int, BareTrack] = {}
 	service.pctl = SimpleNamespace(master_library=library, master_count=0, get_track=library.get)
+	service.tauon.pctl = service.pctl
 	return service
 
 
@@ -1171,6 +1176,11 @@ def test_jellyfin_favourite_albums_are_unknown_when_one_chunk_fails(monkeypatch:
 def subsonic_with_albums(get_album: Callable[[str], dict[str, Any]]) -> SubsonicService:
 	service = SubsonicService.__new__(SubsonicService)
 	service._song_ids = lambda entries: [e["id"] for e in entries]  # noqa: SLF001
+	service.cancel_scan = False
+	service.gui = SimpleNamespace(to_got=0, request_frame=lambda: None)
+	service.tauon = SimpleNamespace(regen_background=False, wake=lambda: None)
+	service.messages = []
+	service.show_message = lambda *args, **_kwargs: service.messages.append(args)
 
 	def r(point: str, p: dict[str, Any] | None = None, **_kwargs: object) -> dict[str, Any]:
 		if point == "getStarred2":
@@ -1191,7 +1201,10 @@ def test_subsonic_favourite_albums_are_unknown_when_an_album_request_fails() -> 
 			return album_reply("s1")
 		raise requests.ConnectionError("down")
 
-	assert subsonic_with_albums(get_album).favourite_albums() is None
+	service = subsonic_with_albums(get_album)
+	assert service.favourite_albums() is None
+	assert len(service.messages) == 1
+	assert not service.scanning
 
 
 def test_subsonic_favourite_albums_skip_an_album_the_server_no_longer_has() -> None:
@@ -1201,3 +1214,143 @@ def test_subsonic_favourite_albums_skip_an_album_the_server_no_longer_has() -> N
 		return album_reply("s2")
 
 	assert subsonic_with_albums(get_album).favourite_albums() == ["s2"]
+
+
+def test_removing_network_tracks_leaves_server_playlists_alone(tmp_path: Path) -> None:
+	sync, tauon, jellyfin, playlist = linked(tmp_path, ["a", "b"])
+	sync.forget_tracks()
+	playlist.playlist_ids.clear()
+	tauon.pctl.master_library.clear()
+	sync.check_edits()
+	sync.check_edits()
+	assert tauon.gui.regen_single_id is None
+	# A refresh brings the tracks back rather than emptying the server's copy
+	playlist.playlist_ids[:] = sync.sync_playlist(0, JELLYFIN, "P")
+	assert jellyfin.writes == []
+	assert keys(tauon, playlist.playlist_ids) == ["a", "b"]
+
+
+def test_a_mistaken_purge_is_not_sent_to_a_linked_playlist(tmp_path: Path) -> None:
+	sync, tauon, jellyfin, playlist = linked(tmp_path, ["a", "b"])
+
+	def purge_track(track_id: int) -> None:
+		playlist.playlist_ids.remove(track_id)
+		del tauon.pctl.master_library[track_id]
+
+	tauon.pctl.purge_track = purge_track
+	sync.purge_removed(JELLYFIN, LibraryCache("", ["a", "b"], extra={"suspects": ["b"]}), ["a"])
+	assert keys(tauon, playlist.playlist_ids) == ["a"]
+	playlist.playlist_ids[:] = sync.sync_playlist(0, JELLYFIN, "P")
+	assert jellyfin.writes == []
+	assert keys(tauon, playlist.playlist_ids) == ["a", "b"]
+
+
+def test_a_love_sent_during_an_import_is_not_undone_by_it(tmp_path: Path) -> None:
+	sync, tauon, _jellyfin = make_sync(tmp_path)
+	tauon.server_sync = sync
+	(track_id,) = tracks(tauon, "a")
+	stars = {track_id: StarRecord(loved=True)}
+	tauon.star_store = SimpleNamespace(key=lambda i: i, full_get=stars.get, insert=stars.__setitem__)
+	sync.queue_edit(tauon.pctl.master_library[track_id], LOVE, 1)
+	sync.send_due()
+	assert sync.edits == []
+	# The listing was taken before the love got there
+	apply_loves(tauon, JELLYFIN, {track_id: False})
+	assert stars[track_id].loved
+	sync.sent.clear()
+	apply_loves(tauon, JELLYFIN, {track_id: False})
+	assert not stars[track_id].loved
+
+
+@pytest.mark.parametrize("starred", [None, {}, {"starred2": None}])
+def test_subsonic_starred_reply_without_a_list_is_a_failure(starred: dict | None) -> None:
+	service = SubsonicService.__new__(SubsonicService)
+	service.r = lambda *_args, **_kwargs: {"subsonic-response": {"status": "ok", **(starred or {})}}
+	assert service._starred() is None  # noqa: SLF001
+
+
+def test_subsonic_playlist_with_its_songs_missing_is_not_taken_as_empty() -> None:
+	service = SubsonicService.__new__(SubsonicService)
+	service.r = lambda *_args, **_kwargs: {"subsonic-response": {"status": "ok", "playlist": {"name": "A", "songCount": 4}}}
+	assert service.fetch_remote_playlist("1") is None
+
+
+def test_jellyfin_listing_without_a_total_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+	service = make_favourites_jellyfin(monkeypatch)
+	service.gui = SimpleNamespace(request_frame=lambda: None, to_got=0)
+	service._get_items = lambda _params: SimpleNamespace(  # noqa: SLF001
+		status_code=200, json=lambda: {"Items": [{"Id": "a"}, {"Id": "b"}]})
+	# A full first page may not be all of it
+	with pytest.raises(OSError, match="how many"):
+		service._parallel_items({}, 2)  # noqa: SLF001
+
+
+def test_cleaning_does_not_bring_network_tracks_back(tmp_path: Path) -> None:
+	sync, tauon, _jellyfin, playlist = linked(tmp_path, ["a", "b"])
+	sync.check_edits()
+	tauon.cm_clean_db = True
+	sync.forget_tracks()
+	# Not reached by the clean yet
+	sync.check_edits()
+	assert tauon.gui.regen_single_id is None
+	# Nor does a sync asked for just before it go ahead
+	sync.background.add(playlist.uuid_int)
+	tauon.gui.regen_single_id = playlist.uuid_int
+	sync.forget_tracks()
+	assert tauon.gui.regen_single_id is None
+
+
+def test_forgetting_tracks_leaves_the_users_own_refresh(tmp_path: Path) -> None:
+	sync, tauon, _jellyfin, _playlist = linked(tmp_path, ["a"])
+	tauon.gui.regen_single_id = 77
+	sync.forget_tracks()
+	assert tauon.gui.regen_single_id == 77
+
+
+def shared_love(tmp_path: Path) -> tuple[ServerSync, SimpleNamespace, int, int, dict[str, StarRecord]]:
+	"""A loved song that's in the library from both Jellyfin and Subsonic, under one record."""
+	sync, tauon, _jellyfin = make_sync(tmp_path)
+	tauon.server_sync = sync
+	(a,), (b,) = tracks(tauon, "a"), tracks(tauon, "b", ext=SUBSONIC)
+	stars = {"song": StarRecord(loved=True)}
+	tauon.star_store = SimpleNamespace(
+		key=lambda _i: "song", full_get=lambda _i: stars.get("song"), insert=lambda _i, star: stars.update(song=star))
+	return sync, tauon, a, b, stars
+
+
+def test_an_unlove_gets_through_though_another_service_has_the_song(tmp_path: Path) -> None:
+	_sync, tauon, _a, b, stars = shared_love(tmp_path)
+	apply_loves(tauon, SUBSONIC, {b: True})
+	apply_loves(tauon, SUBSONIC, {b: False})
+	assert not stars["song"].loved
+
+
+def test_a_love_only_another_service_has_is_kept(tmp_path: Path) -> None:
+	sync, tauon, a, b, stars = shared_love(tmp_path)
+	# Subsonic never had it as loved
+	apply_loves(tauon, SUBSONIC, {b: False})
+	assert stars["song"].loved
+	# Both did, and one still does
+	apply_loves(tauon, JELLYFIN, {a: True})
+	apply_loves(tauon, SUBSONIC, {b: True})
+	apply_loves(tauon, SUBSONIC, {b: False})
+	assert stars["song"].loved
+	# What each has is remembered over a restart
+	again = ServerSync(tauon, sync.path)
+	again.load()
+	assert again.known_loves == {JELLYFIN: {"a"}, SUBSONIC: set()}
+	tauon.server_sync = again
+	apply_loves(tauon, JELLYFIN, {a: False})
+	assert not stars["song"].loved
+
+
+def test_edits_sent_since_a_long_import_began_are_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	sync, tauon, _jellyfin = make_sync(tmp_path)
+	now = [1000.0]
+	monkeypatch.setattr("tauon.t_modules.t_server_sync.time.monotonic", lambda: now[0])
+	sync.queue_edit(tauon.pctl.master_library[tracks(tauon, "a")[0]], LOVE, 1)
+	sync.send_due()
+	now[0] += 3600
+	assert sync.pending(JELLYFIN, LOVE) == set()
+	assert sync.pending(JELLYFIN, LOVE, 990) == {"a"}
+	assert sync.pending(JELLYFIN, LOVE, 1010) == set()

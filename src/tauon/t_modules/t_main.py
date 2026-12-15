@@ -86,7 +86,7 @@ from ctypes import (
 	c_uint32,
 	c_void_p,
 )
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from typing import TYPE_CHECKING, Literal
@@ -413,6 +413,7 @@ from tauon.t_modules.t_tagscan import (  # noqa: E402
 )
 from tauon.t_modules.t_themeload import Deco, load_theme, save_theme  # noqa: E402
 from tauon.t_modules.t_tidal import SEARCH_ALBUM, SEARCH_ARTIST, SEARCH_KINDS, SEARCH_PLAYLIST, SEARCH_TRACK, Tidal  # noqa: E402
+from tauon.t_modules.t_tidal import parse_links as parse_tidal_links  # noqa: E402
 from tauon.t_modules.t_ratings import (  # noqa: E402
 	RatingJob,
 	read_file_rating,
@@ -1382,6 +1383,8 @@ class GuiVar:
 
 		self.regen_single = -1
 		self.regen_single_id = None
+		# Playlists waiting to be filled from a server, by id; kept apart so none is overwritten
+		self.regen_queue: list[int] = []
 
 		self.tracklist_bg_is_light: bool = False
 		self.clear_image_cache_next = 0
@@ -1702,6 +1705,9 @@ class StarStore:
 			# Unrated keeps whatever the rescan read from the file
 			if record.rating:
 				self.db[key].rating = record.rating
+			if record.loved and not self.db[key].loved:
+				self.db[key].loved = True
+				self.db[key].loved_timestamp = record.loved_timestamp
 			if record.hated and not self.db[key].hated:
 				self.db[key].hated = True
 				self.db[key].hated_timestamp = record.hated_timestamp
@@ -16184,26 +16190,20 @@ class Tauon:
 					to_del.append(key)
 					total_playtime += value.playtime
 
-			banned = {key: self.star_store.db[key].hated_timestamp for key in to_del if self.star_store.db[key].hated}
+			if not to_del:
+				# Nothing recorded, or no artist or title to match by
+				continue
 
+			# Only the playtime moves: each copy of the song keeps its own rating, love and ban
 			for key in to_del:
-				del self.star_store.db[key]
+				record = replace(self.star_store.db[key], playtime=0)
+				if record == StarRecord():
+					del self.star_store.db[key]
+				else:
+					self.star_store.db[key] = record
 
 			key = self.star_store.object_key(tr)
-			value = StarRecord(playtime=total_playtime)
-			if key in banned:
-				value.hated = True
-				value.hated_timestamp = banned[key]
-			if key not in self.star_store.db:
-				logging.info("Saving value")
-				self.star_store.db[key] = value
-			else:
-				logging.error("KEY ALREADY HERE?")
-
-			# Other copies of the song keep their own ban
-			for other_key, timestamp in banned.items():
-				if other_key != key:
-					self.star_store.db[other_key] = StarRecord(hated=True, hated_timestamp=timestamp)
+			self.star_store.db[key] = replace(self.star_store.db.get(key, StarRecord()), playtime=total_playtime)
 
 	def intel_moji(self, ref: MenuTrackRef) -> None:
 		self.gui.request_tracklist_redraw()
@@ -20316,10 +20316,10 @@ class Tauon:
 				fetch_failed |= self.extend_or_fail(playlist, track_ids)
 
 			elif cm == "tfa":
-				fetch_failed |= self.extend_or_fail(playlist, self.tidal.fav_albums(return_list=True))
+				fetch_failed |= self.extend_or_fail(playlist, self.tidal.fav_albums())
 
 			elif cm == "tft":
-				fetch_failed |= self.extend_or_fail(playlist, self.tidal.fav_tracks(return_list=True))
+				fetch_failed |= self.extend_or_fail(playlist, self.tidal.fav_tracks())
 
 			elif cm.startswith("tar\""):
 				fetch_failed |= self.extend_or_fail(playlist, self.tidal.artist(quote, return_list=True))
@@ -20350,8 +20350,11 @@ class Tauon:
 					fetch_failed |= self.extend_or_fail(playlist, self.jellyfin.library_ids(cm))
 
 			elif cm == "tau":
+				track_ids = None
 				if not self.tau.processing:
-					playlist.extend(self.tau.get_playlist(self.pctl.multi_playlist[pl].title, return_list=True))
+					track_ids = self.tau.get_playlist(self.pctl.multi_playlist[pl].title, return_list=True)
+				# Empty means it failed
+				fetch_failed |= self.extend_or_fail(playlist, track_ids or None)
 
 			elif cm == "air":
 				if self.prefs.subsonic_generator_cache and self.subsonic.last_music is not None \
@@ -20381,7 +20384,9 @@ class Tauon:
 					fetch_failed |= self.extend_or_fail(playlist, self.subsonic.library_ids(cm, music_folder=quote))
 
 			elif cm in ("airfav", "airfavalb"):
-				track_ids = self.subsonic.favourite_tracks() if cm == "airfav" else self.subsonic.favourite_albums()
+				track_ids = None
+				if not self.subsonic.scanning:
+					track_ids = self.subsonic.favourite_tracks() if cm == "airfav" else self.subsonic.favourite_albums()
 				if track_ids is None:
 					fetch_failed = True
 				else:
@@ -25601,40 +25606,10 @@ class Tauon:
 			clip = ""
 		logging.info(clip)
 		found = False
-		if "tidal.com/album/" in clip:
-			logging.info(clip)
-			num = clip.split("/")[-1].split("?")[0]
-			if num and num.isnumeric():
-				logging.info(num)
-				self.tidal.append_album(num)
-			clip = ""
-			found = True
-
-		elif "tidal.com/playlist/" in clip:
-			logging.info(clip)
-			num = clip.split("/")[-1].split("?")[0]
-			self.tidal.playlist(num)
-			clip = ""
-			found = True
-
-		elif "tidal.com/mix/" in clip:
-			logging.info(clip)
-			num = clip.split("/")[-1].split("?")[0]
-			self.tidal.mix(num)
-			clip = ""
-			found = True
-
-		elif "tidal.com/browse/track/" in clip:
-			logging.info(clip)
-			num = clip.split("/")[-1].split("?")[0]
-			self.tidal.track(num)
-			clip = ""
-			found = True
-
-		elif "tidal.com/browse/artist/" in clip:
-			logging.info(clip)
-			num = clip.split("/")[-1].split("?")[0]
-			self.tidal.artist(num)
+		links = parse_tidal_links(clip)
+		if links:
+			pl = self.pctl.active_playlist_viewing if playlist_no is None else playlist_no
+			shooter(self.tidal.open_links, (links, self.pctl.pl_to_id(pl)))
 			clip = ""
 			found = True
 
@@ -26054,6 +26029,8 @@ class PlexService:
 		self.scanning:  bool = False
 		# Set from the activity popover, the scan stops at its next page
 		self.cancel_scan = False
+		# Whether the last listing had as many tracks as the server said. Nothing is purged if not.
+		self.listing_complete = False
 		# Tracks the running scan expects, for the activity row's progress; 0 when unknown
 		self.scan_total = 0
 		self.two_factor_required: bool = False
@@ -26238,6 +26215,10 @@ class PlexService:
 		except Exception:
 			logging.exception("Error fetching PLEX playlist")
 			return None
+		if not items and playlist.leafCount:
+			# Taken as empty, it would be emptied here too
+			logging.error("PLEX sent no items for a playlist that has some")
+			return None
 		existing = self._existing()
 		ratings = self._rating_sync()
 		server_ids: list[str] = []
@@ -26349,7 +26330,7 @@ class PlexService:
 		if not track_ids:
 			return None
 		server_ids = [self.pctl.master_library[t].url_key for t in track_ids]
-		suspects = sync.purge_removed(PLEX, cache, server_ids) if cache is not None and not section_key else []
+		suspects = sync.purge_removed(PLEX, cache, server_ids) if cache is not None and not section_key and self.listing_complete else []
 		sync.store_library(
 			code, LibraryCache(stamp or "", server_ids, extra={"suspects": suspects or []}, server=server))
 		return track_ids
@@ -26372,7 +26353,8 @@ class PlexService:
 				container_start=start, container_size=PLEX_PAGE_SIZE, maxresults=PLEX_PAGE_SIZE)
 			yield from page
 			start += len(page)
-			if len(page) < PLEX_PAGE_SIZE:
+			# The server may cap the page size, so a short page isn't always the last
+			if not page:
 				return
 
 	def _rating_sync(self) -> tuple[set[str], list[tuple[TrackClass, str, int]]]:
@@ -26427,7 +26409,8 @@ class PlexService:
 			rating = getattr(track, "userRating", None)
 			local = self.tauon.star_store.get_rating(id)
 			if rating is not None:
-				if round(rating) != local:
+				# Asked again, as one may have been made since this listing began
+				if round(rating) != local and track.key not in self.tauon.server_sync.pending(PLEX, RATING):
 					self.tauon.star_store.set_rating(id, round(rating))
 			elif local:
 				# Rated here before ratings were synced
@@ -26467,6 +26450,7 @@ class PlexService:
 		ratings = self._rating_sync()
 		self.gui.to_got = 0
 		sections = self.music_sections(section_key)
+		listed = 0
 		self.scan_total = sum(section.totalViewSize(libtype="track") for section in sections)
 
 		for section in sections:
@@ -26478,6 +26462,7 @@ class PlexService:
 			section_ids: list[int] = []
 
 			for track in self._section_tracks(section):
+				listed += 1
 				if not track.duration:
 					logging.warning(f"Skipping track with invalid duration - {track.title} - {track.grandparentTitle}")
 					continue
@@ -26500,6 +26485,7 @@ class PlexService:
 			section_ids.sort(key=order.__getitem__)
 			playlist.extend(section_ids)
 
+		self.listing_complete = listed == self.scan_total
 		self._send_ratings(ratings)
 		self.gui.request_frame()
 		self.gui.request_tracklist_redraw()
@@ -40971,7 +40957,7 @@ class TopPanel:
 						tauon.lastfm.scanning_friends or \
 						tauon.after_scan or \
 						tauon.move_in_progress or \
-						tauon.plex.scanning or \
+						tauon.plex.scanning or tauon.jellyfin.scanning or tauon.tidal.scanning or \
 						tauon.transcode_list or tauon.subsonic.scanning or \
 						gui.sync_progress or tauon.lastfm.scanning_scrobbles:
 					ddt.rect(
@@ -49833,8 +49819,7 @@ class AddMusicBox:
 		for i, playlist in enumerate(pctl.multi_playlist):
 			if pctl.gen_codes.get(playlist.uuid_int) == code:
 				pctl.switch_playlist(i)
-				self.gui.regen_single_id = playlist.uuid_int
-				tauon.wake()
+				self._fetch(playlist.uuid_int)
 				return
 		pl = self._target()
 		if pl is None:
@@ -49848,10 +49833,16 @@ class AddMusicBox:
 			tauon.rename_playlist_references(playlist.title, title)
 			playlist.title = title
 		pctl.gen_codes[playlist.uuid_int] = code
-		# The worker thread fetches it, the same way later refreshes do
-		self.gui.regen_single_id = playlist.uuid_int
+		self._fetch(playlist.uuid_int)
+
+	def _fetch(self, playlist_id: int) -> None:
+		"""Have the worker thread fill a playlist, the same way later refreshes do."""
+		if playlist_id not in self.gui.regen_queue:
+			self.gui.regen_queue.append(playlist_id)
 		self.gui.request_frame()
-		tauon.wake()
+		# It exits when idle
+		self.tauon.thread_manager.ready("worker")
+		self.tauon.wake()
 
 	def filtered_items(self) -> list[RemotePlaylist]:
 		items = self.items or []
@@ -59615,8 +59606,11 @@ class Undo:
 			self.pctl.notify_database_changed()
 		elif job[0] == "ptt":
 			j, fr, fr_s, fr_scr, to, to_s, to_scr = job
-			self.star_store.insert(fr.index, fr_s)
-			self.star_store.insert(to.index, to_s)
+			for track, star in ((fr, fr_s), (to, to_s)):
+				if star is None:
+					self.star_store.remove(track.index)
+				else:
+					self.star_store.insert(track.index, star)
 			to.lfm_scrobbles = to_scr
 			fr.lfm_scrobbles = fr_scr
 
@@ -64916,6 +64910,7 @@ def worker1(tauon: Tauon) -> None:
 		or tauon.artist_list_box.load \
 		or tauon.artist_list_box.to_fetch \
 		or tauon.gui.regen_single_id \
+		or tauon.gui.regen_queue \
 		or tauon.gui.regen_single > -1 \
 		or tauon.pctl.after_import_flag \
 		or tauon.worker_save_state \
@@ -64974,6 +64969,9 @@ def worker1(tauon: Tauon) -> None:
 			gui.regen_single_id = None
 			tauon.regenerate_playlist(pl=-1, silent=True, id=target_id)
 
+		if gui.regen_queue:
+			tauon.regenerate_playlist(pl=-1, silent=True, id=gui.regen_queue.pop(0))
+
 		# Update smart playlists
 		if gui.regen_single > -1:
 			target = gui.regen_single
@@ -65003,6 +65001,8 @@ def worker1(tauon: Tauon) -> None:
 				not tauon.to_scan and not tauon.after_scan and \
 				not tauon.plex.scanning and \
 				not tauon.jellyfin.scanning and \
+				not tauon.subsonic.scanning and \
+				not tauon.tidal.scanning and \
 				not tauon.cm_clean_db and \
 				not tauon.lastfm.scanning_friends and \
 				not tauon.move_in_progress and \
@@ -65071,6 +65071,9 @@ def worker1(tauon: Tauon) -> None:
 			gui.to_get = len(pctl.master_library)
 			tauon.search_over.results.clear()
 
+			if prefs.remove_network_tracks:
+				tauon.server_sync.forget_tracks()
+
 			keys = set(pctl.master_library.keys())
 			for index in keys:
 				time.sleep(0.0001)
@@ -65087,6 +65090,9 @@ def worker1(tauon: Tauon) -> None:
 					pctl.purge_track(index)
 					items_removed += 1
 
+			if prefs.remove_network_tracks:
+				# Again, in case one was synced meanwhile
+				tauon.server_sync.forget_tracks()
 			tauon.cm_clean_db = False
 			tauon.show_message(
 				_("Cleaning complete."),
@@ -65243,6 +65249,7 @@ def worker1(tauon: Tauon) -> None:
 				clear_search_cache(track)
 				rescanned_track = tauon.tag_scan(pctl.master_library[track])
 				if rescanned_track is None:
+					tauon.star_store.merge(track, star)
 					del tauon.to_scan[0]
 					gui.request_frame()
 					network_warn = True
@@ -71746,6 +71753,9 @@ def main(holder: Holder) -> Iterator[None]:
 						new.rating = fr_s.rating
 						if to_s.rating > 0 and fr_s.rating == 0:
 							new.rating = to_s.rating  # keep target rating
+						# As the records are removed below, a love on either goes along too
+						new.loved = to_s.loved or fr_s.loved
+						new.loved_timestamp = (to_s if to_s.loved else fr_s).loved_timestamp
 						new.hated = to_s.hated
 						new.hated_timestamp = to_s.hated_timestamp
 						to.lfm_scrobbles = fr.lfm_scrobbles
@@ -71754,7 +71764,7 @@ def main(holder: Holder) -> Iterator[None]:
 						tauon.star_store.remove(to.index)
 						if fr_s.hated:
 							tauon.star_store.insert(fr.index, StarRecord(hated=True, hated_timestamp=fr_s.hated_timestamp))
-						if new.playtime or new.rating or new.hated:
+						if new.playtime or new.rating or new.loved or new.hated:
 							tauon.star_store.insert(to.index, new)
 
 						tauon.copied_track = None
@@ -72161,7 +72171,7 @@ def main(holder: Holder) -> Iterator[None]:
 						tauon.clear_queue()
 
 					if keymaps.test("regenerate-playlist"):
-						tauon.regenerate_playlist(pctl.active_playlist_viewing)
+						tauon.regen_playlist_async(pctl.active_playlist_viewing)
 
 			if keymaps.test("cycle-theme"):
 				gui.reload_theme = True

@@ -14,11 +14,11 @@ import requests
 from tauon.t_modules.t_extra import StarRecord
 from tauon.t_modules.t_scrobble_queue import Outcome
 from tauon.t_modules.t_server_sync import LOVE, RATING, TIDAL, ServerEdit, ServerSync, parse_link, uses_server
-from tauon.t_modules.t_tidal import Tidal, is_manifest, plan_playlist_write
+from tauon.t_modules.t_tidal import Tidal, is_manifest, parse_links, plan_playlist_write
 
 tidalapi = pytest.importorskip("tidalapi")
 from tidalapi.album import Album  # noqa: E402
-from tidalapi.exceptions import ObjectNotFound  # noqa: E402
+from tidalapi.exceptions import ObjectNotFound, TooManyRequests  # noqa: E402
 from tidalapi.media import Quality, Track, Video  # noqa: E402
 from tidalapi.playlist import UserPlaylist  # noqa: E402
 
@@ -184,9 +184,10 @@ def make_tidal(tmp_path: Path, playlist: FakePlaylist | None = None) -> tuple[Ti
 		TrackClass=lambda: SimpleNamespace(
 			index=0, artists=None, date="", track_total="", disc_total="", disc_number="",
 			replaygain_track_gain=None, replaygain_track_peak=None),
-		star_store=SimpleNamespace(full_get=stars.get, insert=stars.__setitem__),
-		gui=SimpleNamespace(request_tracklist_redraw=lambda: None),
-		show_message=lambda *_args, **_kwargs: None, stars=stars, favourites=favourites)
+		star_store=SimpleNamespace(key=lambda i: i, full_get=stars.get, insert=stars.__setitem__),
+		gui=SimpleNamespace(request_tracklist_redraw=lambda: None, request_frame=lambda: None, to_got=0),
+		wake=lambda: None, regen_background=False, messages=[], stars=stars, favourites=favourites)
+	tauon.show_message = lambda *args, **_kwargs: tauon.messages.append(args)
 	tidal = Tidal(tauon)
 	tidal.session = session
 	tidal.available = lambda: True
@@ -299,7 +300,7 @@ def test_push_edit_outcomes(tmp_path: Path) -> None:
 def test_favourites_set_loves_and_first_run_sends_old_ones(tmp_path: Path) -> None:
 	tidal, tauon = make_tidal(tmp_path)
 	sent = []
-	tauon.server_sync = SimpleNamespace(pending=lambda *_args: set(), queue_edits=sent.extend)
+	tauon.server_sync = SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set(), queue_edits=sent.extend)
 	favourite = tidal.new_track(make_track(1))
 	old_love = tidal.new_track(make_track(2))
 	tauon.stars[old_love.index] = StarRecord(loved=True)
@@ -342,3 +343,275 @@ def test_search_results(tmp_path: Path) -> None:
 	# The top hit isn't repeated
 	assert [(r[0], r[1], r[2]) for r in results] == [
 		(SEARCH_ARTIST, "Band", "3"), (SEARCH_TRACK, ("Hit", "Artist"), "1"), (SEARCH_ALBUM, ("Album 9", "Artist"), "9")]
+
+
+@pytest.mark.parametrize(("text", "links"), [
+	("https://tidal.com/album/12", [("album", "12")]),
+	("https://tidal.com/browse/album/12?u", [("album", "12")]),
+	("https://tidal.com/album/12/u", [("album", "12")]),
+	("https://listen.tidal.com/album/12/track/34", [("track", "34")]),
+	("https://tidal.com/browse/track/5", [("track", "5")]),
+	("https://tidal.com/artist/6/u", [("artist", "6")]),
+	("https://tidal.com/browse/playlist/0b1c-aa", [("playlist", "0b1c-aa")]),
+	("https://tidal.com/mix/00ab", [("mix", "00ab")]),
+	("https://tidal.com/album/1\nhttps://tidal.com/album/2", [("album", "1"), ("album", "2")]),
+	("https://tidal.com/album/nope", []),
+	("/music/a.flac", []),
+])
+def test_parse_links(text: str, links: list[tuple[str, str]]) -> None:
+	assert parse_links(text) == links
+
+
+def use_favourites(monkeypatch: pytest.MonkeyPatch, albums: list[Album] = (), tracks: list[Track] = ()) -> SimpleNamespace:
+	favourites = SimpleNamespace(
+		albums=lambda limit, offset: list(albums[offset:offset + limit]), get_albums_count=lambda: len(albums),
+		tracks=lambda limit, offset: list(tracks[offset:offset + limit]), get_tracks_count=lambda: len(tracks),
+		base_url="users/1/favorites", requests=SimpleNamespace(
+			map_request=lambda _url, **_kwargs: {"totalNumberOfItems": favourites.get_tracks_count()}))
+	monkeypatch.setattr("tauon.t_modules.t_tidal.Favorites", lambda *_args: favourites)
+	monkeypatch.setattr("tauon.t_modules.t_tidal.RETRY_WAIT_MAX_S", 0)
+	return favourites
+
+
+def raiser(error: Exception) -> object:
+	def fail(*_args: object, **_kwargs: object) -> None:
+		raise error
+	return fail
+
+
+def url_keys(tauon: SimpleNamespace, track_ids: list[int]) -> list[str]:
+	return [tauon.pctl.master_library[i].url_key for i in track_ids]
+
+
+def test_favourite_albums_skip_one_that_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	albums = [make_album(i, [make_track(i)]) for i in range(1, 121)]
+	albums[3].tracks = raiser(ObjectNotFound())
+	use_favourites(monkeypatch, albums)
+	seen = []
+	tauon.gui.request_frame = lambda: seen.append((tidal.scanning, tauon.gui.to_got, tidal.scan_total))
+	assert url_keys(tauon, tidal.fav_albums()) == [str(i) for i in range(1, 121) if i != 4]
+	assert len(tauon.messages) == 1
+	assert (True, 60, 120) in seen
+	assert not tidal.scanning
+
+
+def test_favourite_albums_retry_when_rate_limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	album = make_album(1)
+	replies = [TooManyRequests(), TooManyRequests(), [make_track(1)]]
+
+	def tracks() -> list[Track]:
+		reply = replies.pop(0)
+		if isinstance(reply, Exception):
+			raise reply
+		return reply
+
+	album.tracks = tracks
+	use_favourites(monkeypatch, [album])
+	assert url_keys(tauon, tidal.fav_albums()) == ["1"]
+	assert tauon.messages == []
+
+
+@pytest.mark.parametrize("error", [TooManyRequests(), requests.ConnectionError("down")])
+def test_favourite_albums_fail_whole_when_tidal_is_unreachable(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception,
+) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	bad = make_album(2)
+	bad.tracks = raiser(error)
+	use_favourites(monkeypatch, [make_album(1, [make_track(1)]), bad])
+	assert tidal.fav_albums() is None
+	assert len(tauon.messages) == 1
+	assert not tidal.scanning
+	# Not in the way of a background refresh
+	tauon.regen_background = True
+	assert tidal.fav_albums() is None
+	assert len(tauon.messages) == 1
+
+
+def test_favourite_albums_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	first, second = make_album(1), make_album(2)
+
+	def tracks() -> list[Track]:
+		tidal.cancel_scan = True
+		return [make_track(1)]
+
+	first.tracks = tracks
+	second.tracks = raiser(AssertionError("asked after cancelling"))
+	use_favourites(monkeypatch, [first, second])
+	assert tidal.fav_albums() is None
+	assert tauon.messages == []
+	assert not tidal.cancel_scan
+
+
+def test_favourite_tracks_keep_loves_when_a_page_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	tauon.server_sync = SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set(), queue_edits=lambda _edits: None)
+	favourites = use_favourites(monkeypatch, tracks=[make_track(i) for i in range(1, 81)])
+	assert len(tidal.fav_tracks()) == 80
+	assert sum(star.loved for star in tauon.stars.values()) == 80
+
+	page = favourites.tracks
+	favourites.tracks = lambda limit, offset: page(limit, offset) if not offset else raiser(requests.ConnectionError())()
+	assert tidal.fav_tracks() is None
+	assert sum(star.loved for star in tauon.stars.values()) == 80
+
+
+def test_removed_tracks_are_added_to_the_library_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	use_favourites(monkeypatch, [make_album(1, [make_track(1)])])
+	tidal.fav_albums()
+	tauon.pctl.master_library.clear()
+	assert url_keys(tauon, tidal.fav_albums()) == ["1"]
+
+
+def test_import_reports_a_failed_login(tmp_path: Path) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	tidal.try_load = raiser(requests.ConnectionError("down"))
+	assert tidal.fav_albums() is None
+	assert len(tauon.messages) == 1
+
+
+def test_two_releases_of_a_song_share_a_love(tmp_path: Path) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	tauon.server_sync = SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set(), queue_edits=lambda _edits: None)
+	tidal.loves_marker.touch()
+	library = tauon.pctl.master_library
+	records: dict[tuple[str, str], StarRecord] = {}
+
+	def key(i: int) -> tuple[str, str]:
+		return library[i].artist, library[i].title
+
+	tauon.star_store = SimpleNamespace(
+		key=key, full_get=lambda i: records.get(key(i)), insert=lambda i, star: records.__setitem__(key(i), star))
+	album = tidal.new_track(make_track(1, "Hit"))
+	tidal.new_track(make_track(2, "Hit", make_album(5)))
+	tidal._set_loves([album.index])
+	assert records[key(album.index)].loved
+	# Neither is a favourite any more
+	tidal._set_loves([])
+	assert not records[key(album.index)].loved
+
+
+@pytest.mark.parametrize("total", [0, 100])
+def test_favourite_tracks_listing_that_falls_short_drops_no_loves(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total: int,
+) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	tauon.server_sync = SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set(), queue_edits=lambda _edits: None)
+	favourites = use_favourites(monkeypatch, tracks=[make_track(i) for i in range(1, 81)])
+	tidal.fav_tracks()
+	# No error, only fewer tracks than TIDAL says there are, or none at all
+	favourites.tracks = lambda limit, offset: [make_track(1)] if total and not offset else []
+	favourites.get_tracks_count = lambda: total
+	if not total:
+		# tidalapi gives 0 when the reply has no count
+		favourites.requests.map_request = lambda _url, **_kwargs: {}
+	tidal.fav_tracks()
+	assert sum(star.loved for star in tauon.stars.values()) == 80
+
+
+def test_playlist_with_a_short_page_is_not_synced(tmp_path: Path) -> None:
+	class ShortPages(FakePlaylist):
+		def items(self, limit: int = 100, offset: int = 0, **_kwargs: object) -> list[Track | Video]:
+			return super().items(limit, offset)[: 99 if offset == 0 else limit]
+
+	playlist = ShortPages([make_track(i) for i in range(150)])
+	tidal, _tauon = make_tidal(tmp_path, playlist)
+	# The positions after it would be off, removing other tracks than meant
+	assert not tidal.write_remote_playlist("P", None, [str(i) for i in range(150) if i != 120], None)
+	assert playlist.calls == []
+	assert tidal.fetch_remote_playlist("P") is None
+	# A one-off import takes what there is, past the short page too
+	assert len(tidal.playlist("P", return_list=True)) == 149
+
+
+def test_playlist_with_its_items_missing_is_not_taken_as_empty(tmp_path: Path) -> None:
+	class NoItems(FakePlaylist):
+		def items(self, **_kwargs: object) -> list[Track | Video]:
+			return []
+
+	tidal, _tauon = make_tidal(tmp_path, NoItems([make_track(1)]))
+	assert tidal.fetch_remote_playlist("P") is None
+
+
+def test_loves_made_while_logged_out_are_sent_later(tmp_path: Path) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	sync = ServerSync(tauon, tmp_path / "server_sync.json")
+	sync.start = lambda: None
+	tauon.server_sync, tauon.tidal = sync, tidal
+	tidal.loves_marker.touch()
+	favourite, loved = tidal.new_track(make_track(1)), tidal.new_track(make_track(2))
+	tauon.stars[loved.index] = StarRecord(loved=True)
+	sync.queue_edit(loved, LOVE, 1)
+	tidal.available = lambda: False
+	sync.send_due()
+	assert sync.edits == []
+	tidal._set_loves([favourite.index])
+	assert tauon.stars[loved.index].loved
+	assert [e.server_id for e in sync.edits] == ["2"]
+
+
+def synced_loves(tmp_path: Path) -> tuple[Tidal, SimpleNamespace, ServerSync, list]:
+	"""Three loved tracks, all synced, then logged out."""
+	tidal, tauon = make_tidal(tmp_path)
+	sync = ServerSync(tauon, tmp_path / "server_sync.json")
+	sync.start = lambda: None
+	tauon.server_sync, tauon.tidal = sync, tidal
+	loved = [tidal.new_track(make_track(i)) for i in (1, 2, 3)]
+	tidal._set_loves([tr.index for tr in loved])
+	session = tidal.session
+	tidal.save_path = str(tmp_path / "login")
+	tidal.logout()
+	tidal.session = session
+	tidal.available = lambda: False
+	return tidal, tauon, sync, loved
+
+
+def test_an_unlove_while_logged_out_sends_only_itself(tmp_path: Path) -> None:
+	tidal, tauon, sync, loved = synced_loves(tmp_path)
+	tauon.stars[loved[0].index] = StarRecord()
+	sync.queue_edit(loved[0], LOVE, 0)
+	sync.send_due()
+	assert sync.edits == []
+	# Track 2 was unloved on TIDAL in the meantime
+	tidal._set_loves([loved[0].index, loved[2].index])
+	assert [(e.server_id, e.value) for e in sync.edits] == [("1", 0)]
+	assert [tauon.stars[tr.index].loved for tr in loved] == [False, False, True]
+
+
+def test_loves_are_not_sent_to_another_account(tmp_path: Path) -> None:
+	tidal, _tauon, sync, loved = synced_loves(tmp_path)
+	sync.queue_edit(loved[0], LOVE, 1)
+	sync.send_due()
+	tidal.session = SimpleNamespace(user=SimpleNamespace(id=2))
+	tidal._set_loves([tidal.new_track(make_track(9)).index])
+	assert sync.edits == []
+
+
+def test_removing_the_last_favourite_gets_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	tauon.server_sync = ServerSync(tauon, tmp_path / "server_sync.json")
+	favourites = use_favourites(monkeypatch, tracks=[make_track(1)])
+	tidal.fav_tracks()
+	favourites.tracks = lambda **_kwargs: []
+	favourites.get_tracks_count = lambda: 0
+	assert tidal.fav_tracks() == []
+	assert not any(star.loved for star in tauon.stars.values())
+
+
+def test_favourites_listing_without_an_unavailable_track_still_syncs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	tidal, tauon = make_tidal(tmp_path)
+	tauon.server_sync = ServerSync(tauon, tmp_path / "server_sync.json")
+	held = [make_track(i) for i in range(1, 121)]
+	favourites = use_favourites(monkeypatch, tracks=held)
+	tidal.fav_tracks()
+	# 5 is no longer available, so it's counted but not listed, and 100 was unloved
+	held.remove(held[99])
+	favourites.tracks = lambda limit, offset: [t for t in held[offset:offset + limit] if t.id != 5]
+	tidal.session.track = lambda key: SimpleNamespace(available=key != "5")
+	assert len(tidal.fav_tracks()) == 118
+	library = tauon.pctl.master_library
+	assert [library[i].url_key for i, star in tauon.stars.items() if not star.loved] == ["100"]

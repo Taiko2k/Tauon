@@ -33,7 +33,8 @@ def make_tauon() -> SimpleNamespace:
 		gui=gui, inp=inp, pctl=SimpleNamespace(loading_in_progress=False),
 		after_scan=[], cancel_tag_scan=False, playlist_autoscan=False, move_in_progress=False, cm_clean_db=False,
 		to_scan=[], plex=SimpleNamespace(scanning=False, cancel_scan=False, scan_total=0), subsonic=SimpleNamespace(scanning=False, cancel_scan=False, scan_total=0),
-		jellyfin=SimpleNamespace(scanning=False, cancel_scan=False, scan_total=0), chrome_mode=False, transcode_list=[],
+		jellyfin=SimpleNamespace(scanning=False, cancel_scan=False, scan_total=0),
+		tidal=SimpleNamespace(scanning=False, cancel_scan=False, scan_total=0), chrome_mode=False, transcode_list=[],
 		transcode_state="", core_use=0, lrclib_uploads=[], rating_job=None,
 		lastfm=SimpleNamespace(scanning_friends=False, scanning_loves=False, scanning_scrobbles=False, scanning_username=""),
 		lfm_scrobbler=SimpleNamespace(queue=[]), scrobble_warning_timer=SimpleNamespace(get=lambda: 300),
@@ -390,3 +391,12 @@ def test_rating_job_row_shows_progress_and_cancels() -> None:
 	assert row.cancel
 	ActivityPopover(tauon, lambda colour: colour).cancel("ratings")
 	assert job.cancel
+
+
+def test_tidal_favourite_albums_show_progress(tauon: SimpleNamespace) -> None:
+	tauon.tidal = SimpleNamespace(scanning=True, cancel_scan=False, can_cancel_scan=True, scan_total=40, scan_albums=True)
+	tauon.gui.to_got = 10
+	(row,) = collect_activities(tauon)
+	assert (row.key, row.detail, row.progress, row.cancel) == ("tidal", "10 of 40 albums", 0.25, True)
+	tauon.top_panel.activity.cancel("tidal")
+	assert tauon.tidal.cancel_scan

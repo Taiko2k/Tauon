@@ -24,11 +24,11 @@ import threading
 import time
 from collections import Counter
 from contextlib import suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from tauon.t_modules.t_db_state import DATABASE_LOCK
-from tauon.t_modules.t_extra import atomic_save
+from tauon.t_modules.t_extra import StarRecord, atomic_save
 from tauon.t_modules.t_scrobble_queue import Outcome, RetryBackoff
 
 if TYPE_CHECKING:
@@ -175,6 +175,60 @@ def keep_foreign(local: list[int], foreign: set[int], merged: list[int]) -> list
 	return result
 
 
+def apply_loves(
+	tauon: Tauon, service: str, loved: dict[int, bool], since: float | None = None, drop: bool = True,
+) -> list[TrackClass]:
+	"""Make loves match what a server says of the library tracks in loved, from a listing begun at since.
+
+	Returns the tracks loved here but not there, whose loves are removed if drop. Tracks with the
+	same artist, title and filename share one record, as two releases of a song from a server do,
+	so a love stays if any track sharing it is loved there, has an unsent edit, or wasn't asked about.
+
+	A record shared with another service's track may be loved only there. Such a love goes when this
+	server had it as loved before, and no other is known to.
+	"""
+	library = tauon.pctl.master_library
+	store = tauon.star_store
+	sync = tauon.server_sync
+	pending = sync.pending(service, LOVE, since)
+	unsent = {store.key(i) for i in loved if library[i].url_key in pending}
+	kept = {store.key(i) for i, value in loved.items() if value}
+	shared: set[tuple] = set()
+	loved_elsewhere: set[tuple] = set()
+	for track_id, track in list(library.items()):
+		if not track.is_network or track_id in loved:
+			continue
+		key = store.key(track_id)
+		if track.file_ext == service:
+			kept.add(key)
+			continue
+		shared.add(key)
+		if str(track.url_key) in sync.known_loves.get(track.file_ext, ()):
+			loved_elsewhere.add(key)
+	known = sync.known_loves.get(service, set())
+	was_loved = {store.key(i) for i in loved if str(library[i].url_key) in known}
+
+	missing: dict[tuple, TrackClass] = {}
+	for track_id, value in loved.items():
+		key = store.key(track_id)
+		if key in unsent:
+			continue
+		star = store.full_get(track_id)
+		if value:
+			if star is None or not star.loved:
+				store.insert(track_id, replace(star or StarRecord(), loved=True, loved_timestamp=time.time()))
+		elif star is not None and star.loved and key not in kept:
+			missing.setdefault(key, library[track_id])
+			if drop and (key not in shared or (key in was_loved and key not in loved_elsewhere)):
+				# Only the love goes, hated and the rest stay
+				store.insert(track_id, replace(star, loved=False, loved_timestamp=0))
+	sync.note_loves(
+		service,
+		{str(library[i].url_key) for i, value in loved.items() if value and library[i].url_key not in pending},
+		{str(library[i].url_key) for i, value in loved.items() if drop and not value and library[i].url_key not in pending})
+	return list(missing.values())
+
+
 def parse_link(code: str | None) -> tuple[str, str] | None:
 	"""The service and playlist id when a generator code is a single server playlist."""
 	if not code:
@@ -202,6 +256,8 @@ class ServerSync:
 
 	CHECK_INTERVAL_S = 5
 	PUSH_RETRY_S = 5 * 60
+	# An import may be working from a listing that was taken before an edit was sent. Long ones say when they began.
+	SENT_RECENTLY_S = 15 * 60
 
 	def __init__(self, tauon: Tauon, path: Path) -> None:
 		self.tauon = tauon
@@ -209,6 +265,10 @@ class ServerSync:
 		self.cache_path = path.with_name(CACHE_FILENAME)
 		self.lock = threading.RLock()
 		self.edits: list[ServerEdit] = []
+		# When each edit was sent, by service, server id and kind
+		self.sent: dict[tuple[str, str, str], float] = {}
+		# Server ids each service last had as loved
+		self.known_loves: dict[str, set[str]] = {}
 		self.links: dict[int, PlaylistLink] = {}
 		self.caches: dict[str, LibraryCache] = {}
 		# Playlist ids opted out in the tab menu
@@ -252,6 +312,7 @@ class ServerSync:
 			links = {int(k): PlaylistLink(**v) for k, v in data.get("links", {}).items()}
 			no_push = {int(x) for x in data.get("no_push", [])}
 			no_refresh = {int(x) for x in data.get("no_refresh", [])}
+			known_loves = {k: set(v) for k, v in data.get("known_loves", {}).items()}
 			caches = {k: LibraryCache(**v) for k, v in (self._read(self.cache_path) or {}).get("caches", {}).items()}
 		except (TypeError, ValueError, AttributeError):
 			logging.exception("Malformed server sync state, starting afresh")
@@ -262,6 +323,7 @@ class ServerSync:
 			self.caches.update(caches)
 			self.no_push |= no_push
 			self.no_refresh |= no_refresh
+			self.known_loves.update(known_loves)
 			if data:
 				self.on_disk = self._payload()
 
@@ -272,6 +334,7 @@ class ServerSync:
 			"links": {str(k): asdict(v) for k, v in self.links.items()},
 			"no_push": sorted(self.no_push),
 			"no_refresh": sorted(self.no_refresh),
+			"known_loves": {k: sorted(v) for k, v in self.known_loves.items()},
 		}
 
 	def save(self) -> None:
@@ -353,10 +416,22 @@ class ServerSync:
 			services = dict.fromkeys(e.service for e in self.edits)
 		return [SERVICE_NAMES[s] for s in services if self.backoff.waiting(s)]
 
-	def pending(self, service: str, kind: str) -> set[str]:
-		"""Server ids with an unsent edit, which imports leave alone so they don't undo it."""
+	def pending(self, service: str, kind: str, since: float | None = None) -> set[str]:
+		"""Server ids with an edit that's unsent, or was sent lately or after since (monotonic).
+
+		Imports leave these alone, as what they were told may be older.
+		"""
+		recent = time.monotonic() - self.SENT_RECENTLY_S
+		since = recent if since is None else min(since, recent)
 		with self.lock:
-			return {e.server_id for e in self.edits if e.service == service and e.kind == kind}
+			unsent = {e.server_id for e in self.edits if e.service == service and e.kind == kind}
+			return unsent | {k[1] for k, sent in self.sent.items() if k[0] == service and k[2] == kind and sent > since}
+
+	def note_loves(self, service: str, loved: set[str], unloved: set[str]) -> None:
+		"""Remember which of its tracks a server has as loved."""
+		with self.lock:
+			self.known_loves[service] = (self.known_loves.get(service, set()) | loved) - unloved
+			self.save()
 
 	def send_due(self) -> None:
 		with self.lock:
@@ -379,6 +454,8 @@ class ServerSync:
 				dropped = [e for e in self.edits if e.service == service]
 				self.edits = [e for e in self.edits if e.service != service]
 				self.save()
+			if service == TIDAL and target is not None:
+				target.loves_dropped({e.server_id for e in dropped if e.kind == LOVE})
 			logging.warning(f"Dropping {len(dropped)} unsent edit(s): {SERVICE_NAMES[service]} is no longer set up")
 			return True
 		while True:
@@ -396,6 +473,10 @@ class ServerSync:
 			if result is Outcome.DROP:
 				logging.warning(f"{SERVICE_NAMES[service]} rejected {edit}, dropping it")
 			with self.lock:
+				if result is Outcome.SENT:
+					self.sent[edit.service, edit.server_id, edit.kind] = time.monotonic()
+					if edit.kind == LOVE:
+						self.note_loves(service, *(({str(edit.server_id)}, set()) if edit.value else (set(), {str(edit.server_id)})))
 				# By identity: a newer edit to the same item may have arrived while this one was sent
 				self.edits = [e for e in self.edits if e is not edit]
 				self.save()
@@ -546,6 +627,9 @@ class ServerSync:
 		pctl = tauon.pctl
 		if pctl.regen_in_progress or tauon.gui.regen_single_id is not None:
 			return
+		if tauon.cm_clean_db:
+			# Tracks being removed aren't edits
+			return
 		for playlist in list(pctl.multi_playlist):
 			playlist_id = playlist.uuid_int
 			found = parse_link(pctl.gen_codes.get(playlist_id))
@@ -625,6 +709,26 @@ class ServerSync:
 			_("Uploaded to {service}").format(service=name),
 			note or _("Edits made here are sent to the server."), mode="done")
 
+	def forget_tracks(self, service: str | None = None, server_ids: set[str] | None = None) -> None:
+		"""Call before removing server tracks from the library, or every one of them without arguments.
+
+		Linked playlists lose the tracks too, which would otherwise be sent on as if the user had
+		taken them out of the playlist.
+		"""
+		with self.lock:
+			for link in self.links.values():
+				if service is None:
+					link.base = []
+					link.unsure = False
+				elif link.service == service:
+					link.base = [x for x in link.base if x not in (server_ids or ())]
+			self.save()
+		gui = self.tauon.gui
+		if service is None and gui.regen_single_id in self.background:
+			# Asked for by the edit check, it would fetch the tracks again
+			self.background.discard(gui.regen_single_id)
+			gui.regen_single_id = None
+
 	def toggle_push(self, pl: int) -> None:
 		playlist_id = self.tauon.pctl.multi_playlist[pl].uuid_int
 		with self.lock:
@@ -678,9 +782,9 @@ class ServerSync:
 		"""Drop tracks that have been missing from two full listings in a row.
 
 		One listing can miss a track that is still on the server, such as when the server's order
-		shifts between pages during a rescan. A purge takes the track out of every playlist, and
-		from a linked one that goes on to the server. Returns the tracks missing for the first
-		time, for the new cache to remember in extra["suspects"].
+		shifts between pages during a rescan. A purge takes the track out of every playlist here.
+		Returns the tracks missing for the first time, for the new cache to remember in
+		extra["suspects"].
 		"""
 		listed = set(new)
 		suspects = [x for x in dict.fromkeys(cache.server_ids) if x not in listed]
@@ -688,6 +792,7 @@ class ServerSync:
 		gone = {x for x in previous if x not in listed} if isinstance(previous, list) else set()
 		if not gone:
 			return suspects
+		self.forget_tracks(service, gone)
 		pctl = self.tauon.pctl
 		with DATABASE_LOCK:
 			track_ids = [

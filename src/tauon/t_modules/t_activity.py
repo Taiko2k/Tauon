@@ -97,7 +97,7 @@ def collect_activities(tauon: Tauon) -> list[Activity]:
 	# These older operations share counters. Don't attribute another job's count.
 	count_owners = sum(bool(active) for active in (
 		pctl.loading_in_progress, tauon.cm_clean_db, tauon.plex.scanning,
-		tauon.subsonic.scanning, tauon.jellyfin.scanning,
+		tauon.subsonic.scanning, tauon.jellyfin.scanning, tauon.tidal.scanning,
 	))
 	count = gui.to_got if count_owners == 1 and isinstance(gui.to_got, (int, float)) else None
 	if pctl.loading_in_progress:
@@ -136,6 +136,7 @@ def collect_activities(tauon: Tauon) -> list[Activity]:
 			ColourRGBA(58, 194, 224, 255)),
 		("jellyfin", tauon.jellyfin, _("Accessing JELLYFIN library…"), _("Updating JELLYFIN library…"),
 			ColourRGBA(90, 170, 240, 255)),
+		("tidal", tauon.tidal, _("Accessing TIDAL library…"), _("Updating TIDAL library…"), ColourRGBA(80, 210, 220, 255)),
 	):
 		if service.scanning:
 			detail = ""
@@ -148,6 +149,8 @@ def collect_activities(tauon: Tauon) -> list[Activity]:
 				detail = _("Processing tracks…")
 			elif total and stage == SCAN_CHANGES:
 				detail = _("{N} of {total} changed tracks").format(N=min(count, total), total=total)
+			elif total and getattr(service, "scan_albums", False):
+				detail = _("{N} of {total} albums").format(N=min(count, total), total=total)
 			elif total:
 				detail = _("{N} of {total} tracks").format(N=min(count, total), total=total)
 			elif count is not None and count > 0:
@@ -157,7 +160,8 @@ def collect_activities(tauon: Tauon) -> list[Activity]:
 			rows.append(Activity(
 				key, background_title if implicit else title, IMPLICIT_COLOUR if implicit else colour, detail,
 				progress=fraction(count, total) if total else None,
-				cancel=not service.cancel_scan and not processing, implicit=implicit))
+				cancel=not service.cancel_scan and not processing and getattr(service, "can_cancel_scan", True),
+				implicit=implicit))
 	if tauon.chrome_mode:
 		rows.append(Activity("chromecast", _("Chromecast Mode"), ColourRGBA(207, 94, 219, 255), busy=False))
 	if gui.sync_progress:
@@ -280,7 +284,7 @@ class ActivityPopover:
 			tauon_native.cancel_scan_folder()
 		elif key == "scan":
 			tauon.cancel_tag_scans()
-		elif key in ("plex", "subsonic", "jellyfin"):
+		elif key in ("plex", "subsonic", "jellyfin", "tidal"):
 			# The playlist being fetched keeps what it had
 			getattr(tauon, key).cancel_scan = True
 			if tauon.regen_background:

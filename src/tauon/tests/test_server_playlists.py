@@ -69,7 +69,7 @@ def _tauon(library: dict[int, FakeTrack]) -> SimpleNamespace:
 		TrackClass=FakeTrack,
 		star_store=SimpleNamespace(set_rating=lambda *_args: None, full_get=lambda _index: None),
 		album_art_gen=SimpleNamespace(source_cache={}),
-		server_sync=SimpleNamespace(pending=lambda *_args: set()),
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
 		show_message=lambda *args, **_kwargs: messages.append(args),
 		messages=messages,
 		wake=lambda: None,

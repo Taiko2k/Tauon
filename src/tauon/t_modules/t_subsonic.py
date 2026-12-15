@@ -29,14 +29,13 @@ import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import requests
 
 from tauon.t_modules.t_db_state import allocate_track_id
-from tauon.t_modules.t_extra import StarRecord, keep_private, short_text, with_url_scheme
+from tauon.t_modules.t_extra import keep_private, short_text, with_url_scheme
 from tauon.t_modules.t_lyric_variants import LyricVariant, structured_lyric_variants
 from tauon.t_modules.t_net_art import read_body
 from tauon.t_modules.t_remote_playlists import RemotePlaylist, RemotePlaylistSource
@@ -49,6 +48,7 @@ from tauon.t_modules.t_server_sync import (
 	PlaylistGoneError,
 	RemotePlaylistState,
 	ScanCancelledError,
+	apply_loves,
 )
 
 if TYPE_CHECKING:
@@ -84,9 +84,13 @@ class SubsonicService(RemotePlaylistSource):
 		self.cancel_scan = False
 		# Tracks the running scan expects, for the activity row's progress; 0 when unknown
 		self.scan_total = 0
+		# Set while scan_total counts albums instead
+		self.scan_albums = False
 		# Songs on the server, from Navidrome's scan status
 		self.server_song_count = 0
 		self.last_music: list[int] | None = None
+		# Whether the last album listing got to the end
+		self.albums_listed = False
 		# Whether the last full import read everything
 		self.import_complete = False
 		self.form_post: bool | None = None
@@ -251,6 +255,7 @@ class SubsonicService(RemotePlaylistSource):
 
 		Used in place of folder browsing on servers without getMusicDirectory.
 		"""
+		self.albums_listed = False
 		albums: list[tuple[str, str]] = []
 		seen: set[str] = set()
 		duplicates = 0
@@ -317,6 +322,7 @@ class SubsonicService(RemotePlaylistSource):
 			# Paging shifted under us, so some albums may equally have been skipped
 			logging.warning(f"Subsonic server returned {duplicates} duplicate albums while paging")
 
+		self.albums_listed = True
 		return albums
 
 	def _search3_songs(self, scope: dict[str, str] | None = None) -> list[tuple[TrackClass, str, str, int]] | None:
@@ -541,7 +547,11 @@ class SubsonicService(RemotePlaylistSource):
 				raise PlaylistGoneError
 			logging.error(f"Error fetching Subsonic playlist: {response.get('error')}")
 			return None
-		playlist = response.get("playlist") or {}
+		playlist = response.get("playlist")
+		if not isinstance(playlist, dict) or (not playlist.get("entry") and playlist.get("songCount")):
+			# Taken as empty, it would be emptied here too
+			logging.error("Subsonic server sent no songs for a playlist that has some")
+			return None
 		entries = [e for e in self._as_list(playlist.get("entry")) if isinstance(e, dict) and e.get("id")]
 		owner = playlist.get("owner")
 		# Navidrome marks smart playlists and other users' playlists read-only
@@ -675,21 +685,9 @@ class SubsonicService(RemotePlaylistSource):
 		return track_ids
 
 	def _apply_stars(self, track_ids: list[int], starred: set[str]) -> None:
-		"""Match loves to the server's stars, except where an unsent edit made here is newer."""
-		pending = self.tauon.server_sync.pending(SUBSONIC, LOVE)
-		for track_id in track_ids:
-			track = self.pctl.master_library[track_id]
-			if track.url_key in pending:
-				continue
-			star = self.star_store.full_get(track_id)
-			if track.url_key in starred:
-				if star is None:
-					star = StarRecord()
-				if not star.loved:
-					star.loved = True
-					self.star_store.insert(track_id, star)
-			elif star is not None and star.loved:
-				self.star_store.insert(track_id, replace(star, loved=False, loved_timestamp=0))
+		"""Match loves to the server's stars."""
+		library = self.pctl.master_library
+		apply_loves(self.tauon, SUBSONIC, {i: str(library[i].url_key) in starred for i in track_ids})
 
 	def _song_ids(self, entries: list) -> list[int]:
 		"""Tauon track ids for song entries, adding any that aren't in the library yet."""
@@ -737,10 +735,39 @@ class SubsonicService(RemotePlaylistSource):
 		except Exception:
 			logging.exception("Error fetching Subsonic starred items")
 			return None
-		return None if response is None else response.get("starred2") or {}
+		starred = None if response is None else response.get("starred2")
+		if not isinstance(starred, dict):
+			# Not the same as nothing being starred
+			logging.error(f"Subsonic server sent no starred items: {response}")
+			return None
+		return starred
+
+	def _favourites(self, fetch: Callable[[], list[int] | None]) -> list[int] | None:
+		"""Run a favourites import with an activity row, reporting it if it fails."""
+		self.scan_total = 0
+		self.gui.to_got = 0
+		self.scanning = True
+		self.gui.request_frame()
+		try:
+			track_ids = fetch()
+		except ScanCancelledError:
+			logging.info("Subsonic favourites import cancelled")
+			return None
+		finally:
+			self.scanning = False
+			self.cancel_scan = False
+			self.scan_total = 0
+			self.scan_albums = False
+			self.gui.request_frame()
+		if track_ids is None and not self.tauon.regen_background:
+			self.show_message(_("Couldn't load favourites from Subsonic"), mode="warning")
+		return track_ids
 
 	def favourite_tracks(self) -> list[int] | None:
 		"""Track ids for the airfav generator code."""
+		return self._favourites(self._favourite_tracks)
+
+	def _favourite_tracks(self) -> list[int] | None:
 		starred = self._starred()
 		if starred is None:
 			return None
@@ -748,13 +775,22 @@ class SubsonicService(RemotePlaylistSource):
 
 	def favourite_albums(self) -> list[int] | None:
 		"""Track ids for the airfavalb generator code, or None if they couldn't all be fetched."""
+		return self._favourites(self._favourite_albums)
+
+	def _favourite_albums(self) -> list[int] | None:
 		starred = self._starred()
 		if starred is None:
 			return None
 		songs: list = []
-		for album in self._as_list(starred.get("album")):
-			if not isinstance(album, dict) or album.get("id") is None:
-				continue
+		albums = [a for a in self._as_list(starred.get("album")) if isinstance(a, dict) and a.get("id") is not None]
+		self.scan_albums = True
+		self.scan_total = len(albums)
+		for done, album in enumerate(albums):
+			if self.cancel_scan:
+				raise ScanCancelledError
+			self.gui.to_got = done
+			self.gui.request_frame()
+			self.tauon.wake()
 			# A partial list would drop the albums that failed from the playlist
 			try:
 				d = self.r("getAlbum", p={"id": album["id"]}, show_errors=False)
@@ -1075,6 +1111,7 @@ class SubsonicService(RemotePlaylistSource):
 	def get_music3(self, return_list: bool = False, music_folder: str | None = None) -> list[int] | None:
 		"""Import the whole library, or only the music folder with that id."""
 		scope = {"musicFolderId": music_folder} if music_folder else {}
+		began = time.monotonic()
 		self.scanning = True
 		self.import_complete = False
 		self.gui.to_got = 0
@@ -1346,7 +1383,7 @@ class SubsonicService(RemotePlaylistSource):
 					if album_mbid:
 						nt.musicbrainz_albumid = album_mbid
 
-					songsets[index].append((nt, name, song["id"], 0))
+					songsets[index].append((nt, name, song["id"], int(song.get("userRating") or 0)))
 			except Exception:
 				logging.exception("Error reading album from Subsonic server")
 				album_failed(album_id)
@@ -1389,9 +1426,9 @@ class SubsonicService(RemotePlaylistSource):
 		liked_tracks: set[str] | None = None
 		starred2 = a.get("subsonic-response", {}).get("starred2") if isinstance(a, dict) else None
 		if isinstance(starred2, dict):
-			liked_tracks = {song["id"] for song in self._as_list(starred2.get("song")) if song.get("id")}
-		# An unsent rating made here is newer than the server's
-		pending_ratings = self.tauon.server_sync.pending(SUBSONIC, RATING)
+			liked_tracks = {str(song["id"]) for song in self._as_list(starred2.get("song")) if song.get("id")}
+		# A rating made here since the import began is newer than the server's
+		pending_ratings = self.tauon.server_sync.pending(SUBSONIC, RATING, began)
 
 		for sset in songsets:
 			for nt, name, song_id, rating in sset:
@@ -1405,15 +1442,15 @@ class SubsonicService(RemotePlaylistSource):
 
 				playlist.append(nt.index)
 
-				if nt.url_key in pending_ratings or (self.star_store.get_rating(nt.index) == 0 and rating == 0):
-					pass
-				else:
+				# Servers leave out the rating of an unrated song, as do those without ratings, so
+				# having none doesn't clear one made here
+				if rating and nt.url_key not in pending_ratings:
 					self.star_store.set_rating(nt.index, rating * 2)
 
 		if liked_tracks is not None:
 			self._apply_stars(playlist, liked_tracks)
 
-		self.import_complete = not failed_albums and not unread
+		self.import_complete = not failed_albums and not unread and (not tag_mode or self.albums_listed)
 		self.scanning = False
 		if not music_folder:
 			self.last_music = playlist

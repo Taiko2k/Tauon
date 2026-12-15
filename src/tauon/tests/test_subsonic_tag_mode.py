@@ -38,9 +38,13 @@ class FakeTrack:
 		self.art_url_key: str | None = None
 		self.subsonic_folder_id: str | None = None
 		self.is_network = False
+		self.private = False
 
 
 class FakeStarStore:
+	def key(self, index: int) -> int:
+		return index
+
 	def __init__(self) -> None:
 		self.ratings: dict[int, int] = {}
 		self.records: dict[int, object] = {}
@@ -133,7 +137,7 @@ def scan() -> SimpleNamespace:
 		prefs=SimpleNamespace(subsonic_playlists=[]),
 		t_title="Tauon",
 		star_store=star_store,
-		server_sync=SimpleNamespace(pending=lambda *_args: set()),
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
 		show_message=lambda *args, **_kwargs: messages.append(args),
 		TrackClass=FakeTrack,
 	)
@@ -234,7 +238,7 @@ def _service(request_json: Callable[..., Any]) -> tuple[SubsonicService, SimpleN
 		prefs=SimpleNamespace(subsonic_playlists=[]),
 		t_title="Tauon",
 		star_store=state.star_store,
-		server_sync=SimpleNamespace(pending=lambda *_args: set()),
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
 		show_message=lambda *args, **_kwargs: state.messages.append(args),
 		TrackClass=FakeTrack,
 	)
@@ -358,7 +362,7 @@ def test_a_folder_that_cannot_be_read_is_skipped_and_the_import_carries_on() -> 
 		pctl=SimpleNamespace(master_library={}, master_count=1),
 		prefs=SimpleNamespace(subsonic_playlists=[]),
 		t_title="Tauon", star_store=FakeStarStore(),
-		server_sync=SimpleNamespace(pending=lambda *_args: set()),
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
 		show_message=lambda *_args, **_kwargs: None, TrackClass=FakeTrack)
 	album_star_store = SimpleNamespace(get_rating_artist_title=lambda *_a: 0, set_rating_artist_title=lambda *_a: None)
 	service = SubsonicService(tauon, album_star_store)
@@ -380,3 +384,21 @@ def test_a_folder_that_cannot_be_read_is_skipped_and_the_import_carries_on() -> 
 	keys = [tauon.pctl.master_library[i].url_key for i in result["playlist"]]
 	assert "good" in keys
 	assert not service.import_complete
+
+
+def test_import_keeps_ratings_the_server_does_not_have() -> None:
+	star_store = FakeStarStore()
+	r, request_json, _calls = _make_server()
+	tauon = SimpleNamespace(
+		gui=SimpleNamespace(to_got=0, request_frame=lambda: None),
+		pctl=SimpleNamespace(master_library={}, master_count=1),
+		prefs=SimpleNamespace(subsonic_playlists=[]), t_title="Tauon", star_store=star_store,
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
+		show_message=lambda *_args, **_kwargs: None, TrackClass=FakeTrack)
+	service = SubsonicService(tauon, SimpleNamespace())
+	service.r = r
+	service._request_json = request_json  # noqa: SLF001
+	track_id = service.get_music3(return_list=True)[0]
+	star_store.ratings[track_id] = 8
+	service.get_music3(return_list=True)
+	assert star_store.ratings[track_id] == 8

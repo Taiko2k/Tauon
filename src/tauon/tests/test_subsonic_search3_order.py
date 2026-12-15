@@ -30,6 +30,9 @@ class FakeTrack:
 
 
 class FakeStarStore:
+	def key(self, index: int) -> int:
+		return index
+
 	def get_rating(self, _index: int) -> int:
 		return 0
 
@@ -80,7 +83,7 @@ def _import(songs: list[dict[str, Any]]) -> tuple[list[int], dict[int, FakeTrack
 		prefs=SimpleNamespace(subsonic_playlists=[]),
 		t_title="Tauon",
 		star_store=FakeStarStore(),
-		server_sync=SimpleNamespace(pending=lambda *_args: set()),
+		server_sync=SimpleNamespace(known_loves={}, note_loves=lambda *_args: None, pending=lambda *_args: set()),
 		show_message=lambda *_args, **_kwargs: None,
 		TrackClass=FakeTrack,
 	)

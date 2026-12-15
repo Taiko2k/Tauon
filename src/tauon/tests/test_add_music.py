@@ -59,6 +59,8 @@ def make_box(tauon: Tauon, playlist_id: int = 1) -> AddMusicBox:
 def remote_tauon(playlists: list[SimpleNamespace]) -> Tauon:
 	tauon = make_tauon(playlists, None)
 	tauon.wake = Mock()
+	tauon.gui.regen_queue = []
+	tauon.thread_manager = Mock()
 	tauon.pctl.switch_playlist = Mock()
 	tauon.gen_unique_pl_title = lambda title: title
 	tauon.pl_gen = lambda title: playlist(99, title=title)
@@ -136,7 +138,9 @@ def test_remote_source_fills_empty_default() -> None:
 	make_box(tauon)._add('jellylib"abc"', "Jellyfin · Music")
 	assert [pl.title for pl in tauon.pctl.multi_playlist] == ["Jellyfin · Music"]
 	assert tauon.pctl.gen_codes == {1: 'jellylib"abc"'}
-	assert tauon.gui.regen_single_id == 1
+	assert tauon.gui.regen_queue == [1]
+	# The worker exits when idle, so the fetch has to start it
+	tauon.thread_manager.ready.assert_called_once_with("worker")
 
 
 @pytest.mark.parametrize("current", [
@@ -158,13 +162,21 @@ def test_remote_source_with_a_generator_keeps_it() -> None:
 	assert tauon.pctl.gen_codes == {1: "a", 99: "plex"}
 
 
+def test_remote_sources_added_in_a_row_all_wait() -> None:
+	tauon = remote_tauon([playlist(1), playlist(2)])
+	make_box(tauon, 1)._add("tft", "Tracks")
+	make_box(tauon, 2)._add("tfa", "Albums")
+	assert tauon.gui.regen_queue == [1, 2]
+
+
 def test_remote_source_already_added_is_refreshed() -> None:
 	tauon = remote_tauon([playlist(1, ids=[3]), playlist(2, title="Mine", ids=[4])])
 	tauon.pctl.gen_codes[2] = 'tpl"x"'
 	make_box(tauon)._add('tpl"x"', "Mine")
 	assert len(tauon.pctl.multi_playlist) == 2
 	tauon.pctl.switch_playlist.assert_called_once_with(1)
-	assert tauon.gui.regen_single_id == 2
+	assert tauon.gui.regen_queue == [2]
+	tauon.thread_manager.ready.assert_called_once_with("worker")
 
 
 def test_server_options_keep_library_with_one_or_none() -> None:

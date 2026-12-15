@@ -105,12 +105,13 @@ def test_plex_tracks_are_paged_and_stop_when_cancelled() -> None:
 	assert starts == [0, t_main.PLEX_PAGE_SIZE]
 
 
-def test_plex_paging_ends_on_a_short_page() -> None:
+def test_plex_paging_goes_on_past_a_short_page() -> None:
 	service = t_main.PlexService.__new__(t_main.PlexService)
 	service.cancel_scan = False
-	pages = [list(range(t_main.PLEX_PAGE_SIZE)), [1, 2]]
+	# A server may send less than it's asked for, so only an empty page is the end
+	pages = [list(range(t_main.PLEX_PAGE_SIZE - 5)), [1, 2], []]
 	section = SimpleNamespace(searchTracks=lambda **_kwargs: pages.pop(0))
-	assert len(list(service._section_tracks(section))) == t_main.PLEX_PAGE_SIZE + 2  # noqa: SLF001
+	assert len(list(service._section_tracks(section))) == t_main.PLEX_PAGE_SIZE - 3  # noqa: SLF001
 
 
 def test_failed_server_fetch_keeps_the_generated_playlist() -> None:
@@ -146,9 +147,11 @@ def test_jellyfin_import_pages_in_parallel_keep_their_order(monkeypatch: pytest.
 	service, _requested, _stored = make_jellyfin(monkeypatch, pages=0)
 	service.tauon.TrackClass = t_main.TrackClass
 	service.tauon.sort_track_2 = lambda *_args: None
-	service.tauon.star_store = SimpleNamespace(full_get=lambda _index: None, insert=lambda *_args: None)
+	service.tauon.star_store = SimpleNamespace(key=lambda i: i, full_get=lambda _index: None, insert=lambda *_args: None)
 	service.tauon.album_art_gen = SimpleNamespace(source_cache={})
 	service.tauon.server_sync.pending = lambda *_args: set()
+	service.tauon.server_sync.known_loves = {}
+	service.tauon.server_sync.note_loves = lambda *_args: None
 	service.pctl.master_count = 1
 	totals: list[bool] = []
 
@@ -177,7 +180,7 @@ def activity_tauon(regen_background: bool) -> SimpleNamespace:
 	return SimpleNamespace(
 		gui=SimpleNamespace(to_got=10, im_cancel=False, sync_progress="", buffering=False),
 		pctl=SimpleNamespace(loading_in_progress=False), cm_clean_db=False, after_scan=[], playlist_autoscan=False,
-		move_in_progress=False, to_scan=[], plex=idle, subsonic=idle,
+		move_in_progress=False, to_scan=[], plex=idle, subsonic=idle, tidal=idle,
 		jellyfin=SimpleNamespace(scanning=True, cancel_scan=False, scan_total=40), chrome_mode=False, transcode_list=[],
 		lrclib_uploads=[], lastfm=SimpleNamespace(scanning_friends=False, scanning_loves=False, scanning_scrobbles=False),
 		lfm_scrobbler=SimpleNamespace(queue=[]), scrobble_warning_timer=SimpleNamespace(get=lambda: 300),
