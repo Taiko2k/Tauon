@@ -63693,6 +63693,24 @@ def encode_folder_name(track_object: TrackClass) -> str:
 
 	return folder_name
 
+def prepare_transcode_output(output_dir: Path, tracks: list[TrackClass]) -> bool:
+	"""Clear the output folder only if it contains none of this batch's sources."""
+	if output_dir.is_dir():
+		destination = Path(os.path.abspath(output_dir))
+		resolved_destination = output_dir.resolve()
+		for track in tracks:
+			if track.is_network or not track.fullpath:
+				continue
+			source = Path(track.fullpath)
+			if (Path(os.path.abspath(source)).is_relative_to(destination)
+					or source.parent.resolve().is_relative_to(resolved_destination)
+					or source.resolve().is_relative_to(resolved_destination)):
+				return False
+		shutil.rmtree(output_dir)
+	output_dir.mkdir(parents=True)
+	return True
+
+
 def coll_point(l: list[int], r: list[int]) -> bool:
 	# rect point collision detection
 	return r[0] < l[0] <= r[0] + r[2] and r[1] <= l[1] <= r[1] + r[3]
@@ -65143,12 +65161,16 @@ def worker1(tauon: Tauon) -> None:
 
 				logging.info(f"Transcoding folder: {folder_name}")
 
-				# Remove any existing matching folder
-				if (prefs.encoder_output / folder_name).is_dir():
-					shutil.rmtree(prefs.encoder_output / folder_name)
-
-				# Create new empty folder to output tracks to
-				(prefs.encoder_output / folder_name).mkdir(parents=True)
+				output_dir = prefs.encoder_output / folder_name
+				if not prepare_transcode_output(output_dir, [pctl.master_library[item] for item in folder_items]):
+					tauon.show_message(
+						_("Transcode skipped. The output folder contains source audio."),
+						display_path(str(output_dir)), mode="error")
+					tauon.finish_transcode()
+					if not tauon.transcode_list:
+						gui.tc_cancel = False
+					gui.request_frame()
+					continue
 
 				full_wav_out_p = prefs.encoder_output / "output.wav"
 				full_target_out_p = prefs.encoder_output / ("output." + prefs.transcode_codec)
@@ -65191,7 +65213,6 @@ def worker1(tauon: Tauon) -> None:
 				else:
 					logging.error("Codec error")
 
-				output_dir = prefs.encoder_output / folder_name
 				if prefs.transcode_inplace:
 					try:
 						output_dir.rmdir()
