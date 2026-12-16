@@ -578,3 +578,200 @@ def test_refresh_keeps_private_flag(tmp_path: Path) -> None:
 	refreshed = make_track()
 	keep_private(pctl.master_library, refreshed)
 	assert refreshed.private
+
+
+def make_playback_scrobbler(tmp_path: Path, *tracks: t_main.TrackClass) -> t_main.LastScrob:
+	scrobbler = make_scrobbler(tmp_path)
+	scrobbler.tauon.lb.listen_playing = Mock()
+	pctl = scrobbler.pctl
+	pctl.master_library = {track.index: track for track in tracks}
+	pctl.track_queue = [track.index for track in tracks]
+	pctl.queue_step = 0
+	pctl.play_starts = 1
+	pctl.a_time = 0.0
+	pctl.b_time = 0.0
+	pctl.playing_time = 0.0
+	return scrobbler
+
+
+def test_scrobble_uses_track_start_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	track = make_track("Four Minutes", index=1)
+	track.length = 240.0
+	scrobbler = make_playback_scrobbler(tmp_path, track)
+	pctl = scrobbler.pctl
+
+	now = 1_700_000_000.0
+	monkeypatch.setattr(t_main.time, "time", lambda: now)
+
+	# Start playing at 10:00:00, first tick arrives 0.5 s later
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 0.5
+	scrobbler.update(0.5)
+	assert not scrobbler.queue
+
+	# Cross the 50% scrobble threshold 121 seconds later
+	now += 121.0
+	pctl.a_time += 121.0
+	pctl.playing_time = 121.5
+	scrobbler.update(1.0)
+
+	assert len(scrobbler.queue) == 4
+	assert {item.timestamp for item in scrobbler.queue} == {1_700_000_000}
+
+
+def test_scrobble_start_timestamp_preserved_across_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	track = make_track("Paused Song", index=1)
+	track.length = 240.0
+	scrobbler = make_playback_scrobbler(tmp_path, track)
+	pctl = scrobbler.pctl
+
+	now = 1_700_000_000.0
+	monkeypatch.setattr(t_main.time, "time", lambda: now)
+
+	# Play 30 s, then pause for 5 minutes, then play another 91 s
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 0.5
+	scrobbler.update(0.5)
+
+	now += 30.0
+	pctl.a_time += 30.0
+	pctl.playing_time = 30.5
+	scrobbler.update(1.0)
+	assert not scrobbler.queue
+
+	now += 300.0 + 91.0
+	pctl.a_time += 91.0
+	pctl.playing_time = 121.5
+	scrobbler.update(1.0)
+
+	assert len(scrobbler.queue) == 4
+	assert {item.timestamp for item in scrobbler.queue} == {1_700_000_000}
+
+
+def test_scrobble_start_timestamp_preroll_repeat_and_next_track(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	first = make_track("First", index=1)
+	first.length = 100.0
+	second = make_track("Long Track", index=2)
+	second.length = 600.0
+	scrobbler = make_playback_scrobbler(tmp_path, first, second)
+	pctl = scrobbler.pctl
+
+	now = 1_700_000_000.0
+	monkeypatch.setattr(t_main.time, "time", lambda: now)
+
+	# Pre-roll ticks pass add_time == 0 and should not latch the start time yet
+	scrobbler.update(0.0)
+	now += 3.0
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 0.5
+	scrobbler.update(0.5)
+
+	now += 51.0
+	pctl.a_time += 51.0
+	pctl.playing_time = 51.5
+	scrobbler.update(1.0)
+	assert [item.timestamp for item in scrobbler.queue.pending("lfm")] == [1_700_000_003]
+
+	# Repeat the same track after it has already scrobbled (via update() reset)
+	now = 1_700_000_200.5
+	pctl.playing_time = 0.0
+	scrobbler.update(0.5)
+	now += 51.0
+	pctl.a_time += 51.0
+	pctl.playing_time = 51.0
+	scrobbler.update(1.0)
+	assert [item.timestamp for item in scrobbler.queue.pending("lfm")] == [1_700_000_003, 1_700_000_200]
+
+	# Repeat the same track via PlayerCtl resetting a_sc and a_time externally
+	now = 1_700_000_350.0
+	scrobbler.a_sc = False
+	pctl.a_time = 0.0
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 0.5
+	scrobbler.update(0.5)
+	now += 51.0
+	pctl.a_time += 51.0
+	pctl.playing_time = 51.5
+	scrobbler.update(1.0)
+	assert [item.timestamp for item in scrobbler.queue.pending("lfm")] == [
+		1_700_000_003, 1_700_000_200, 1_700_000_350,
+	]
+
+	# Switch to a long track across a second boundary; scrobbles at the 240 s cap
+	now = 1_700_000_500.8
+	pctl.queue_step = 1
+	pctl.play_starts += 1
+	now += 0.5
+	pctl.playing_time = 0.5
+	pctl.a_time += 0.5
+	scrobbler.update(0.5)
+	now += 241.0
+	pctl.a_time += 241.0
+	pctl.playing_time = 241.5
+	scrobbler.update(1.0)
+	assert [item.timestamp for item in scrobbler.queue.pending("lfm")] == [
+		1_700_000_003, 1_700_000_200, 1_700_000_350, 1_700_000_500,
+	]
+
+
+def test_scrobble_start_timestamp_resets_on_replay_and_gapless_handover(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	track = make_track("Replay Song", index=1)
+	track.length = 100.0
+	scrobbler = make_playback_scrobbler(tmp_path, track)
+	pctl = scrobbler.pctl
+
+	now = 1_700_000_000.0
+	monkeypatch.setattr(t_main.time, "time", lambda: now)
+
+	# Listen for 20 s (< 50%), stop, then replay the same track an hour later
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 0.5
+	scrobbler.update(0.5)
+	now += 20.0
+	pctl.a_time += 20.0
+	pctl.playing_time = 20.5
+	scrobbler.update(1.0)
+	assert not scrobbler.queue
+
+	now = 1_700_003_600.0
+	pctl.play_starts += 1
+	now += 0.5
+	pctl.playing_time = 0.5
+	pctl.a_time += 0.5
+	scrobbler.update(0.5)
+	now += 51.0
+	pctl.a_time += 51.0
+	pctl.playing_time = 51.5
+	scrobbler.update(1.0)
+	assert [item.timestamp for item in scrobbler.queue.pending("lfm")] == [1_700_003_600]
+
+	# Single-track repeat tail resets a_sc/a_time before handover, then handover bumps play_starts
+	now = 1_700_003_698.0
+	scrobbler.a_sc = False
+	pctl.a_time = 0.0
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 98.5
+	scrobbler.update(0.5)
+
+	# Pause briefly during the gapless tail, then Play #2 actually begins at 1_700_003_800
+	now = 1_700_003_800.0
+	pctl.play_starts += 1
+	now += 0.5
+	pctl.a_time += 0.5
+	pctl.playing_time = 0.5
+	scrobbler.update(0.5)
+	now += 51.0
+	pctl.a_time += 51.0
+	pctl.playing_time = 51.5
+	scrobbler.update(1.0)
+	assert [item.timestamp for item in scrobbler.queue.pending("lfm")] == [1_700_003_600, 1_700_003_800]

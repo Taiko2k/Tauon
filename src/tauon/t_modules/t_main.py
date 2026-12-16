@@ -6577,8 +6577,10 @@ class LastScrob:
 		self.prefs   = tauon.prefs
 		self.lastfm  = pctl.lastfm
 		self.a_index = -1
+		self.a_play_start = -1
 		self.a_sc    = False
 		self.a_pt    = False
+		self.a_start_time: int | None = None
 		self.running = False
 		self.queue = ScrobbleQueue(tauon.user_directory / QUEUE_FILENAME)
 		self.wake = threading.Event()
@@ -6723,18 +6725,25 @@ class LastScrob:
 			logging.info("Queue step error 1")
 			return
 
-		if self.a_index != self.pctl.track_queue[self.pctl.queue_step]:
+		play_starts = getattr(self.pctl, "play_starts", 0)
+		if self.a_index != self.pctl.track_queue[self.pctl.queue_step] or self.a_play_start != play_starts:
 			self.pctl.a_time = 0
 			self.pctl.b_time = 0
 			self.a_index = self.pctl.track_queue[self.pctl.queue_step]
+			self.a_play_start = play_starts
 			self.a_pt = False
 			self.a_sc = False
+			self.a_start_time = None
 		if self.pctl.playing_time == 0 and self.a_sc is True:
 			logging.info("Reset scrobble timer")
 			self.pctl.a_time = 0
 			self.pctl.b_time = 0
 			self.a_pt = False
 			self.a_sc = False
+			self.a_start_time = None
+
+		if not self.a_sc and self.a_start_time is None and add_time > 0:
+			self.a_start_time = int(time.time() - max(self.pctl.a_time, add_time))
 
 		if self.pctl.a_time > 6 and self.a_pt is False and self.pctl.master_library[self.a_index].length > 30:
 			self.a_pt = True
@@ -6766,7 +6775,8 @@ class LastScrob:
 			send_full = True
 
 		if send_full:
-			self.scrob_full_track(self.pctl.master_library[self.a_index])
+			self.scrob_full_track(self.pctl.master_library[self.a_index], timestamp=self.a_start_time)
+			self.a_start_time = None
 
 	def listen_track(self, track_object: TrackClass) -> None:
 		# logging.info("LISTEN")
@@ -6790,10 +6800,11 @@ class LastScrob:
 				mini_t.daemon = True
 				mini_t.start()
 
-	def scrob_full_track(self, track_object: TrackClass) -> None:
+	def scrob_full_track(self, track_object: TrackClass, timestamp: int | None = None) -> None:
 		# logging.info("SCROBBLE")
 		self.gui.request_tracklist_redraw()
-		timestamp = int(time.time())
+		if timestamp is None:
+			timestamp = int(time.time())
 
 		if track_object.is_network:
 			for service, ext in SERVER_PLAYS.items():

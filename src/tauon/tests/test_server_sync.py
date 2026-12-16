@@ -960,6 +960,10 @@ def test_jellyfin_play_counted_at_session_start_is_not_sent_again(monkeypatch: p
 	service.session_counted = ("a", 900.0)
 	assert service.submit_scrobble(play) is Outcome.SENT
 	assert sent == []
+	# A start-of-track timestamp recorded slightly before Sessions/Playing is still deduplicated
+	service.session_counted = ("a", 1002.0)
+	assert service.submit_scrobble(play) is Outcome.SENT
+	assert sent == []
 	# The same track played again without a new session start, such as on repeat
 	assert service.submit_scrobble(play) is Outcome.SENT
 	assert len(sent) == 1
@@ -969,6 +973,57 @@ def test_jellyfin_play_counted_at_session_start_is_not_sent_again(monkeypatch: p
 	service.session_counted = ("b", 900.0)
 	assert service.submit_scrobble(play) is Outcome.SENT
 	assert len(sent) == 3
+
+
+def test_jellyfin_session_start_anchors_to_scrobble_start_time(monkeypatch: pytest.MonkeyPatch) -> None:
+	service, _logins, server = make_login_jellyfin(monkeypatch)
+	service.accessToken = server["token"]
+	service.session_status, service.session_item_id, service.session_last_item = 0, None, None
+	service.session_update_timer = SimpleNamespace(get=lambda: 0, set=lambda: None)
+	track = SimpleNamespace(index=7, url_key="a", file_ext="JELY", length=240.0)
+	local = SimpleNamespace(index=8, file_ext="FLAC")
+	scrobbler = SimpleNamespace(a_index=7, a_play_start=1, a_start_time=1000)
+	service.pctl = SimpleNamespace(
+		playing_object=lambda: None, playing_state=0, play_starts=0,
+		playing_time=0.0, a_time=0.0, player_volume=50, output_volume=50, lfm_scrobbler=scrobbler,
+	)
+	sent: list[str] = []
+	monkeypatch.setattr(
+		"tauon.t_modules.t_jellyfin.requests.request",
+		lambda _method, url, **_kwargs: (sent.append(url), SimpleNamespace(status_code=200))[1])
+	monkeypatch.setattr(service, "session_send", lambda _endpoint, _data: True)
+	monkeypatch.setattr("tauon.t_modules.t_jellyfin.time.time", lambda: 1001.5)
+
+	steps = iter([(track, 1, 1.5, 1.5, 1), (local, 0, 0.0, 0.0, 2)])
+
+	def sleep(_seconds: float) -> None:
+		cur, state, pos, a_time, starts = next(steps)
+		service.pctl.playing_object = lambda: cur
+		service.pctl.playing_state, service.pctl.playing_time = state, pos
+		service.pctl.a_time, service.pctl.play_starts = a_time, starts
+
+	monkeypatch.setattr("tauon.t_modules.t_jellyfin.time.sleep", sleep)
+	service._session_loop()  # noqa: SLF001
+
+	assert service.session_counted == ("a", 1000.0)
+	assert service.submit_scrobble(SimpleNamespace(server_id="a", timestamp=1000)) is Outcome.SENT
+	assert sent == []
+
+	# Without a captured start time for this play, fall back to wall clock minus accumulated play time
+	service.pctl.lfm_scrobbler = SimpleNamespace(a_index=7, a_play_start=3, a_start_time=None)
+	steps = iter([(track, 1, 1.5, 1.5, 3), (local, 0, 0.0, 0.0, 4)])
+	service._session_loop()  # noqa: SLF001
+	assert service.session_counted == ("a", 1000.0)
+	assert service.submit_scrobble(SimpleNamespace(server_id="a", timestamp=1000)) is Outcome.SENT
+	assert sent == []
+
+	# When scrobbler still holds a previous track, ignore its stale a_time; the 2 s slack covers the poll delay
+	service.pctl.lfm_scrobbler = SimpleNamespace(a_index=99, a_play_start=4, a_start_time=500)
+	steps = iter([(track, 1, 1.5, 45.0, 5), (local, 0, 0.0, 0.0, 6)])
+	service._session_loop()  # noqa: SLF001
+	assert service.session_counted == ("a", 1001.5)
+	assert service.submit_scrobble(SimpleNamespace(server_id="a", timestamp=1000)) is Outcome.SENT
+	assert sent == []
 
 
 def test_plex_reorder_passes_over_a_track_the_server_did_not_take() -> None:
