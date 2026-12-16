@@ -32,7 +32,7 @@ class FakeTrack:
 		self.length = 0
 		self.modified_time = 0
 		self.genre = ""
-		self.file_ext = ""
+		self.format = ""
 		self.fullpath = self.parent_folder_path = self.parent_folder_name = ""
 		self.url_key: str | None = None
 		self.art_url_key: str | None = None
@@ -85,7 +85,7 @@ def _existing(library: dict[int, FakeTrack], track_id: int, key: str, ext: str) 
 	nt = FakeTrack()
 	nt.index = track_id
 	nt.url_key = key
-	nt.file_ext = ext
+	nt.format = ext
 	nt.is_network = True
 	library[track_id] = nt
 
@@ -155,7 +155,7 @@ def test_subsonic_playlist_reuses_library_tracks_and_adds_missing_ones_in_order(
 	assert track_ids[1] == 5
 	assert track_ids[0] == track_ids[3] != 6
 	added = library[track_ids[0]]
-	assert added.file_ext == "SUB"
+	assert added.format == "SUB"
 	assert added.is_network
 	assert added.title == "Song a"
 
@@ -272,7 +272,7 @@ def test_jellyfin_playlist_no_longer_needs_the_library_imported(monkeypatch: pyt
 	assert [library[i].url_key for i in track_ids] == ["a", "b"]
 	assert track_ids[1] == 5
 	added = library[track_ids[0]]
-	assert added.file_ext == "JELY"
+	assert added.format == "JELY"
 	assert added.title == "Song a"
 
 

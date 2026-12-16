@@ -50,7 +50,7 @@ import mutagen.wave
 import mutagen.wavpack
 
 from tauon.t_modules.t_asf import asf_field_key, asf_field_values, asf_key, asf_rating
-from tauon.t_modules.t_extra import process_odat
+from tauon.t_modules.t_extra import path_extension, process_odat
 from tauon.t_modules.t_ratings import parse_fmps
 from tauon.t_modules.t_replaygain import parse_r128_gain, parse_replaygain_db
 
@@ -132,6 +132,23 @@ def format_matches_extension(detected: str, ext: str) -> bool:
 	"""Whether a filename extension is valid for the detected audio format."""
 	normalized = ext.lstrip(".").upper()
 	return normalized in _COMPATIBLE_EXTENSIONS.get(detected, frozenset({detected}))
+
+
+# Formats are often just the extension, so map aliases back to what they hold
+_FORMAT_OF_EXTENSION = {
+	ext: name for name, extensions in _COMPATIBLE_EXTENSIONS.items() if name != "OPUS" for ext in extensions
+}
+
+
+def mismatched_extension(track: TrackClass) -> str:
+	"""A local track's extension if it's wrong for the track's format, else an empty string."""
+	if track.is_network or not track.fullpath or not track.format:
+		return ""
+	ext = path_extension(track.fullpath)
+	if not ext or ext == track.format:
+		return ""
+	audio_format = _FORMAT_OF_EXTENSION.get(track.format, track.format)
+	return "" if format_matches_extension(audio_format, ext) else ext
 
 
 def _skip_id3v2(f: BufferedReader, file_size: int) -> int | None:
@@ -321,6 +338,8 @@ def detect_audio_format(filepath: str | Path) -> str | None:
 				after = f.read(16)
 				if after[:4] == b"fLaC":
 					return "FLAC"
+				if after[:4] == b"MAC ":
+					return "APE"
 				if after[:4] in (b"TTA1", b"TTA2"):
 					return "TTA"
 				if after[:4] == b"wvpk":
@@ -341,12 +360,34 @@ def detect_audio_format(filepath: str | Path) -> str | None:
 
 
 def open_mutagen_file(filepath: str | Path, detected_format: str | None = None) -> mutagen.FileType | None:
-	"""Open an audio file with Mutagen using header-detected format rather than trusting its extension."""
+	"""Open an audio file with Mutagen using header-detected format rather than trusting its extension.
+
+	Detects the format unless given; pass "" if detection already found nothing.
+	"""
 	fmt = detected_format if detected_format is not None else detect_audio_format(filepath)
 	opener = _MUTAGEN_FORMATS.get(fmt) if fmt else None
 	if opener is not None:
-		return opener(filepath)
+		try:
+			return opener(filepath)
+		except mutagen.MutagenError:
+			# Such as WavPack behind an ID3v2 tag
+			logging.debug("Could not open %s as %s, letting Mutagen choose", filepath, fmt)
 	return mutagen.File(filepath)
+
+
+def read_ape_info(filepath: str | Path) -> mutagen.monkeysaudio.MonkeysAudioInfo:
+	"""Stream info of a Monkey's Audio file, also behind an ID3v2 tag that Mutagen won't skip."""
+	with Path(filepath).open("rb") as f:
+		f.seek(_skip_id3v2(f, os.path.getsize(filepath)) or 0)
+		return mutagen.monkeysaudio.MonkeysAudioInfo(f)
+
+
+def read_leading_id3(filepath: str | Path) -> mutagen.id3.ID3 | None:
+	"""An ID3 tag on a format Mutagen reads without tags, such as ADTS AAC."""
+	try:
+		return mutagen.id3.ID3(filepath)
+	except mutagen.MutagenError:
+		return None
 
 
 LRC_TIMESTAMP_RE = re.compile(r"\[\d+:\d{1,2}\.\d{2,3}\]")
@@ -1150,6 +1191,10 @@ class Flac(TrackFile):
 			if skipped is not None:
 				f.seek(skipped)
 				s = f.read(4)
+				if s != b"fLaC":
+					# The tag's size is wrong, search from its start
+					f.seek(4)
+					s = b"ID3\x00"
 		if len(s) < 4:
 			return
 		if s != b"fLaC":

@@ -254,7 +254,7 @@ class DragIcon:
 			if not 0 <= position < len(pctl.default_playlist):
 				continue
 			track = pctl.get_track(pctl.default_playlist[position])
-			ext = track.file_ext
+			ext = track.format
 			# Network tracks show their stream's container, as in Track Info
 			if ext in ("JELY", "TIDAL") and track.container:
 				ext = track.container.upper()

@@ -257,7 +257,7 @@ def make_offline_jellyfin(monkeypatch: pytest.MonkeyPatch) -> tuple[Jellyfin, li
 
 
 def jelly_track(key: str = "x") -> SimpleNamespace:
-	return SimpleNamespace(art_url_key=key, url_key=key, file_ext="JELY")
+	return SimpleNamespace(art_url_key=key, url_key=key, format="JELY")
 
 
 def test_jellyfin_cover_of_an_unreachable_server_shows_no_message(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -311,7 +311,7 @@ def make_art(tmp_path: Path, **covers: Callable[..., io.BytesIO | None]) -> Albu
 
 
 def net_track(key: str, ext: str) -> SimpleNamespace:
-	return SimpleNamespace(art_url_key=key, file_ext=ext)
+	return SimpleNamespace(art_url_key=key, format=ext)
 
 
 def test_art_of_an_unreachable_server_is_tried_once_for_many_albums(tmp_path: Path) -> None:

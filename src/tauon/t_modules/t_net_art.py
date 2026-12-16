@@ -56,7 +56,7 @@ def wants_net_art(track: TrackClass | None) -> bool:
 	"""Whether track's art comes from the network art cache"""
 	return bool(
 		track is not None and getattr(track, "is_network", False)
-		and getattr(track, "art_url_key", "") and getattr(track, "file_ext", "") != "RADIO")
+		and getattr(track, "art_url_key", "") and getattr(track, "format", "") != "RADIO")
 
 
 class _Job:
@@ -88,7 +88,7 @@ class NetArtFetcher:
 		self.lock = threading.Lock()
 		self.jobs: dict[str, _Job] = {}
 		self.failed: dict[str, float] = {}  # art key -> when it last failed
-		self.server_failed: dict[str, float] = {}  # file_ext -> when it last couldn't be reached
+		self.server_failed: dict[str, float] = {}  # track format -> when it last couldn't be reached
 		# Prefetch of the next track's art, then of the extra list, one at a time
 		self.target: TrackClass | None = None
 		self.extra: list[TrackClass] = []
@@ -110,7 +110,7 @@ class NetArtFetcher:
 		t = self.failed.get(track.art_url_key)
 		if t is not None and now - t < IMAGE_RETRY_S:
 			return True
-		t = self.server_failed.get(track.file_ext)
+		t = self.server_failed.get(track.format)
 		return t is not None and now - t < SERVER_RETRY_S
 
 	def _cancel_prefetch(self, keep: Container[str], reason: str) -> None:
@@ -205,11 +205,11 @@ class NetArtFetcher:
 				now = time.monotonic()
 				if job.result:
 					self.failed.pop(job.key, None)
-					self.server_failed.pop(track.file_ext, None)
+					self.server_failed.pop(track.format, None)
 				elif not job.cancelled:
 					self.failed[job.key] = now
 					if server_down:
-						self.server_failed[track.file_ext] = now
+						self.server_failed[track.format] = now
 				if self.jobs.get(job.key) is job:
 					del self.jobs[job.key]
 				if self.prefetch_job is job:

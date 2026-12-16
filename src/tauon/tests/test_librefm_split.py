@@ -71,7 +71,7 @@ def test_scrobbles_go_to_both_services(tmp_path: Path, monkeypatch: pytest.Monke
 	)
 	scrobbler = t_main.LastScrob(tauon, SimpleNamespace(lastfm=lastfm, is_private=lambda _track: False))
 	track = t_main.TrackClass()
-	track.artist, track.title, track.file_ext = "Artist", "Title", "FLAC"
+	track.artist, track.title, track.format = "Artist", "Title", "FLAC"
 
 	def immediate_thread(target: Callable[[SimpleNamespace], None], args: list[SimpleNamespace]) -> SimpleNamespace:
 		return SimpleNamespace(start=lambda: target(*args))

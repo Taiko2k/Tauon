@@ -374,4 +374,9 @@ def database_migrate(
 			except Exception:
 				logging.exception("Failed to add select bindings to input.txt")
 
+	if db_version <= 84:  # noqa: PLR2004
+		# TrackClass.file_ext became format. The loader renames it as it reads
+		# the tracks; the save after migrating writes the new name.
+		logging.info("Updating database to version 85")
+
 	return master_library, multi_playlist, p_force_queue, theme, prefs, gui, gen_codes, radio_playlists

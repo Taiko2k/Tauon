@@ -510,7 +510,7 @@ class VideoPlayer:
 	def is_video_file(track: TrackClass | None) -> bool:
 		return (
 			track is not None and not track.is_network and bool(track.fullpath)
-			and track.file_ext.lower() in VIDEO_EXTENSIONS)
+			and track.format.lower() in VIDEO_EXTENSIONS)
 
 	def aspect(self, track: TrackClass | None) -> float | None:
 		"""Shown frame's aspect ratio when track is the video on screen"""

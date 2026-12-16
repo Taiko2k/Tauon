@@ -441,7 +441,7 @@ class SubsonicService(RemotePlaylistSource):
 				nt.genre = " / ".join(genre_names)
 
 			name = song.get("album", "")
-			nt.file_ext = "SUB"
+			nt.format = "SUB"
 			nt.parent_folder_name = name
 			if "path" in song:
 				nt.fullpath = song["path"]
@@ -712,7 +712,7 @@ class SubsonicService(RemotePlaylistSource):
 		entries = [e for e in entries if isinstance(e, dict) and e.get("id")]
 		existing: dict[str, int] = {}
 		for track_id, track in self.pctl.master_library.items():
-			if track.is_network and track.file_ext == "SUB":
+			if track.is_network and track.format == "SUB":
 				existing[track.url_key] = track_id
 
 		# Songs that aren't in the library yet (it was never imported, or changed since) get added
@@ -1137,7 +1137,7 @@ class SubsonicService(RemotePlaylistSource):
 		existing: dict[str, int] = {}
 
 		for track_id, track in self.pctl.master_library.items():
-			if track.is_network and track.file_ext == "SUB":
+			if track.is_network and track.format == "SUB":
 				existing[track.url_key] = track_id
 
 		try:
@@ -1290,7 +1290,7 @@ class SubsonicService(RemotePlaylistSource):
 							nt.genres = genre_names
 						nt.genre = " / ".join(genre_names)
 
-					nt.file_ext = "SUB"
+					nt.format = "SUB"
 					nt.parent_folder_name = name
 					if "path" in song:
 						nt.fullpath = song["path"]
@@ -1384,7 +1384,7 @@ class SubsonicService(RemotePlaylistSource):
 							nt.genres = genre_names
 						nt.genre = " / ".join(genre_names)
 
-					nt.file_ext = "SUB"
+					nt.format = "SUB"
 					nt.parent_folder_name = name
 					if "path" in song:
 						nt.fullpath = song["path"]

@@ -21,7 +21,7 @@ class FakeTrack:
 		self.modified_time = 0
 		self.genre = ""
 		self.genres: list[str] | None = None
-		self.file_ext = ""
+		self.format = ""
 		self.fullpath = self.parent_folder_path = self.parent_folder_name = ""
 		self.url_key: str | None = None
 		self.art_url_key: str | None = None

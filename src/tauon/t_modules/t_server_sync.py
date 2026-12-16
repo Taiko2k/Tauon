@@ -45,7 +45,7 @@ SYNC_FILENAME = "server_sync.json"
 CACHE_FILENAME = "server_library.json"
 SYNC_VERSION = 1
 
-# Services, named by the file_ext of their tracks
+# Services, named by the format of their tracks
 JELLYFIN = "JELY"
 SUBSONIC = "SUB"
 PLEX = "PLEX"
@@ -199,11 +199,11 @@ def apply_loves(
 		if not track.is_network or track_id in loved:
 			continue
 		key = store.key(track_id)
-		if track.file_ext == service:
+		if track.format == service:
 			kept.add(key)
 			continue
 		shared.add(key)
-		if str(track.url_key) in sync.known_loves.get(track.file_ext, ()):
+		if str(track.url_key) in sync.known_loves.get(track.format, ()):
 			loved_elsewhere.add(key)
 	known = sync.known_loves.get(service, set())
 	was_loved = {store.key(i) for i in loved if str(library[i].url_key) in known}
@@ -391,7 +391,7 @@ class ServerSync:
 		"""Queue loves or ratings to send, saving once."""
 		new: list[ServerEdit] = []
 		for track, kind, value in changes:
-			service = track.file_ext
+			service = track.format
 			if service not in SERVICE_NAMES or not track.is_network or not track.url_key:
 				continue
 			# Jellyfin and TIDAL have no ratings, Plex has no loves
@@ -526,9 +526,9 @@ class ServerSync:
 			return None
 
 		local_tracks = [pctl.get_track(t) for t in snapshot]
-		local = list(dict.fromkeys(t.url_key for t in local_tracks if t.file_ext == service and t.url_key))
-		foreign = {t.index for t in local_tracks if t.file_ext != service or not t.url_key}
-		known = {t.url_key: t.index for t in local_tracks if t.file_ext == service}
+		local = list(dict.fromkeys(t.url_key for t in local_tracks if t.format == service and t.url_key))
+		foreign = {t.index for t in local_tracks if t.format != service or not t.url_key}
+		known = {t.url_key: t.index for t in local_tracks if t.format == service}
 		known.update(zip(remote.server_ids, remote.track_ids, strict=True))
 		remote_ids = list(dict.fromkeys(remote.server_ids))
 
@@ -599,7 +599,7 @@ class ServerSync:
 		local = []
 		for track_id in playlist.playlist_ids:
 			track = library.get(track_id)
-			if track is not None and track.file_ext == service and track.url_key:
+			if track is not None and track.format == service and track.url_key:
 				local.append(track.url_key)
 		return list(dict.fromkeys(local))
 
@@ -663,8 +663,8 @@ class ServerSync:
 		"""The set-up server that most of a playlist's tracks come from."""
 		pctl = self.tauon.pctl
 		counts = Counter(
-			track.file_ext for track in map(pctl.get_track, pctl.multi_playlist[pl].playlist_ids)
-			if track.is_network and track.file_ext in SERVICE_NAMES)
+			track.format for track in map(pctl.get_track, pctl.multi_playlist[pl].playlist_ids)
+			if track.is_network and track.format in SERVICE_NAMES)
 		for service, _count in counts.most_common():
 			if self.service(service).sync_configured():
 				return service
@@ -680,8 +680,8 @@ class ServerSync:
 		name = SERVICE_NAMES[service]
 		playlist = pctl.multi_playlist[pl]
 		tracks = [pctl.get_track(t) for t in playlist.playlist_ids]
-		server_ids = list(dict.fromkeys(t.url_key for t in tracks if t.file_ext == service and t.url_key))
-		skipped = len({t.index for t in tracks if t.file_ext != service})
+		server_ids = list(dict.fromkeys(t.url_key for t in tracks if t.format == service and t.url_key))
+		skipped = len({t.index for t in tracks if t.format != service})
 		target = self.service(service)
 
 		remote_id = target.create_remote_playlist(playlist.title, server_ids)
@@ -772,7 +772,7 @@ class ServerSync:
 		"""Library ids for server ids, or None if any are missing from the library."""
 		existing = {
 			track.url_key: track_id for track_id, track in self.tauon.pctl.master_library.items()
-			if track.file_ext == service and track.is_network}
+			if track.format == service and track.is_network}
 		try:
 			return [existing[x] for x in server_ids]
 		except KeyError:
@@ -797,7 +797,7 @@ class ServerSync:
 		with DATABASE_LOCK:
 			track_ids = [
 				track_id for track_id, track in pctl.master_library.items()
-				if track.file_ext == service and track.is_network and track.url_key in gone]
+				if track.format == service and track.is_network and track.url_key in gone]
 			for track_id in track_ids:
 				pctl.purge_track(track_id)
 		if track_ids:

@@ -321,7 +321,7 @@ def main_tree() -> ast.Module:
 	return ast.parse(Path(t_main.__file__).read_text())
 
 
-def run_state_loader(directory: Path) -> dict:
+def run_state_loader(directory: Path, latest_db_version: int = 80) -> dict:
 	"""Exercise the startup load and failure guard without starting SDL."""
 	tree = main_tree()
 	main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
@@ -337,7 +337,7 @@ def run_state_loader(directory: Path) -> dict:
 		state_path1=directory / "state.p",
 		state_path2=directory / "state.p.backup",
 		user_directory=directory,
-		latest_db_version=80,
+		latest_db_version=latest_db_version,
 		db_version=0,
 		legacy_track_misc={},
 		bag=SimpleNamespace(master_library={}, p_force_queue=[]),
@@ -390,6 +390,16 @@ def test_failed_primary_library_is_not_merged_into_backup(tmp_path: Path, trunca
 	assert loaded["state_loaded"]
 	assert set(loaded["bag"].master_library) == {1}
 	assert (tmp_path / "state.p.bak80").read_bytes() == pickle.dumps(primary)
+
+
+@pytest.mark.parametrize(("version", "key"), [(79, "file_ext"), (84, "file_ext"), (85, "format")])
+def test_track_formats_load_across_the_v85_rename(tmp_path: Path, version: int, key: str) -> None:
+	state = loader_state()
+	state[17] = version
+	state[162] = [{"index": 1, key: "JELY"}, {"index": 2, key: "FLAC"}]
+	(tmp_path / "state.p").write_bytes(pickle.dumps(state))
+	library = run_state_loader(tmp_path, latest_db_version=85)["bag"].master_library
+	assert [library[index].format for index in (1, 2)] == ["JELY", "FLAC"]
 
 
 def test_failed_loads_cannot_repair_or_overwrite_state(tmp_path: Path) -> None:

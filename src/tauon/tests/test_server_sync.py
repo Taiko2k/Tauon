@@ -98,11 +98,11 @@ def test_uses_server() -> None:
 
 
 class FakeTrack:
-	def __init__(self, index: int, file_ext: str = "", url_key: str = "") -> None:
+	def __init__(self, index: int, track_format: str = "", url_key: str = "") -> None:
 		self.index = index
-		self.file_ext = file_ext
+		self.format = track_format
 		self.url_key = url_key
-		self.is_network = bool(file_ext)
+		self.is_network = bool(track_format)
 
 
 class FakeService:
@@ -127,7 +127,7 @@ class FakeService:
 
 	def track_id(self, server_id: str) -> int:
 		for track in self.library.values():
-			if track.url_key == server_id and track.file_ext == self.service:
+			if track.url_key == server_id and track.format == self.service:
 				return track.index
 		track = FakeTrack(max(self.library, default=0) + 1, self.service, server_id)
 		self.library[track.index] = track
@@ -919,12 +919,12 @@ def run_jellyfin_session(
 
 
 def test_jellyfin_session_stops_each_track_with_how_far_it_played(monkeypatch: pytest.MonkeyPatch) -> None:
-	first = SimpleNamespace(index=1, url_key="a", file_ext="JELY")
-	second = SimpleNamespace(index=2, url_key="b", file_ext="JELY")
+	first = SimpleNamespace(index=1, url_key="a", format="JELY")
+	second = SimpleNamespace(index=2, url_key="b", format="JELY")
 	# Through the first track, on to the second, then to a local file
 	sent = run_jellyfin_session(monkeypatch, [
 		(first, 1, 1.0, 1), (first, 1, 179.0, 1), (second, 1, 0.5, 2), (second, 1, 30.0, 2),
-		(SimpleNamespace(index=3, file_ext="FLAC"), 0, 0.0, 3)])
+		(SimpleNamespace(index=3, format="FLAC"), 0, 0.0, 3)])
 	assert sent == [
 		("Sessions/Playing", "a", 10000000),
 		("Sessions/Playing/Stopped", "a", 1790000000),
@@ -934,7 +934,7 @@ def test_jellyfin_session_stops_each_track_with_how_far_it_played(monkeypatch: p
 
 
 def test_jellyfin_session_stops_and_restarts_when_a_track_repeats(monkeypatch: pytest.MonkeyPatch) -> None:
-	track = SimpleNamespace(index=1, url_key="a", file_ext="JELY")
+	track = SimpleNamespace(index=1, url_key="a", format="JELY")
 	# Played through, repeated, then a seek back within the repeat, then stopped
 	sent = run_jellyfin_session(monkeypatch, [
 		(track, 1, 1.0, 1), (track, 1, 179.0, 1), (track, 1, 0.5, 2), (track, 1, 60.0, 2),
@@ -1104,7 +1104,7 @@ def test_jellyfin_stream_of_an_unreachable_server_has_no_url() -> None:
 
 class BareTrack:
 	art_url_key = None
-	file_ext = ""
+	format = ""
 	is_network = True
 	url_key = None
 	parent_folder_path = ""

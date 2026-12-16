@@ -597,6 +597,11 @@ def hms_to_seconds(time_str: str) -> int:
 CDDA_BYTES_PER_SECOND = 44100 * 2 * 2
 
 
+def path_extension(path: str | Path) -> str:
+	"""A path's extension as written in its name, upper case without the dot."""
+	return os.path.splitext(os.path.basename(path))[1][1:].upper()
+
+
 def is_cdda_image(path: str | Path) -> bool:
 	return str(path).lower().endswith(".bin")
 

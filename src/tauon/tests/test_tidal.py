@@ -320,7 +320,7 @@ def test_ratings_are_not_queued_for_tidal(tmp_path: Path) -> None:
 	tauon = SimpleNamespace(tidal=None)
 	sync = ServerSync(tauon, tmp_path / "server_sync.json")
 	sync.start = lambda: None
-	track = SimpleNamespace(file_ext=TIDAL, is_network=True, url_key="3")
+	track = SimpleNamespace(format=TIDAL, is_network=True, url_key="3")
 	sync.queue_edits([(track, RATING, 8), (track, LOVE, 1)])
 	assert [(e.kind, e.value) for e in sync.edits] == [(LOVE, 1)]
 

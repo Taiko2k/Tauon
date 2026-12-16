@@ -276,7 +276,7 @@ class Chrome:
 			else:
 				url = f"http://{self.ip}:7814/api1/file/{track_id}"
 		else:
-			mime = self._mime_type(tr.file_ext)
+			mime = self._mime_type(tr.format)
 			url = url.replace("localhost", self.ip)
 			url = url.replace("127.0.0.1", self.ip)
 
@@ -290,8 +290,8 @@ class Chrome:
 		return True
 
 	@staticmethod
-	def _mime_type(file_ext: str) -> str:
-		return audio_mime_type(file_ext)
+	def _mime_type(audio_format: str) -> str:
+		return audio_mime_type(audio_format)
 
 	def stop(self) -> None:
 		if self.media_controller is None:

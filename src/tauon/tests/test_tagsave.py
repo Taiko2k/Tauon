@@ -159,7 +159,7 @@ def lyric_tauon() -> SimpleNamespace:
 
 def lyric_track(path: Path, ext: str) -> SimpleNamespace:
 	return SimpleNamespace(
-		is_network=False, fullpath=str(path), file_ext=ext, artist="A", title="T",
+		is_network=False, fullpath=str(path), format=ext, artist="A", title="T",
 		lyrics="It’s plain", synced="[00:01.00]It’s synced",
 	)
 

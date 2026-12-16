@@ -1939,7 +1939,7 @@ def player4(tauon: Tauon) -> None:
 		# 	logging.error("CUE cast not supported")
 		# 	return False
 		if track.is_network:
-			if track.file_ext == "SPTY":
+			if track.format == "SPTY":
 				logging.error("Unsupported network source for cast")
 				tauon.chrome.end()
 				return False
@@ -2520,7 +2520,7 @@ def player4(tauon: Tauon) -> None:
 				# Whether the file is one still being downloaded
 				target_growing = False
 				if target_object.is_network:
-					if target_object.file_ext == "SPTY":
+					if target_object.format == "SPTY":
 						logging.warning("This network source is no longer supported")
 						target_object.found = False
 						pctl.playing_state = PlayingState.STOPPED
@@ -2531,7 +2531,7 @@ def player4(tauon: Tauon) -> None:
 					instant = cachement.get_local_instant(target_object)
 
 					# Segmented TIDAL streams, such as hi-res, are neither streamed nor downloaded
-					if instant is None and target_object.file_ext == "TIDAL":
+					if instant is None and target_object.format == "TIDAL":
 						try:
 							resolved, _params = pctl.get_url(target_object)
 						except Exception:
@@ -2720,7 +2720,7 @@ def player4(tauon: Tauon) -> None:
 				# those through the ordinary stop/start path instead.
 				dsd_boundary = dsd_direct_active is not None and (
 					bool(dsd_direct_active())
-					or (prefs.dsd_direct and target_object.file_ext.lower() in DSD_FORMATS)
+					or (prefs.dsd_direct and target_object.format.lower() in DSD_FORMATS)
 				)
 				if (
 					tauon.player4_state == PlayerState.PLAYING
@@ -2744,7 +2744,7 @@ def player4(tauon: Tauon) -> None:
 					# track has been handed when the UI switches over.
 					past_join = 0.0
 
-					if loaded_track and loaded_track.file_ext.lower() in tauon.formats.GME:
+					if loaded_track and loaded_track.format.lower() in tauon.formats.GME:
 						# GME formats dont have a physical end so we don't do gapless.
 						# Stop once the end has been heard.
 						while transition_time <= remain + output_delay() * applied_rate:
@@ -3013,7 +3013,7 @@ def player4(tauon: Tauon) -> None:
 				player_timer.set()
 				pctl.jump_time = 0.0
 				pctl.backend_ended = False
-				if loaded_track.length == 0 or loaded_track.file_ext.lower() in tauon.formats.MOD:
+				if loaded_track.length == 0 or loaded_track.format.lower() in tauon.formats.MOD:
 					i = 0
 					t = 0
 					while t == 0:

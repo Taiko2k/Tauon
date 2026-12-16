@@ -2873,7 +2873,7 @@ class DetailsWidget(Widget):
 		(N_("Disc"), lambda t: f"{t.disc_number}/{t.disc_total}" if t.disc_number and t.disc_total
 			else t.disc_number),
 		(N_("Duration"), lambda t: get_display_time(t.length) if t.length else ""),
-		(N_("Codec"), lambda t: t.file_ext),
+		(N_("Codec"), lambda t: t.format),
 		(N_("Bitrate"), lambda t: f"{t.bitrate} kbps" if t.bitrate else ""),
 		(N_("Sample rate"), lambda t: get_samplerate_string(t.samplerate) if t.samplerate else ""),
 		(N_("Bit depth"), lambda t: f"{t.bit_depth} bit" if t.bit_depth else ""),

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 
@@ -12,17 +13,24 @@ os.environ["SDL_DOC_GENERATOR"] = "0"
 import shutil
 import struct
 import subprocess
+import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import mutagen
 import pytest
-from mutagen.id3 import TALB, TIT2, TPE1
+from mutagen.id3 import ID3, TALB, TIT2, TPE1
 
 from tauon.t_modules import t_main
+from tauon.t_modules.t_db_state import snapshot_database
 from tauon.t_modules.t_ratings import read_file_rating, write_file_rating
 from tauon.t_modules.t_tagedit import TagDocument, TagEditSession
-from tauon.t_modules.t_tagscan import detect_audio_format, format_matches_extension, open_mutagen_file
+from tauon.t_modules.t_tagscan import (
+	detect_audio_format,
+	format_matches_extension,
+	mismatched_extension,
+	open_mutagen_file,
+)
 
 if TYPE_CHECKING:
 	from pathlib import Path
@@ -215,7 +223,7 @@ def test_tag_scan_reads_mismatched_extension_and_logs_warning(
 	with caplog.at_level(logging.WARNING):
 		track = scan_track(misnamed)
 
-	assert track.file_ext == expected_format
+	assert track.format == expected_format
 	assert track.length == pytest.approx(0.5, abs=0.15)
 	assert track.samplerate == (48000 if expected_format == "OPUS" else 44100)
 	assert track.bitrate > 0
@@ -236,7 +244,7 @@ def test_tag_scan_detects_padded_raw_mp3_and_id3_wrapped_flac(
 	padded.write_bytes(b"\x00" * 512 + sample_files["raw_mp3"].read_bytes())
 	with caplog.at_level(logging.WARNING):
 		track = scan_track(padded)
-	assert track.file_ext == "MP3"
+	assert track.format == "MP3"
 	assert track.samplerate == 44100
 	assert track.length == pytest.approx(0.5, abs=0.15)
 
@@ -246,7 +254,7 @@ def test_tag_scan_detects_padded_raw_mp3_and_id3_wrapped_flac(
 	caplog.clear()
 	with caplog.at_level(logging.WARNING):
 		track = scan_track(id3_flac)
-	assert track.file_ext == "FLAC"
+	assert track.format == "FLAC"
 	assert track.title == TITLE
 	assert track.artist == ARTIST
 	assert track.samplerate == 44100
@@ -262,10 +270,10 @@ def test_tag_scan_emits_no_warning_for_matching_and_alias_extensions(
 		caplog.clear()
 		with caplog.at_level(logging.WARNING):
 			track = scan_track(path)
-		assert track.file_ext == ext.upper()
+		assert track.format == ext.upper()
 		assert not [rec for rec in caplog.records if "appears to be" in rec.message]
 
-	# Valid aliases: .m4b for M4A and .ogg for Opus must not warn or clobber file_ext
+	# Valid aliases: .m4b for M4A and .ogg for Opus must not warn or clobber format
 	aliases = [
 		(sample_files["m4a"], "book.m4b", "M4B"),
 		(sample_files["opus"], "voice.ogg", "OGG"),
@@ -277,7 +285,7 @@ def test_tag_scan_emits_no_warning_for_matching_and_alias_extensions(
 		caplog.clear()
 		with caplog.at_level(logging.WARNING):
 			track = scan_track(dst)
-		assert track.file_ext == expected_ext
+		assert track.format == expected_ext
 		assert track.length == pytest.approx(0.5, abs=0.15)
 		assert not [rec for rec in caplog.records if "appears to be" in rec.message]
 
@@ -289,9 +297,9 @@ def test_tag_scan_skips_override_for_video_and_cdda_images(
 	mp4_video = tmp_path / "clip.mp4"
 	shutil.copy(sample_files["m4a"], mp4_video)
 	called: list[str] = []
-	monkeypatch.setattr(t_main.Tauon, "scan_ffprobe", lambda _self, tr: called.append(tr.file_ext))
+	monkeypatch.setattr(t_main.Tauon, "scan_ffprobe", lambda _self, tr: called.append(tr.format))
 	track = scan_track(mp4_video, vid={"mp4"})
-	assert track.file_ext == "MP4"
+	assert track.format == "MP4"
 	assert called == ["MP4"]
 
 	# Headerless CDDA .bin image referenced by a .cue sheet must stay CDDA
@@ -299,7 +307,7 @@ def test_tag_scan_skips_override_for_video_and_cdda_images(
 	bin_file.write_bytes(sample_files["raw_mp3"].read_bytes())
 	(tmp_path / "disc.cue").write_text('FILE "disc.bin" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n')
 	cdda_track = scan_track(bin_file)
-	assert cdda_track.file_ext == "BIN"
+	assert cdda_track.format == "BIN"
 	assert cdda_track.samplerate == 44100
 	assert cdda_track.bit_depth == 16
 
@@ -354,7 +362,7 @@ def test_tag_scan_detects_extensionless_audio_file(
 	shutil.copy(sample_files["flac"], no_ext)
 	with caplog.at_level(logging.WARNING):
 		track = scan_track(no_ext)
-	assert track.file_ext == "FLAC"
+	assert track.format == "FLAC"
 	assert track.title == TITLE
 	assert any("no extension" in rec.message and "FLAC" in rec.message for rec in caplog.records)
 
@@ -369,3 +377,114 @@ def test_id3_wrapped_adts_aac_is_detected(sample_files: dict[str, Path], tmp_pat
 	wrapped_aac = tmp_path / "wrapped_aac.flac"
 	wrapped_aac.write_bytes(make_id3v2_header(b"\x00" * 32) + sample_files["aac"].read_bytes())
 	assert detect_audio_format(wrapped_aac) == "AAC"
+
+
+def id3_tag(title: str) -> bytes:
+	tag = ID3()
+	tag.add(TIT2(encoding=3, text=[title]))
+	out = io.BytesIO()
+	tag.save(out)
+	return out.getvalue()
+
+
+def test_tag_scan_reads_id3_on_correctly_named_aac(sample_files: dict[str, Path], tmp_path: Path) -> None:
+	path = tmp_path / "radio.aac"
+	path.write_bytes(id3_tag(TITLE) + sample_files["aac"].read_bytes())
+	track = scan_track(path)
+	assert (track.format, track.title, track.samplerate) == ("AAC", TITLE, 44100)
+	assert track.length == pytest.approx(0.5, abs=0.15)
+
+
+def test_flac_with_wrong_id3_size_is_still_read(sample_files: dict[str, Path], tmp_path: Path) -> None:
+	path = tmp_path / "wrong_size.flac"
+	# Claims 1024 bytes of tag but has 500
+	path.write_bytes(b"ID3\x03\x00\x00\x00\x00\x08\x00" + b"\x00" * 500 + sample_files["flac"].read_bytes())
+	track = scan_track(path)
+	assert (track.format, track.title, track.samplerate) == ("FLAC", TITLE, 44100)
+
+
+def test_open_mutagen_file_falls_back_when_the_detected_class_fails(
+	sample_files: dict[str, Path], tmp_path: Path) -> None:
+	if "wv" not in sample_files:
+		pytest.skip("ffmpeg could not encode wv")
+	path = tmp_path / "tagged.wv"
+	path.write_bytes(id3_tag(TITLE) + sample_files["wv"].read_bytes())
+	assert detect_audio_format(path) == "WV"
+	audio = open_mutagen_file(path)
+	assert audio is not None
+	assert str(audio.tags["TIT2"]) == TITLE
+
+
+def test_tag_scan_reads_ape_behind_id3(tmp_path: Path) -> None:
+	header = b"MAC " + struct.pack("<H", 3990) + b"\x00" * 50 + struct.pack("<IIIHHI", 73728, 44100, 1, 16, 2, 44100)
+	path = tmp_path / "tagged.mp3"
+	path.write_bytes(id3_tag(TITLE) + header + b"\x00" * 4096)
+	track = scan_track(path)
+	assert (track.format, track.samplerate, track.bit_depth, track.length) == ("APE", 44100, 16, 1.0)
+
+
+def make_track(path: str, audio_format: str) -> t_main.TrackClass:
+	track = t_main.TrackClass()
+	t_main.set_path(track, path)
+	track.format = audio_format
+	return track
+
+
+@pytest.mark.parametrize(
+	("path", "audio_format", "expected"),
+	[
+		("/m/a.mp3", "FLAC", "MP3"),
+		("/m/a.flac", "FLAC", ""),
+		("/m/a.m4b", "M4B", ""),
+		("/m/a.m4a", "M4B", ""),
+		("/m/a.ogg", "OGG", ""),
+		("/m/a.ogg", "OPUS", ""),
+		("/m/a.opus", "OGG", "OPUS"),
+		("/m/a.mp4", "MP4", ""),
+		("/m/a.bin", "BIN", ""),
+		("/m/a.vgz", "VGZ", ""),
+		("/m/a", "FLAC", ""),
+	],
+)
+def test_mismatched_extension(path: str, audio_format: str, expected: str) -> None:
+	assert mismatched_extension(make_track(path, audio_format)) == expected
+
+
+def test_mismatched_extension_uses_the_full_path_and_ignores_network_tracks() -> None:
+	track = make_track("/m/a.flac", "FLAC")
+	track.filename = "stale.mp3"
+	assert mismatched_extension(track) == ""
+	track = make_track("/m/a.mp3", "JELY")
+	track.is_network = True
+	assert mismatched_extension(track) == ""
+
+
+def test_moving_keeps_the_scanned_format_unless_the_extension_changes() -> None:
+	track = make_track("/m/a.mp3", "FLAC")
+	t_main.set_path(track, "/other/a.mp3")
+	assert track.format == "FLAC"
+	t_main.set_path(track, "/other/a.wav")
+	assert track.format == "WAV"
+
+
+def test_rename_templates_keep_the_file_extension_but_folders_show_the_format() -> None:
+	track = make_track("/m/a.mp3", "FLAC")
+	track.title = "T"
+	for template in ("<title>.<ext>", "%t%x"):
+		assert t_main.parse_template2(template, track, filename=True) == "T.mp3"
+		assert t_main.parse_template2(template, track) == "T.flac"
+	track.fullpath = "/m/a"
+	assert t_main.parse_template2("<title>.<ext>", track, strict=True, filename=True) == "T.flac"
+
+
+def test_saved_library_uses_the_format_key() -> None:
+	track = make_track("/m/a.mp3", "FLAC")
+	pctl = SimpleNamespace(
+		playlist_playing_position=0, active_playlist_viewing=0, playlist_view_position=0, multi_playlist=[],
+		track_queue=[], queue_step=0, default_playlist=[], selected_in_playlist=0, force_queue=[],
+		radio_playlists=[], radio_playlist_viewing=0, active_playlist_playing=0,
+		master_library={0: track}, master_count=1)
+	queue_box = SimpleNamespace(auto_queue_lock=threading.Lock(), auto_queue_state=dict)
+	record = snapshot_database(pctl, queue_box)[0][162][0]
+	assert record["format"] == "FLAC"
+	assert "file_ext" not in record

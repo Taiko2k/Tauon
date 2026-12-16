@@ -187,7 +187,7 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 	if not cache.loaded:
 		cache.load()
 
-	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
+	if getattr(tr, "is_network", False) or tr.format == "RADIO":
 		return None
 
 	offset = current_art_offset(tauon, tr)

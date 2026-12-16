@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 	from tauon.t_modules.t_main import TrackClass
 
 
-def audio_mime_type(file_ext: str) -> str:
+def audio_mime_type(audio_format: str) -> str:
 	return {
 		"FLAC": "audio/flac",
 		"OGG": "audio/ogg",
@@ -30,12 +30,12 @@ def audio_mime_type(file_ext: str) -> str:
 		"WAV": "audio/wav",
 		"AIFF": "audio/aiff",
 		"AIF": "audio/aiff",
-	}.get(file_ext.upper(), "audio/mpeg")
+	}.get(audio_format.upper(), "audio/mpeg")
 
 
 def native_cast_mime_type(track: TrackClass) -> str | None:
 	"""Return a MIME type only for formats the Cast receiver can decode."""
-	ext = track.file_ext.upper()
+	ext = track.format.upper()
 	if ext in {"MP3", "OGG", "OPUS", "OGA"}:
 		return audio_mime_type(ext)
 	if ext == "FLAC" and track.samplerate <= 96000 and track.bit_depth <= 24:

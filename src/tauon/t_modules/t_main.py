@@ -253,6 +253,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	hsl_to_rgb,
 	hue_matched,
 	is_cdda_image,
+	path_extension,
 	is_grey,
 	is_http_url,
 	is_light,
@@ -410,8 +411,11 @@ from tauon.t_modules.t_tagscan import (  # noqa: E402
 	detect_audio_format,
 	format_matches_extension,
 	lyrics_are_synced,
+	mismatched_extension,
 	open_mutagen_file,
 	parse_picture_block,
+	read_ape_info,
+	read_leading_id3,
 	split_artist_text,
 )
 from tauon.t_modules.t_themeload import Deco, load_theme, save_theme  # noqa: E402
@@ -1591,7 +1595,7 @@ class StarStore:
 		self.db[key].rating = value
 
 		tr = self.pctl.get_track(index)
-		if tr.file_ext == "SUB":
+		if tr.format == "SUB":
 			# Subsonic only has whole stars
 			self.db[key].rating = math.ceil(value / 2) * 2
 		if push:
@@ -1732,7 +1736,7 @@ class AlbumStarStore:
 
 	def set_rating(self, track_object: TrackClass, rating: int) -> None:
 		self.db[self.get_key(track_object)] = rating
-		if track_object.file_ext == "SUB":
+		if track_object.format == "SUB":
 			self.db[self.get_key(track_object)] = math.ceil(rating / 2) * 2
 			self.subsonic.set_album_rating(track_object, rating)
 
@@ -2589,7 +2593,7 @@ class TrackClass:
 
 	__slots__ = [
 		"index", "subtrack", "fullpath", "filename", "parent_folder_path", "parent_folder_name",
-		"file_ext", "size", "modified_time",
+		"format", "size", "modified_time",
 		"is_network", "url_key", "art_url_key",
 		"artist", "album_artist", "title", "composer", "label", "length", "bitrate", "samplerate", "bit_depth",
 		"album", "date", "track_number", "track_total", "start_time", "is_cue", "is_embed_cue",
@@ -2610,7 +2614,7 @@ class TrackClass:
 		self.filename:           str = ""
 		self.parent_folder_path: str = ""
 		self.parent_folder_name: str = ""
-		self.file_ext:           str = ""
+		self.format:           str = ""
 		self.size:               int = 0
 		self.modified_time:      float = 0
 
@@ -2681,7 +2685,7 @@ class TrackClass:
 # (title, fullpath, filename, mbids, lyrics...) are deliberately excluded:
 # they barely dedup, so interning them would just waste effort.
 _INTERN_FIELDS = (
-	"parent_folder_path", "parent_folder_name", "file_ext",
+	"parent_folder_path", "parent_folder_name", "format",
 	"artist", "album_artist", "album", "artist_sort", "composer", "label",
 	"genre", "date", "codec", "container",
 	"track_number", "track_total", "disc_number", "disc_total",
@@ -3855,7 +3859,7 @@ class PlayerCtl:
 
 	def transcode_bitrate(self, track_object: TrackClass) -> int:
 		"""Kbps to ask the server to transcode this track to, or 0 for the original file."""
-		setting = STREAM_BITRATE_PREFS.get(track_object.file_ext)
+		setting = STREAM_BITRATE_PREFS.get(track_object.format)
 		bitrate = getattr(self.prefs, setting) if setting else 0
 		if bitrate <= 0:
 			return 0
@@ -3863,7 +3867,7 @@ class PlayerCtl:
 		return 0 if 0 < track_object.bitrate <= bitrate else bitrate
 
 	def transcode_format(self, track_object: TrackClass) -> str:
-		setting = STREAM_FORMAT_PREFS.get(track_object.file_ext)
+		setting = STREAM_FORMAT_PREFS.get(track_object.format)
 		return "opus" if setting and getattr(self.prefs, setting) == "opus" else "mp3"
 
 	def get_url(
@@ -3872,20 +3876,20 @@ class PlayerCtl:
 		"""The url and params to fetch a track. transcode applies the server's stream settings."""
 		bitrate = self.transcode_bitrate(track_object) if transcode else 0
 		stream_format = self.transcode_format(track_object) if bitrate else "mp3"
-		if track_object.file_ext == "TIDAL":
+		if track_object.format == "TIDAL":
 			return self.tauon.tidal.resolve_stream(track_object), None
-		if track_object.file_ext == "PLEX":
+		if track_object.format == "PLEX":
 			return self.tauon.plex.resolve_stream(track_object.url_key, bitrate), None
 
-		if track_object.file_ext == "JELY":
+		if track_object.format == "JELY":
 			self.tauon.jellyfin.scan_lyrics(track_object)
 			return self.tauon.jellyfin.resolve_stream(track_object.url_key, bitrate, stream_format)
 
-		if track_object.file_ext == "SUB":
+		if track_object.format == "SUB":
 			self.tauon.subsonic.scan_lyrics(track_object)
 			return self.tauon.subsonic.resolve_stream(track_object.url_key, bitrate, stream_format)
 
-		if track_object.file_ext == "TAU":
+		if track_object.format == "TAU":
 			return self.tauon.tau.resolve_stream(track_object.url_key), None
 
 		return None, None
@@ -6602,7 +6606,7 @@ class LastScrob:
 		account linked directly to Last.fm), avoiding double scrobbles.
 		"""
 		prefs = self.prefs
-		ext = track_object.file_ext
+		ext = track_object.format
 		if ext == "RADIO":
 			return prefs.scrobble_radios
 		if ext == "JELY":
@@ -6774,7 +6778,7 @@ class LastScrob:
 	def listen_track(self, track_object: TrackClass) -> None:
 		# logging.info("LISTEN")
 
-		if track_object.is_network and track_object.file_ext == "SUB":
+		if track_object.is_network and track_object.format == "SUB":
 			self.tauon.subsonic.listen(track_object, submit=False)
 
 		if track_object.is_network and not self.scrobble_allowed(track_object):
@@ -6800,7 +6804,7 @@ class LastScrob:
 
 		if track_object.is_network:
 			for service, ext in SERVER_PLAYS.items():
-				if track_object.file_ext == ext:
+				if track_object.format == ext:
 					# Shown straight away, the next refresh brings the server's own count
 					track_object.server_plays += 1
 					self.enqueue(track_object, service, timestamp)
@@ -12263,7 +12267,7 @@ class Tauon:
 		parts lists which to save, False for plain and True for synced, in order.
 		The values are read when the edit runs, so a deferred save writes the latest.
 		"""
-		ext = track.file_ext
+		ext = track.format
 		if ext not in ("MP3", "FLAC", "OPUS", "OGG", "APE", "WV", "TTA", "MP4", "M4A", "M4B", "M4P"):
 			return None
 
@@ -12321,7 +12325,7 @@ class Tauon:
 			if loud:
 				self.show_message(
 					_("Could not write lyrics to file"),
-					_("We don't know how to write lyrics to the filetype: ") + track.file_ext,
+					_("We don't know how to write lyrics to the filetype: ") + track.format,
 					_("(We still saved to the internal database)"),
 					mode="error"
 				)
@@ -12364,7 +12368,7 @@ class Tauon:
 	def save_embed_img(self, track_object: TrackClass) -> None:
 		filepath = track_object.fullpath
 		folder = track_object.parent_folder_path
-		ext = track_object.file_ext
+		ext = track_object.format
 
 		if self.save_embed_img_disable_test(track_object):
 			self.show_message(_("Saving network images not implemented"))
@@ -12651,7 +12655,7 @@ class Tauon:
 				if dry:
 					removed += 1
 				else:
-					if tr.file_ext == "MP3":
+					if tr.format == "MP3":
 						try:
 							tag = mutagen.id3.ID3(tr.fullpath)
 							tag.delall("APIC")
@@ -12660,7 +12664,7 @@ class Tauon:
 						except Exception:
 							logging.exception("No MP3 APIC found")
 
-					if tr.file_ext == "M4A":
+					if tr.format == "M4A":
 						try:
 							tag = mutagen.mp4.MP4(tr.fullpath)
 							del tag.tags["covr"]
@@ -12669,7 +12673,7 @@ class Tauon:
 						except Exception:
 							logging.exception("No m4A covr tag found")
 
-					if tr.file_ext in ("OGA", "OPUS", "OGG"):
+					if tr.format in ("OGA", "OPUS", "OGG"):
 						self.show_message(_("Removing vorbis image not implemented"))
 						# try:
 						#	 tag = mutagen.File(tr.fullpath).tags
@@ -12678,7 +12682,7 @@ class Tauon:
 						# except Exception:
 						#	 logging.exception("Failed to manipulate tags")
 
-					if tr.file_ext == "FLAC":
+					if tr.format == "FLAC":
 						try:
 							tag = mutagen.flac.FLAC(tr.fullpath)
 							tag.clear_pictures()
@@ -12736,7 +12740,7 @@ class Tauon:
 			text = _("Delete Image File")
 
 		elif info and info[0] == 1:
-			if self.pctl.playing_state != PlayingState.STOPPED and track_object.file_ext in ("MP3", "FLAC", "M4A"):
+			if self.pctl.playing_state != PlayingState.STOPPED and track_object.format in ("MP3", "FLAC", "M4A"):
 				line_colour = self.colours.menu_text
 			else:
 				line_colour = self.colours.menu_text_disabled
@@ -13072,7 +13076,7 @@ class Tauon:
 			for track in self.pctl.multi_playlist[pl].playlist_ids:
 				if self.pctl.master_library[track].parent_folder_path == path:
 					folder.append(track)
-					if self.prefs.transcode_codec == "flac" and self.pctl.master_library[track].file_ext.lower() in (
+					if self.prefs.transcode_codec == "flac" and self.pctl.master_library[track].format.lower() in (
 						"mp3", "opus",
 						"m4a", "mp4",
 						"ogg", "aac"):
@@ -13154,14 +13158,14 @@ class Tauon:
 			if track.is_cue:
 				are_cue += 1
 
-			if track.file_ext == "MP3":
+			if track.format == "MP3":
 				mp3_bitrates[track.bitrate] = mp3_bitrates.get(track.bitrate, 0) + 1
-			if track.file_ext in ("OGG", "OGA"):
+			if track.format in ("OGG", "OGA"):
 				ogg_bitrates[track.bitrate] = ogg_bitrates.get(track.bitrate, 0) + 1
-			if track.file_ext == "M4A":
+			if track.format == "M4A":
 				m4a_bitrates[track.bitrate] = m4a_bitrates.get(track.bitrate, 0) + 1
 
-			file_type = track.file_ext
+			file_type = track.format
 			if file_type == "OGA":
 				file_type = "OGG"
 			seen_types[file_type] = seen_types.get(file_type, 0) + 1
@@ -14326,7 +14330,7 @@ class Tauon:
 
 		for pl in self.pctl.multi_playlist:
 			for item in pl.playlist_ids:
-				if self.pctl.master_library[item].file_ext == codec and item not in playlist:
+				if self.pctl.master_library[item].format == codec and item not in playlist:
 					playlist.append(item)
 
 		if len(playlist) > 0:
@@ -14880,7 +14884,7 @@ class Tauon:
 				return
 			folder = [track_id]
 
-			if self.prefs.transcode_codec == "flac" and track_object.file_ext.lower() in (
+			if self.prefs.transcode_codec == "flac" and track_object.format.lower() in (
 				"mp3", "opus",
 				"mp4", "ogg",
 				"aac"):
@@ -14896,15 +14900,15 @@ class Tauon:
 				if r_folder == self.pctl.master_library[item].parent_folder_path:
 
 					track_object = self.pctl.get_track(item)
-					if track_object.file_ext == "SPOT":  # track_object.is_network:
+					if track_object.format == "SPOT":  # track_object.is_network:
 						self.show_message(_("Transcoding this network track type is not possible"))
 						return
 
 					if item not in folder:
 						folder.append(item)
 					#logging.info(prefs.transcode_codec)
-					#logging.info(track_object.file_ext)
-					if self.prefs.transcode_codec == "flac" and track_object.file_ext.lower() in (
+					#logging.info(track_object.format)
+					if self.prefs.transcode_codec == "flac" and track_object.format.lower() in (
 						"mp3", "opus",
 						"mp4", "ogg",
 						"aac"):
@@ -15450,7 +15454,7 @@ class Tauon:
 			return track.is_network
 		folder = track.parent_folder_path
 		return any(
-			(tr := self.pctl.get_track(t)).file_ext == "SPOT" and tr.parent_folder_path == folder
+			(tr := self.pctl.get_track(t)).format == "SPOT" and tr.parent_folder_path == folder
 			for t in self.ref_playlist(ref))
 
 	def selection_loved(self) -> bool:
@@ -16754,7 +16758,7 @@ class Tauon:
 		return self.pctl.index_key(index)
 
 	def key_codec(self, index: int) -> str:
-		return self.pctl.master_library[index].file_ext
+		return self.pctl.master_library[index].format
 
 	def key_bitrate(self, index: int) -> int:
 		return self.pctl.master_library[index].bitrate
@@ -19598,14 +19602,14 @@ class Tauon:
 	def tidal_copy_album(self, ref: MenuTrackRef) -> None:
 		index = ref.track_id
 		t = self.pctl.master_library.get(index)
-		if t and t.file_ext == "TIDAL":
+		if t and t.format == "TIDAL":
 			id = t.tidal_album
 			if id:
 				url = "https://listen.tidal.com/album/" + str(id)
 				copy_to_clipboard(url)
 
 	def is_tidal_track(self, ref: MenuTrackRef) -> bool:
-		return self.pctl.master_library[ref.track_id].file_ext == "TIDAL"
+		return self.pctl.master_library[ref.track_id].format == "TIDAL"
 
 	def add_playlist_tracks(
 		self, playlist_id: int, tracks: list[int], on_added: Callable[[int], None] | None = None,
@@ -20481,7 +20485,7 @@ class Tauon:
 					for selection in selections:
 						for track in selection:
 							tr = self.pctl.get_track(track)
-							if tr.file_ext == value:
+							if tr.format == value:
 								temp.append(track)
 
 					playlist += list(OrderedDict.fromkeys(temp))
@@ -22070,7 +22074,7 @@ class Tauon:
 			os.replace(staged, new_name)
 
 		self.pctl.master_library[track].fullpath = new_name
-		self.pctl.master_library[track].file_ext = codec.upper()
+		self.pctl.master_library[track].format = codec.upper()
 
 		# Update and merge playtimes
 		new_key = self.star_store.key(track)
@@ -22210,7 +22214,7 @@ class Tauon:
 				# nt.filename = filename
 				# nt.parent_folder_path = os.path.dirname(filepath.replace('\\', '/'))
 				# nt.parent_folder_name = os.path.splitext(os.path.basename(filepath))[0]
-				# nt.file_ext = os.path.splitext(os.path.basename(filepath))[1][1:].upper()
+				# nt.format = os.path.splitext(os.path.basename(filepath))[1][1:].upper()
 				if MAIN_PERFORMER:
 					nt.album_artist = MAIN_PERFORMER
 				if PERFORMER:
@@ -22907,21 +22911,21 @@ class Tauon:
 		return outcome
 
 	def get_network_thumbnail_url(self, track_object: TrackClass) -> str | None:
-		if track_object.file_ext == "RADIO":
+		if track_object.format == "RADIO":
 			station = self.radiobox.loaded_station
 			return station.icon if station and station.icon else None
-		if track_object.file_ext == "TIDAL":
+		if track_object.format == "TIDAL":
 			return track_object.art_url_key
-		if track_object.file_ext == "PLEX":
+		if track_object.format == "PLEX":
 			url = self.plex.resolve_thumbnail(track_object.art_url_key)
 			assert url is not None
 			return url
-		#if track_object.file_ext == "JELY":
+		#if track_object.format == "JELY":
 		#	url = jellyfin.resolve_thumbnail(track_object.art_url_key)
 		#	assert url is not None
 		#	assert url
 		#	return url
-		if track_object.file_ext == "TAU":
+		if track_object.format == "TAU":
 			url = self.tau.resolve_picture(track_object.art_url_key)
 			assert url
 			return url
@@ -23005,20 +23009,19 @@ class Tauon:
 			for _mk in _MISC_TO_FIELD.values():
 				setattr(nt, _mk, None)
 			t_tagscan.artist_joiner = self.prefs.artist_joiner
-			ext = os.path.splitext(os.path.basename(nt.fullpath))[1][1:].upper()
-			nt.file_ext = ext
+			ext = path_extension(nt.fullpath)
+			nt.format = ext
 			nt.label = ""
 
-			detected_format: str | None = None
+			detected_format = ""
 			ext_lower = ext.lower()
 			if (
 				ext_lower not in self.formats.GME
-				and ext_lower not in getattr(self.formats, "MOD", ())
-				and ext not in ("MOD", "IT", "XM", "S3M", "MPTM")
+				and ext_lower not in self.formats.MOD
 				and ext_lower not in self.formats.VID
 				and not is_cdda_image(nt.fullpath)
 			):
-				detected_format = detect_audio_format(nt.fullpath)
+				detected_format = detect_audio_format(nt.fullpath) or ""
 				if detected_format and not format_matches_extension(detected_format, ext):
 					if ext:
 						logging.warning(
@@ -23033,9 +23036,9 @@ class Tauon:
 							nt.fullpath,
 							detected_format,
 						)
-					nt.file_ext = detected_format
+					nt.format = detected_format
 
-			if nt.file_ext.lower() in self.formats.GME and self.gme:
+			if nt.format.lower() in self.formats.GME and self.gme:
 				emu = ctypes.c_void_p()
 				track_info = ctypes.POINTER(GMETrackInfo)()
 				err = self.gme.gme_open_file(nt.fullpath.encode("utf-8"), ctypes.byref(emu), -1)
@@ -23084,7 +23087,7 @@ class Tauon:
 											break
 				if not nt.title:
 					nt.title = "Track " + str(nt.subtrack + 1)
-			elif nt.file_ext in ("MOD", "IT", "XM", "S3M", "MPTM") and self.mpt:
+			elif nt.format in ("MOD", "IT", "XM", "S3M", "MPTM") and self.mpt:
 				with Path(nt.fullpath).open("rb") as file:
 					data = file.read()
 				MOD1 = MOD.from_address(
@@ -23097,7 +23100,7 @@ class Tauon:
 
 				self.mpt.openmpt_module_destroy(byref(MOD1))
 				del MOD1
-			elif nt.file_ext == "FLAC":
+			elif nt.format == "FLAC":
 				with Flac(nt.fullpath) as audio:
 					audio.read()
 
@@ -23123,7 +23126,7 @@ class Tauon:
 					nt.comment = audio.comment
 					nt.cue_sheet = audio.cue_sheet
 					copy_trackfile_metadata(nt, audio)
-			elif nt.file_ext == "WAV":
+			elif nt.format == "WAV":
 				with Wav(nt.fullpath) as audio:
 					try:
 						audio.read()
@@ -23148,7 +23151,7 @@ class Tauon:
 						nt.synced = audio.synced_lyrics
 						copy_trackfile_metadata(nt, audio)
 					nt.size = os.path.getsize(nt.fullpath)
-			elif nt.file_ext in ("OPUS", "OGG", "OGA"):
+			elif nt.format in ("OPUS", "OGG", "OGA"):
 				#logging.info("get opus")
 				with Opus(nt.fullpath) as audio:
 					audio.read()
@@ -23176,11 +23179,11 @@ class Tauon:
 					copy_trackfile_metadata(nt, audio)
 					if nt.bitrate == 0 and nt.length > 0:
 						nt.bitrate = int(nt.size / nt.length * 8 / 1024)
-			elif nt.file_ext == "APE":
-				audio = open_mutagen_file(nt.fullpath, detected_format)
-				nt.length = audio.info.length
-				nt.bit_depth = audio.info.bits_per_sample
-				nt.samplerate = audio.info.sample_rate
+			elif nt.format == "APE":
+				info = read_ape_info(nt.fullpath)
+				nt.length = info.length
+				nt.bit_depth = info.bits_per_sample
+				nt.samplerate = info.sample_rate
 				nt.size = os.path.getsize(nt.fullpath)
 				if nt.length > 0:
 					nt.bitrate = int(nt.size / nt.length * 8 / 1024)
@@ -23221,7 +23224,7 @@ class Tauon:
 					nt.disc_total = audio.disc_total
 					nt.comment = audio.comment
 					copy_trackfile_metadata(nt, audio)
-			elif nt.file_ext in ("WV", "TTA"):
+			elif nt.format in ("WV", "TTA"):
 				with Ape(nt.fullpath) as audio:
 					audio.read()
 
@@ -23258,7 +23261,7 @@ class Tauon:
 			else:
 				# Use MUTAGEN
 				try:
-					if nt.file_ext.lower() in self.formats.VID:
+					if nt.format.lower() in self.formats.VID:
 						self.scan_ffprobe(nt)
 						return nt
 
@@ -23285,7 +23288,10 @@ class Tauon:
 						except Exception:
 							logging.exception("FFPROBE couldn't supply a duration")
 
-					TrackFile.read_mutagen_tags(audio.tags, nt)
+					tags = audio.tags
+					if tags is None and detected_format == "AAC":
+						tags = read_leading_id3(nt.fullpath)
+					TrackFile.read_mutagen_tags(tags, nt)
 				except Exception:
 					logging.exception("Failed loading file through Mutagen")
 					raise
@@ -25957,7 +25963,7 @@ class Tauon:
 			track is None
 			or track.is_cue
 			or track.is_network
-			or track.file_ext.lower() not in DSD_FORMATS
+			or track.format.lower() not in DSD_FORMATS
 			or self.pctl.playing_state != PlayingState.PLAYING
 		):
 			return
@@ -26369,7 +26375,7 @@ class PlexService:
 	def _existing(self) -> dict[str, int]:
 		existing = {}
 		for track_id, track in self.pctl.master_library.items():
-			if track.is_network and track.file_ext == "PLEX":
+			if track.is_network and track.format == "PLEX":
 				existing[track.url_key] = track_id
 		return existing
 
@@ -26411,7 +26417,7 @@ class PlexService:
 		nt.index = id
 		nt.track_number = track.index
 		nt.disc_number = str(track.parentIndex) if getattr(track, "parentIndex", None) else ""
-		nt.file_ext = "PLEX"
+		nt.format = "PLEX"
 		nt.parent_folder_path = parent
 		nt.parent_folder_name = parent
 		nt.album_artist = album_artist
@@ -26623,7 +26629,7 @@ class TauService:
 	def _store_tracks(self, at: list[dict]) -> list[int]:
 		exist = {}
 		for k, v in self.pctl.master_library.items():
-			if v.is_network and v.file_ext == "TAU":
+			if v.is_network and v.format == "TAU":
 				exist[v.url_key] = k
 
 		playlist = []
@@ -26651,7 +26657,7 @@ class TauService:
 			nt.art_url_key = str(tid)
 
 			nt.is_network = True
-			nt.file_ext = "TAU"
+			nt.format = "TAU"
 			keep_private(self.pctl.master_library, nt)
 			self.pctl.master_library[id] = nt
 
@@ -27689,7 +27695,7 @@ class LyricVariantStore:
 		self.japanese = False
 
 	def _scannable(self, track: TrackClass) -> bool:
-		if track.file_ext == "SUB":
+		if track.format == "SUB":
 			return bool(track.url_key)
 		return not track.is_network and bool(track.parent_folder_path)
 
@@ -27705,7 +27711,7 @@ class LyricVariantStore:
 	def _scan(self, track: TrackClass) -> None:
 		extras: list[LyricVariant] = []
 		try:
-			if track.file_ext == "SUB":
+			if track.format == "SUB":
 				extras = self.tauon.subsonic.get_lyric_variants(track)
 			else:
 				extras = scan_sidecar_variants(track.parent_folder_path, track.filename, read_lyric_text)
@@ -30055,9 +30061,9 @@ class AlbumArt:
 
 	def download_net_art(self, track: TrackClass, cancelled: Callable[[], bool]) -> bytes | None:
 		"""Download a network track's art for NetArtFetcher, checking cancelled as it reads"""
-		if track.file_ext == "SUB":
+		if track.format == "SUB":
 			cover = self.tauon.subsonic.get_cover(track, cancelled)
-		elif track.file_ext == "JELY":
+		elif track.format == "JELY":
 			cover = self.tauon.jellyfin.get_cover(track, cancelled)
 		else:
 			url = self.tauon.get_network_thumbnail_url(track)
@@ -30096,7 +30102,7 @@ class AlbumArt:
 
 	def get_sources(self, tr: TrackClass) -> list[tuple[int, str]]:
 		filepath = tr.fullpath
-		ext = tr.file_ext
+		ext = tr.format
 
 		# Check if source list already exists, if not, make it
 		if tr.index in self.source_cache:
@@ -30111,7 +30117,7 @@ class AlbumArt:
 		# 3 = Video file's own picture (attached cover or a frame)
 
 		custom_radio_image = None
-		if tr.file_ext == "RADIO":
+		if tr.format == "RADIO":
 			custom_radio_image = self.tauon.radiobox.custom_image_path()
 
 		if custom_radio_image is not None:
@@ -30337,7 +30343,7 @@ class AlbumArt:
 
 		pic = None
 
-		if track.file_ext == "MP3":
+		if track.format == "MP3":
 			try:
 				tag = mutagen.id3.ID3(filepath)
 				frame = tag.getall("APIC")
@@ -30348,7 +30354,7 @@ class AlbumArt:
 
 			if pic is not None and len(pic) < 30:
 				pic = None
-		elif track.file_ext in ("WAV", "WMA", "ASF"):
+		elif track.format in ("WAV", "WMA", "ASF"):
 			try:
 				audio = open_mutagen_file(filepath)
 				tags = getattr(audio, "tags", None)
@@ -30362,22 +30368,22 @@ class AlbumArt:
 					pic = next((picture.data for picture in pictures if len(picture.data) > 30), None)
 			except Exception:
 				logging.exception("Failed to get embedded art from %s", filepath)
-		elif track.file_ext == "FLAC":
+		elif track.format == "FLAC":
 			with Flac(filepath) as tag:
 				tag.read(True)
 				if tag.has_picture and len(tag.picture) > 30:
 					pic = tag.picture
-		elif track.file_ext in ("APE", "WV", "TTA"):
+		elif track.format in ("APE", "WV", "TTA"):
 			with Ape(filepath) as tag:
 				tag.read()
 				if tag.has_picture and len(tag.picture) > 30:
 					pic = tag.picture
-		elif track.file_ext == "M4A":
+		elif track.format == "M4A":
 			with M4a(filepath) as tag:
 				tag.read(True)
 				if tag.has_picture and len(tag.picture) > 30:
 					pic = tag.picture
-		elif track.file_ext in ("OPUS", "OGG", "OGA"):
+		elif track.format in ("OPUS", "OGG", "OGA"):
 			with Opus(filepath) as tag:
 				tag.read()
 				if tag.has_picture and len(tag.picture) > 30:
@@ -30403,7 +30409,7 @@ class AlbumArt:
 			source_image = io.BytesIO(pic)
 		elif subsource[0] == 2:
 			try:
-				if track.file_ext == "RADIO" and self.pctl.radio_image_bin:
+				if track.format == "RADIO" and self.pctl.radio_image_bin:
 					# Every consumer owns its stream. Gallery/export callers close
 					# sources, so returning the shared buffer made radio art vanish.
 					return io.BytesIO(self.pctl.radio_image_bin.getvalue())
@@ -30932,7 +30938,7 @@ class AlbumArt:
 				idea = self.prefs.encoder_output / encode_folder_name(track) / "cover.jpg"
 				if idea.is_file():
 					source_image = idea.open("rb")
-				elif in_worker or (track.file_ext == "RADIO" and self.pctl.radio_image_bin):
+				elif in_worker or (track.format == "RADIO" and self.pctl.radio_image_bin):
 					# Off the UI thread (or in memory): wait for the download, joining one already going
 					source_image = self.get_source_raw(0, 0, track, source[offset])
 					if source_image is None:
@@ -39596,7 +39602,7 @@ class Over:
 				self.last_db_size = len(pctl.master_library)
 				self.ext_ratio = {}
 				for value in pctl.master_library.values():
-					self.ext_ratio[value.file_ext] = self.ext_ratio.get(value.file_ext, 0) + 1
+					self.ext_ratio[value.format] = self.ext_ratio.get(value.format, 0) + 1
 			bar_rect = (rect[0] + rows.pad, rect[1] + round(32 * s), rect[2] - rows.pad * 2, round(12 * s))
 			self.ddt.rect(bar_rect, self.settings_overlay(bg, 14))
 			d = 0
@@ -45405,7 +45411,7 @@ class StandardPlaylist:
 		if name == "Disc":
 			return str(n_track.disc_number)
 		if name == "Codec":
-			text = n_track.file_ext
+			text = n_track.format
 			if text == "JELY" and n_track.container is not None:
 				text = n_track.container
 			return text
@@ -45427,7 +45433,7 @@ class StandardPlaylist:
 			text = str(n_track.bitrate)
 			if text == "0":
 				text = ""
-			ex = n_track.file_ext
+			ex = n_track.format
 			if n_track.container is not None:
 				ex = n_track.container
 			if ex in ("FLAC", "WAV", "APE") or get_dsd_rate_name(n_track.samplerate):
@@ -46762,7 +46768,7 @@ class StandardPlaylist:
 							if this_line_playing is True:
 								colour = colours.index_playing
 						elif item[0] == "Codec":
-							text = n_track.file_ext
+							text = n_track.format
 							if text == "JELY" and tr.container is not None:
 								text = tr.container
 							colour = colours.index_text
@@ -46810,7 +46816,7 @@ class StandardPlaylist:
 							if text == "0":
 								text = ""
 
-							ex = n_track.file_ext
+							ex = n_track.format
 							if n_track.container is not None:
 								ex = n_track.container
 							if ex in ("FLAC", "WAV", "APE") or get_dsd_rate_name(n_track.samplerate):
@@ -47592,7 +47598,7 @@ class RadioBox:
 		self.dummy_track.index = -2
 		self.dummy_track.is_network = True
 		self.dummy_track.art_url_key = ""  # radio"
-		self.dummy_track.file_ext = "RADIO"
+		self.dummy_track.format = "RADIO"
 		self.playing_title: str = ""
 
 		self.loaded_url: str | None = None
@@ -52888,7 +52894,7 @@ class TreeView:
 			path = track.parent_folder_path
 			if path not in paths:
 				paths.append(path)
-				self.folder_colour_cache[path] = self.formats.colours.get(track.file_ext)
+				self.folder_colour_cache[path] = self.formats.colours.get(track.format)
 
 		# Genterate tree from folder paths
 		tree = []
@@ -54103,7 +54109,7 @@ class MetaBox:
 			title = tr.title
 			album = tr.album
 			artist = tr.artist
-			ext = tr.file_ext
+			ext = tr.format
 			if ext == "JELY":
 				ext = "Jellyfin"
 				if tr.container is not None:
@@ -54469,7 +54475,7 @@ class ChannelStatusView:
 		if codec in ("openmpt", "gme"):
 			# The module or chip type is the format
 			track = self.tauon.pctl.playing_object()
-			ext = track.file_ext if track is not None else ""
+			ext = track.format if track is not None else ""
 			return ext, ext
 		if codec == "wav" or codec.startswith("pcm_"):
 			return "PCM", "PCM"
@@ -54495,7 +54501,7 @@ class ChannelStatusView:
 		if track is None or pctl.playing_state == PlayingState.STOPPED or track.bitrate in (0, "", "0"):
 			return ""
 		# These are averaged over the file rather than read from the stream
-		approx = "≈" if track.file_ext in ("FLAC", "OPUS", "APE", "WV") else ""
+		approx = "≈" if track.format in ("FLAC", "OPUS", "APE", "WV") else ""
 		return f"{approx}{track.bitrate} kbps"
 
 	def output_rate_text(self) -> str:
@@ -60834,7 +60840,7 @@ class TimedLyricsEdit:
 		file = Path(track.fullpath)
 		if not self.can_write_at_all():
 			return False
-		if track.file_ext == "MP3":
+		if track.format == "MP3":
 			try:
 				audio = mutagen.id3.ID3(track.fullpath)
 				if audio.getall("USLT"):
@@ -60842,23 +60848,23 @@ class TimedLyricsEdit:
 			except mutagen.id3._util.ID3NoHeaderError:
 				logging.info("no header")
 				return False
-		elif track.file_ext == "FLAC":
+		elif track.format == "FLAC":
 			audio = mutagen.flac.FLAC(track.fullpath)
 			if any(key in audio for key in ("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS")):
 				return True
-		elif track.file_ext == "OPUS":
+		elif track.format == "OPUS":
 			audio = mutagen.oggopus.OggOpus(track.fullpath)
 			if any(key in audio for key in ("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS")):
 				return True
-		elif track.file_ext == "OGG":
+		elif track.format == "OGG":
 			audio = mutagen.oggvorbis.OggVorbis(track.fullpath)
 			if any(key in audio for key in ("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS")):
 				return True
-		elif track.file_ext in ("APE","WV","TTA"):
+		elif track.format in ("APE","WV","TTA"):
 			audio = mutagen.apev2.APEv2(track.fullpath)
 			if "Lyrics" in audio:
 				return True
-		elif track.file_ext in ("MP4","M4A","M4B","M4P"):
+		elif track.format in ("MP4","M4A","M4B","M4P"):
 			audio = mutagen.mp4.MP4(track.fullpath)
 			if "\xa9lyr" in audio:
 				return True
@@ -60872,7 +60878,7 @@ class TimedLyricsEdit:
 		if not self.can_write_at_all():
 			return False
 		try:
-			if track.file_ext == "MP3":
+			if track.format == "MP3":
 				try:
 					audio = mutagen.id3.ID3(track.fullpath)
 					lyr = audio.getall("USLT")[0].text
@@ -60880,15 +60886,15 @@ class TimedLyricsEdit:
 					return False
 				except mutagen.id3._util.ID3NoHeaderError:
 					return False
-			elif track.file_ext == "FLAC":
+			elif track.format == "FLAC":
 				with Flac(track.fullpath) as audio:
 					audio.read()
 					lyr = ''.join(audio.lyrics)
-			elif track.file_ext in ("OPUS", "OGG", "OGA"):
+			elif track.format in ("OPUS", "OGG", "OGA"):
 				with Opus(track.fullpath) as audio:
 					audio.read()
 					lyr = ''.join(audio.lyrics)
-			elif track.file_ext in ("WV", "TTA", "APE"):
+			elif track.format in ("WV", "TTA", "APE"):
 				with Ape(track.fullpath) as audio:
 					audio.read()
 					lyr = ''.join(audio.lyrics)
@@ -60906,7 +60912,7 @@ class TimedLyricsEdit:
 
 	def can_write_at_all(self) -> bool:
 		track = self.pctl.master_library[self.struct_track]
-		return not track.is_network and bool(track.fullpath) and track.file_ext in \
+		return not track.is_network and bool(track.fullpath) and track.format in \
 			("MP3", "FLAC", "OPUS", "OGG", "OGA", "WV", "APE", "TTA", "M4A", "MP4", "M4B","M4P")
 
 
@@ -62636,11 +62642,14 @@ def get_end_folder(direc: str) -> str | None:
 	return None
 
 def set_path(nt: TrackClass, path: str) -> None:
+	ext = path_extension(path)
+	# A move keeps the scanned format, which can differ from a misnamed file's extension
+	if not nt.format or path_extension(nt.fullpath) != ext:
+		nt.format = ext
 	nt.fullpath = path.replace("\\", "/")
 	nt.filename = os.path.basename(path)
 	nt.parent_folder_path = os.path.dirname(path.replace("\\", "/"))
 	nt.parent_folder_name = get_end_folder(os.path.dirname(path))
-	nt.file_ext = os.path.splitext(os.path.basename(path))[1][1:].upper()
 
 # def pumper(bag: Bag) -> None:
 # 	if bag.macos:
@@ -63918,7 +63927,7 @@ def unique_template(string: str) -> bool:
 		"<singlenumber>" in string or \
 		"<s>" in string or "%t" in string or "%tn" in string
 
-def re_template_word(word: str, tr: TrackClass) -> str:
+def re_template_word(word: str, tr: TrackClass, filename: bool = False) -> str:
 	if word == "aa" or word == "albumartist":
 
 		if tr.album_artist:
@@ -63949,10 +63958,10 @@ def re_template_word(word: str, tr: TrackClass) -> str:
 		return tr.genre
 
 	if word == "x" or "ext" in word or "file" in word:
-		return tr.file_ext.lower()
+		return template_extension(tr, filename).lower()
 
 	if word == "ux" or "upper" in word:
-		return tr.file_ext.upper()
+		return template_extension(tr, filename).upper()
 
 	if word == "c" or "composer" in word:
 		return tr.composer
@@ -63961,7 +63970,11 @@ def re_template_word(word: str, tr: TrackClass) -> str:
 		return tr.comment.replace("\n", "").replace("\r", "")
 	return ""
 
-def parse_template2(string: str, track_object: TrackClass, strict: bool = False) -> str:
+def template_extension(tr: TrackClass, filename: bool) -> str:
+	"""What <ext> stands for: the format, or the file's own extension when naming a file."""
+	return (path_extension(tr.fullpath) if filename else "") or tr.format
+
+def parse_template2(string: str, track_object: TrackClass, strict: bool = False, filename: bool = False) -> str:
 	temp = ""
 	out = ""
 
@@ -63975,7 +63988,7 @@ def parse_template2(string: str, track_object: TrackClass, strict: bool = False)
 				out += c
 
 		elif c == ">":
-			test = re_template_word(temp, track_object)
+			test = re_template_word(temp, track_object, filename)
 			if strict:
 				assert test
 			out += test
@@ -63988,9 +64001,11 @@ def parse_template2(string: str, track_object: TrackClass, strict: bool = False)
 
 	if "<und" in string:
 		out = out.replace(" ", "_")
-	return parse_template(out, track_object, strict=strict)
+	return parse_template(out, track_object, strict=strict, filename=filename)
 
-def parse_template(string: str, track_object: TrackClass, up_ext: bool = False, strict: bool = False) -> str:
+def parse_template(
+	string: str, track_object: TrackClass, up_ext: bool = False, strict: bool = False, filename: bool = False,
+) -> str:
 	set = 0
 	underscore = False
 	output = ""
@@ -64029,9 +64044,9 @@ def parse_template(string: str, track_object: TrackClass, up_ext: bool = False, 
 				output += track_object.album
 			elif string[set] == "x":
 				if up_ext:
-					output += track_object.file_ext.upper()
+					output += template_extension(track_object, filename).upper()
 				else:
-					output += "." + track_object.file_ext.lower()
+					output += "." + template_extension(track_object, filename).lower()
 			elif string[set] == "u":
 				underscore = True
 		else:
@@ -64418,7 +64433,7 @@ def worker1(tauon: Tauon) -> None:
 					nt.filename = file_name
 					nt.parent_folder_path = os.path.dirname(file_path.replace("\\", "/"))
 					nt.parent_folder_name = os.path.splitext(os.path.basename(file_path))[0]
-					nt.file_ext = os.path.splitext(file_name)[1][1:].upper()
+					nt.format = os.path.splitext(file_name)[1][1:].upper()
 					nt.is_cue = True
 
 					nt.album_artist = cue_main_performer
@@ -64475,6 +64490,7 @@ def worker1(tauon: Tauon) -> None:
 						last_end = end_track.length
 
 					track.length = min(last_end, data_starts.get(track.index, last_end)) - track.start_time
+					track.format = end_track.format or track.format
 					track.samplerate = end_track.samplerate
 					track.bitrate = end_track.bitrate
 					track.bit_depth = end_track.bit_depth
@@ -64745,7 +64761,7 @@ def worker1(tauon: Tauon) -> None:
 				logging.info("File has an associated .cue file... Skipping")
 				return None
 
-			if pctl.master_library[de].file_ext.lower() in bag.formats.GME:
+			if pctl.master_library[de].format.lower() in bag.formats.GME:
 				# Skip cache for subtrack formats
 				pass
 			else:
@@ -64779,7 +64795,7 @@ def worker1(tauon: Tauon) -> None:
 			if len(tauon.added) > added_start:
 				imported_track_id = tauon.added[added_start]
 			del nt
-		elif nt.file_ext.lower() in bag.formats.GME and gme:
+		elif nt.format.lower() in bag.formats.GME and gme:
 			emu = ctypes.c_void_p()
 			err = gme.gme_open_file(nt.fullpath.encode("utf-8"), ctypes.byref(emu), -1)
 			if not err:
@@ -65880,7 +65896,7 @@ def main(holder: Holder) -> Iterator[None]:
 
 	# Library and loader Variables--------------------------------------------------------
 	db_version: float = 0.0
-	latest_db_version: float = 84
+	latest_db_version: float = 85
 
 	rename_files_previous = ""
 	rename_folder_previous = ""
@@ -66458,11 +66474,15 @@ def main(holder: Holder) -> Iterator[None]:
 			if len(save) > 162 and save[162] is not None:
 				trackclass_jar = save[162]
 				collect_legacy_misc = 0 < db_version <= 78  # noqa: PLR2004
+				rename_format = 0 < db_version <= 84  # noqa: PLR2004
 				track_total = max(1, len(trackclass_jar))
 				for track_number, d in enumerate(trackclass_jar):
 					if track_number % 2000 == 0:
 						sdl3.loading_progress(0.50 + 0.08 * track_number / track_total)
 					nt = TrackClass()
+					# v85 renamed file_ext. Done here as TrackClass has no slot for the old name
+					if rename_format and "file_ext" in d:
+						d["format"] = d.pop("file_ext")
 					for k, v in d.items():
 						try:
 							setattr(nt, k, v)
@@ -73794,12 +73814,12 @@ def main(holder: Holder) -> Iterator[None]:
 							round(12 * gui.scale),
 						]
 
-						line = tc.file_ext
+						line = tc.format
 						ex_colour = ColourRGBA(130, 130, 130, 255)
 						if line in tauon.formats.colours:
 							ex_colour = tauon.formats.colours[line]
 
-						if tc.file_ext in ("JELY", "TIDAL"):
+						if tc.format in ("JELY", "TIDAL"):
 							e_colour = ColourRGBA(130, 130, 130, 255)
 							if tc.container is not None:
 								line = tc.container.upper()
@@ -73826,20 +73846,45 @@ def main(holder: Holder) -> Iterator[None]:
 							colour = alpha_blend(ColourRGBA(200, 200, 200, 235), ex_colour)
 						ddt.text(
 							(int(bx - 35 * gui.scale), round(y + 41 * gui.scale)),
-							tc.file_ext,
+							tc.format,
 							colour,
 							211,
 							bg=ex_colour,
 						)
 
+						badge_text_y = y + 41 * gui.scale
+						wrong_ext = mismatched_extension(tc)
+						if wrong_ext:
+							# The file's name says it's another format
+							ext_rect[1] += 16 * gui.scale
+							badge_text_y += 16 * gui.scale
+							colour = ColourRGBA(205, 35, 35, 255)
+							badge(ext_rect, colour)
+							ddt.text(
+								(int(bx - 35 * gui.scale), round(badge_text_y)),
+								"." + wrong_ext,
+								ColourRGBA(255, 255, 255, 255),
+								211,
+								max_w=round(35 * gui.scale),
+								bg=colour,
+							)
+							wrong_ext_rect = tuple(ext_rect)
+							tauon.fields.add(wrong_ext_rect)
+							if tauon.coll(wrong_ext_rect):
+								tauon.tool_tip.test(
+									wrong_ext_rect[0], wrong_ext_rect[1] + 16 * gui.scale,
+									_("File is named {ext} but contains {format}").format(
+										ext="." + wrong_ext.lower(), format=tc.format))
+
 						if tc.is_cue:
 							ext_rect[1] += 16 * gui.scale
+							badge_text_y += 16 * gui.scale
 							colour = ColourRGBA(218, 222, 73, 255)
 							if tc.is_embed_cue:
 								colour = ColourRGBA(252, 199, 55, 255)
 							badge(ext_rect, colour)
 							ddt.text(
-								(int(bx - 35 * gui.scale), int(y + (41 + 16) * gui.scale)),
+								(int(bx - 35 * gui.scale), int(badge_text_y)),
 								"CUE",
 								alpha_blend(ColourRGBA(10, 10, 10, 235), colour),
 								211,
@@ -73913,7 +73958,7 @@ def main(holder: Holder) -> Iterator[None]:
 						if tc.bitrate not in (0, "", "0"):
 							info_label(_("Bitrate"), [], None, y1)
 							line = str(tc.bitrate)
-							if tc.file_ext in ("FLAC", "OPUS", "APE", "WV"):
+							if tc.format in ("FLAC", "OPUS", "APE", "WV"):
 								line = "≈" + line
 							line += " kbps"
 							ddt.text((x2, y1), line, value_colour, 312)

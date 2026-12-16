@@ -398,7 +398,7 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 	if not cache.loaded:
 		cache.load()
 
-	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
+	if getattr(tr, "is_network", False) or tr.format == "RADIO":
 		return None
 
 	# Cheap dict read, so the refusal memo below can be per cycle position
