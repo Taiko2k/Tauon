@@ -121,7 +121,7 @@ def test_listening_time_uses_wall_clock_during_position_correction(speed: float,
 		"pctl": pctl, "tauon": tauon, "loaded_track": None, "loaded_track_streamed": False,
 		"loaded_track_growing": False, "player_timer": SimpleNamespace(hit=lambda: 0.5), "applied_rate": speed,
 		"aud": SimpleNamespace(), "get_latency": None, "clock_follow": ClockFollow(),
-		"backend_position": lambda: clock + correction,
+		"backend_position": lambda: clock + correction, "backend_finished": lambda: False,
 	}
 	exec(compile(module, str(path), "exec"), context)  # noqa: S102
 	context["track"](end=False)

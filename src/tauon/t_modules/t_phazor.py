@@ -1828,6 +1828,7 @@ def player4(tauon: Tauon) -> None:
 	# Set once phazor is loaded, below
 	get_heard = None
 	get_latency = None
+	get_played_out = None
 
 	def backend_position() -> float | None:
 		"""Track position the backend has handed to the output, or None.
@@ -1841,6 +1842,18 @@ def player4(tauon: Tauon) -> None:
 				return (heard + max(0.0, pctl.output_latency * 1000)) / 1000 - pctl.start_time_target
 		position = aud.get_position_ms()
 		return position / 1000 - pctl.start_time_target if position > 0 else None
+
+	def backend_finished() -> bool:
+		"""Whether PHAzOR has stopped by itself after playing all the audio it had."""
+		if get_played_out is not None:
+			return bool(get_played_out())
+		return aud.get_status() == 2 and aud.get_result() == 1
+
+	def playback_cut_short() -> bool:
+		"""Whether the audio ran out because a stream or download failed, not at the track's end."""
+		return bool(
+			(loaded_track_streamed and stream_failed is not None and stream_failed())
+			or (loaded_track_growing and download_failed))
 
 	def output_delay() -> float:
 		"""Seconds from handing audio to the device to hearing it, 0 if unknown."""
@@ -1900,8 +1913,11 @@ def player4(tauon: Tauon) -> None:
 		if get_latency is not None:
 			latency = get_latency()
 			pctl.output_latency = latency / 1000 if latency >= 0 else 0.0
+		finished = backend_finished()
 		if not pre_rolling:
-			pctl.playing_time = clock_follow.step(pctl.playing_time, backend_position())
+			# Once it has stopped its position is frozen, and following that would hold
+			# the clock short of the track's length forever
+			pctl.playing_time = clock_follow.step(pctl.playing_time, None if finished else backend_position())
 		pctl.decode_time = pctl.playing_time
 
 		pctl.a_time += add_time
@@ -1910,12 +1926,10 @@ def player4(tauon: Tauon) -> None:
 
 		if len(pctl.track_queue) > 0 and 2 > add_time > 0:
 			tauon.star_store.add(pctl.track_queue[pctl.queue_step], add_time)
-		# PHAzOR stops by itself once it has played a file out
-		if (
-			end and pctl.playing_length == 0 and not pctl.playerCommandReady
-			and aud.get_status() == 2 and aud.get_result() == 1
-		):
-			pctl.unknown_length_ended = True
+		# The audio can end well before the stated length, such as in a truncated file
+		pctl.backend_ended = (
+			end and finished and not pctl.playerCommandReady and not playback_cut_short()
+			and not pctl.ab_repeat_b > pctl.ab_repeat_a >= 0)  # an A-B loop seeks back instead
 		if end and pctl.playing_time > 1:
 			pctl.test_progress()
 
@@ -2023,6 +2037,7 @@ def player4(tauon: Tauon) -> None:
 	# Audible position and output latency, on phazor builds that report them
 	get_heard = getattr(aud, "get_heard_position_ms", None)
 	get_latency = getattr(aud, "get_output_latency_ms", None)
+	get_played_out = getattr(aud, "get_played_out", None)
 	for function in (get_heard, get_latency):
 		if function is not None:
 			function.argtypes = ()
@@ -2685,6 +2700,10 @@ def player4(tauon: Tauon) -> None:
 						length = loaded_track.length
 						remain = length - position
 
+					# Nothing is left to join on to, whatever the stated length says
+					if backend_finished():
+						remain = 0
+
 				fade = 0
 				error = False
 				target_gapless_ready = (
@@ -2993,7 +3012,7 @@ def player4(tauon: Tauon) -> None:
 
 				player_timer.set()
 				pctl.jump_time = 0.0
-				pctl.unknown_length_ended = False
+				pctl.backend_ended = False
 				if loaded_track.length == 0 or loaded_track.file_ext.lower() in tauon.formats.MOD:
 					i = 0
 					t = 0
@@ -3255,10 +3274,7 @@ def player4(tauon: Tauon) -> None:
 					and not pctl.playerCommandReady
 					and pctl.playing_time >= 7
 					and aud.get_status() == 2
-					and (
-						(loaded_track_streamed and stream_failed is not None and stream_failed())
-						or (loaded_track_growing and download_failed)
-					)
+					and playback_cut_short()
 				):
 					logging.warning(f"Lost the connection {pctl.playing_time:.0f}s into the track")
 					download_failed = False

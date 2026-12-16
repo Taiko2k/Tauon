@@ -6750,6 +6750,7 @@ void *main_loop(void *thread_id) {
 					if ((mode == RAMP_DOWN && ramp_settled) || mode == PAUSED
 							|| (dsd_active && mode != STOPPED)) {
 						end();
+						next_ready = 0;
 						command = NONE;
 					}
 					break;
@@ -6760,6 +6761,7 @@ void *main_loop(void *thread_id) {
 					// audio of the current track keeps playing out of the
 					// main buffer in the meantime
 					if (!load_prepared) {
+						next_ready = 0;  // queued behind the track being replaced
 						load_started_ms = now_ms();
 						int left_before = frames_to_ms(get_buff_fill());
 						load_result = load_next();
@@ -6959,6 +6961,9 @@ void *main_loop(void *thread_id) {
 			end();
 			played_out = true;
 		}
+		// next() can land just as the buffer runs out, too late for a gapless
+		// handover. Load its track normally so it isn't lost.
+		if (mode == STOPPED && played_out && next_ready == 1 && command == NONE) command = LOAD;
 		if (mode == ENDING && next_ready == 1) {
 			//log_msg(LOG_INFO, "pa: Next registered while buffer was draining");
 			//log_msg(LOG_INFO, "pa: -- remaining was %d", get_buff_fill());
@@ -7051,6 +7056,11 @@ EXPORT int get_status() {
 
 EXPORT int get_result() {
 	return result_status;
+}
+
+// Whether the last track has played to its end with nothing lined up after it
+EXPORT int get_played_out() {
+	return mode == STOPPED && played_out && !next_ready && command == NONE;
 }
 
 EXPORT int start(char *filename, int start_ms, int fade, float rg) {

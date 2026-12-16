@@ -3059,8 +3059,8 @@ class PlayerCtl:
 		#self.time_to_get = []
 		self.a_time: float = 0
 		self.b_time: float = 0
-		# The backend drained a track whose length is unknown
-		self.unknown_length_ended: bool = False
+		# The backend played the track to the end of its audio, whatever its stated length
+		self.backend_ended: bool = False
 		# self.playlist_backup = []
 		self.active_replaygain: float = 0
 		self.active_replaygain_gain_db: float = 0
@@ -4827,7 +4827,8 @@ class PlayerCtl:
 			if tr:
 				tr.position = self.decode_time
 
-		if self.playing_state == PlayingState.PLAYING and self.decode_time + gap_extra >= self.playing_length and self.decode_time > 0.2:
+		if self.playing_state == PlayingState.PLAYING and self.decode_time > 0.2 \
+				and (self.decode_time + gap_extra >= self.playing_length or self.backend_ended):
 
 			# Unknown length: play until the backend reaches the end of the file.
 			# Casting has no such signal, so allow time for a length instead.
@@ -4835,9 +4836,9 @@ class PlayerCtl:
 				if self.tauon.chrome_mode:
 					if self.playing_time < 6:
 						return
-				elif not self.unknown_length_ended:
+				elif not self.backend_ended:
 					return
-			self.unknown_length_ended = False
+			self.backend_ended = False
 			if self.a_time < 2:
 				return
 

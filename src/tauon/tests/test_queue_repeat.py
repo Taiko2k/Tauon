@@ -134,3 +134,14 @@ def test_shuffle_appends_after_current_track() -> None:
 	assert len(pctl.track_queue) == 2
 	assert pctl.queue_step == 1
 	assert pctl.played == [pctl.track_queue[1]]
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_audio_ending_before_the_stated_length_advances(ended: bool) -> None:
+	pctl = make_pctl(repeat=False, overrides=False)
+	pctl.decode_time = pctl.playing_time = 50
+	pctl.playing_length = 100
+	pctl.a_time = 50
+	pctl.backend_ended = ended
+	pctl.test_progress()
+	assert pctl.start_commit.called is ended

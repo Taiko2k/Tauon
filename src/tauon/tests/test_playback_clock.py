@@ -1,7 +1,10 @@
 """The player clock following phazor's position, and the lyrics clock."""
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -68,6 +71,50 @@ def test_jump_that_resolves_is_forgotten() -> None:
 	# The output caught up, so the old jump mustn't snap the clock later
 	follow.step(30.0, 30.01)
 	assert follow.step(30.0, 12.0) == 30.0
+
+
+# The audio ending before the track's stated length
+
+def run_track(*, finished: bool, cut_short: bool = False, ab: tuple[float, float] = (-1.0, -1.0)) -> SimpleNamespace:
+	path = Path(__file__).resolve().parents[1] / "t_modules/t_phazor.py"
+	track = next(
+		node for node in ast.walk(ast.parse(path.read_text()))
+		if isinstance(node, ast.FunctionDef) and node.name == "track")
+	pctl = SimpleNamespace(
+		total_playtime=0.0, playing_time=13.85, decode_time=13.85, playing_length=20.0, output_latency=0.0, a_time=13.0,
+		track_queue=[], queue_step=0, playerCommandReady=False, ab_repeat_a=ab[0], ab_repeat_b=ab[1],
+		backend_ended=False, test_progress=Mock())
+	context = {
+		"pctl": pctl, "tauon": SimpleNamespace(lfm_scrobbler=Mock()), "loaded_track": None,
+		"loaded_track_streamed": False, "loaded_track_growing": False, "aud": SimpleNamespace(),
+		"player_timer": SimpleNamespace(hit=lambda: 0.016), "applied_rate": 1.0, "get_latency": None,
+		"clock_follow": follower(), "backend_position": lambda: 13.75,
+		"backend_finished": lambda: finished, "playback_cut_short": lambda: cut_short,
+	}
+	exec(compile(ast.Module(body=[track], type_ignores=[]), str(path), "exec"), context)  # noqa: S102
+	for _tick in range(100):
+		context["track"]()
+	return pctl
+
+
+def test_clock_held_to_backend_while_playing() -> None:
+	pctl = run_track(finished=False)
+	assert pctl.playing_time < 14
+	assert not pctl.backend_ended
+
+
+def test_clock_runs_on_once_backend_finished() -> None:
+	pctl = run_track(finished=True)
+	assert pctl.playing_time == pytest.approx(13.85 + 1.6)
+	assert pctl.backend_ended
+
+
+def test_failed_stream_is_not_the_end_of_the_track() -> None:
+	assert not run_track(finished=True, cut_short=True).backend_ended
+
+
+def test_ab_loop_is_not_ended_by_the_backend() -> None:
+	assert not run_track(finished=True, ab=(5.0, 18.0)).backend_ended
 
 
 # get_real_time

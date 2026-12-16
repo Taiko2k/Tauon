@@ -200,6 +200,7 @@ def test_silence_does_not_count_as_listening_time_or_trigger_position_correction
 		"get_latency": None,
 		"clock_follow": Mock(),
 		"backend_position": backend_position,
+		"backend_finished": lambda: False,
 		"aud": aud,
 	}
 	exec(compile(module, str(path), "exec"), context)  # noqa: S102
