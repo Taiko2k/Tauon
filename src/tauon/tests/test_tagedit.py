@@ -313,7 +313,7 @@ def editor(make_audio):
 	track.title = "Stale database title"
 	track.fullpath, track.filename = str(path), path.name
 	track.parent_folder_path = str(path.parent)
-	track.file_ext = "FLAC"
+	track.format = "FLAC"
 	gui = SimpleNamespace(
 		scale=1,
 		window_size=[780, 600],
@@ -379,7 +379,7 @@ def editor(make_audio):
 	owner.star_store = Mock()
 	owner.star_store.full_get.return_value = None
 	owner.album_art_gen = Mock()
-	owner.formats = SimpleNamespace(GME=[], VID=[], colours={})
+	owner.formats = SimpleNamespace(GME=[], MOD=[], VID=[], colours={})
 	owner.gme, owner.mpt = None, None
 	for cache in ("search_string_cache", "search_dia_string_cache", "search_field_cache", "search_dia_field_cache"):
 		setattr(owner, cache, {1: "stale"})
@@ -489,7 +489,7 @@ def test_written_lyrics_and_rating_are_visible_to_library_scanner(make_audio, ex
 	session.entry_changes = {unsynced: "First\nSecond", synced: "[00:01.000]First\n[00:02.000]Second"}
 	session.write()
 	owner = object.__new__(t_main.Tauon)
-	owner.formats = SimpleNamespace(GME=[], VID=[])
+	owner.formats = SimpleNamespace(GME=[], MOD=[], VID=[])
 	owner.gme, owner.mpt = None, None
 	owner.prefs = SimpleNamespace(artist_joiner="; ", artist_split_separators=[";"])
 	owner.star_store = Mock()

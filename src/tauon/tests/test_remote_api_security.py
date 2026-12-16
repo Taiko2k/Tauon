@@ -84,7 +84,7 @@ def test_network_track_cannot_expose_host_file(
 	secret = tmp_path / "private-settings.txt"
 	secret.write_bytes(b"host secret")
 	remote_api.player.master_library[1] = SimpleNamespace(
-		is_network=True, is_cue=False, fullpath=str(secret), file_ext=provider
+		is_network=True, is_cue=False, fullpath=str(secret), format=provider
 	)
 	remote_api.player.get_url.return_value = (None, None)
 	isfile = Mock(wraps=t_webserve.os.path.isfile)
@@ -112,7 +112,7 @@ def test_network_audio_is_proxied_with_ranges_and_no_credentials(
 ) -> None:
 	secret = tmp_path / "private-settings.txt"
 	secret.write_bytes(b"host secret")
-	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), file_ext=provider, container="FLAC")
+	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), format=provider, container="FLAC")
 	remote_api.player.master_library[1] = track
 	if provider == "TIDAL":
 		remote_api.player.get_url.return_value = ([remote_api.url], None)
@@ -161,7 +161,7 @@ def test_network_audio_uses_complete_cache_with_ranges(
 	path = tmp_path / "cached-audio"
 	path.write_bytes(b"fLaC0123456789")
 	remote_api.player.master_library[1] = SimpleNamespace(
-		is_network=True, is_cue=False, fullpath="/private/settings", file_ext="JELY"
+		is_network=True, is_cue=False, fullpath="/private/settings", format="JELY"
 	)
 	remote_api.cache.get_local_instant.return_value = str(path)
 	monkeypatch.setattr(t_webserve, "cached_audio_mime_type", Mock(return_value="audio/flac"))
@@ -180,7 +180,7 @@ def test_multipart_network_audio_proxies_remuxed_cache(
 ) -> None:
 	path = tmp_path / "remuxed-audio"
 	path.write_bytes(b"fLaC0123456789")
-	track = SimpleNamespace(is_network=True, is_cue=False, fullpath="/private/settings", file_ext="TIDAL")
+	track = SimpleNamespace(is_network=True, is_cue=False, fullpath="/private/settings", format="TIDAL")
 	remote_api.player.master_library[1] = track
 	remote_api.player.get_url.return_value = (["https://provider.example/init", "https://provider.example/part"], None)
 	remote_api.cache.get_file.return_value = (0, str(path))
@@ -208,7 +208,7 @@ def test_network_opus_response_contains_encoded_audio(remote_api: SimpleNamespac
 		is_network=True,
 		is_cue=False,
 		fullpath="/private/settings",
-		file_ext="TAU",
+		format="TAU",
 		start_time=0,
 		length=0.1,
 	)
@@ -231,7 +231,7 @@ def test_network_opus_uses_complete_cached_audio(
 	secret.write_bytes(b"host secret")
 	path = tmp_path / "cached-audio"
 	path.write_bytes(b"fLaC0123456789")
-	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), file_ext="TAU", start_time=0, length=1)
+	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), format="TAU", start_time=0, length=1)
 	remote_api.player.master_library[1] = track
 	remote_api.cache.get_local_instant.return_value = str(path)
 	encoder = Mock(stdout=io.BytesIO(b"OggS encoded audio"))
@@ -269,7 +269,7 @@ def test_network_opus_stages_its_own_download(
 	"""
 	secret = tmp_path / "private-settings.txt"
 	secret.write_bytes(b"host secret")
-	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), file_ext="SUB", start_time=0, length=1)
+	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), format="SUB", start_time=0, length=1)
 	remote_api.player.master_library[1] = track
 	response = Mock(status_code=200)
 	response.headers = {"Content-Type": "audio/flac"}
@@ -334,7 +334,7 @@ def test_network_opus_staged_download_is_really_transcoded(
 			is_network=True,
 			is_cue=False,
 			fullpath="/private/settings",
-			file_ext="SUB",
+			format="SUB",
 			start_time=0,
 			length=1,
 		)
@@ -364,7 +364,7 @@ def test_multipart_network_opus_still_uses_the_cache(
 	"""Only the cache can remux a multipart stream, so that route stays."""
 	path = tmp_path / "remuxed-audio"
 	path.write_bytes(b"fLaC0123456789")
-	track = SimpleNamespace(is_network=True, is_cue=False, fullpath="/private/settings", file_ext="TIDAL")
+	track = SimpleNamespace(is_network=True, is_cue=False, fullpath="/private/settings", format="TIDAL")
 	remote_api.player.master_library[1] = track
 	remote_api.player.get_url.return_value = (["https://provider.example/init", "https://provider.example/part"], None)
 	remote_api.cache.get_file.return_value = (0, str(path))
@@ -386,7 +386,7 @@ def test_network_opus_download_failure_never_uses_metadata_path(
 ) -> None:
 	secret = tmp_path / "private-settings.txt"
 	secret.write_bytes(b"host secret")
-	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), file_ext="SUB", start_time=0, length=1)
+	track = SimpleNamespace(is_network=True, is_cue=False, fullpath=str(secret), format="SUB", start_time=0, length=1)
 	remote_api.player.master_library[1] = track
 	if failure == "no-url":
 		remote_api.player.get_url.return_value = (None, None)
@@ -419,7 +419,7 @@ def test_provider_connection_failure_does_not_fall_back_to_host_path(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 	remote_api.player.master_library[1] = SimpleNamespace(
-		is_network=True, is_cue=False, fullpath="/private/settings", file_ext="TAU"
+		is_network=True, is_cue=False, fullpath="/private/settings", format="TAU"
 	)
 	monkeypatch.setattr(t_webserve.requests, "get", Mock(side_effect=requests.ConnectionError("offline")))
 	send_file = Mock()
@@ -438,7 +438,7 @@ def test_local_audio_download_preserves_ranges(remote_api: SimpleNamespace, tmp_
 		is_network=False,
 		is_cue=False,
 		fullpath=str(audio),
-		file_ext="FLAC",
+		format="FLAC",
 	)
 
 	handler = request_audio(remote_api.handler_class, "/api1/file/1", {"Range": "bytes=4-7"})
@@ -457,7 +457,7 @@ def test_local_audio_can_still_be_transcoded(
 ) -> None:
 	audio = tmp_path / "audio.flac"
 	audio.write_bytes(b"fLaC0123456789")
-	track = SimpleNamespace(is_network=False, is_cue=is_cue, fullpath=str(audio), file_ext="FLAC")
+	track = SimpleNamespace(is_network=False, is_cue=is_cue, fullpath=str(audio), format="FLAC")
 	remote_api.player.master_library[1] = track
 	transcode = Mock()
 	monkeypatch.setattr(remote_api.handler_class, "stream_opus_file", transcode)
@@ -496,7 +496,7 @@ def test_local_opus_bitrate_follows_request(
 	audio = tmp_path / "audio.flac"
 	audio.write_bytes(b"fLaC0123456789")
 	remote_api.player.master_library[1] = SimpleNamespace(
-		is_network=False, is_cue=False, fullpath=str(audio), file_ext="FLAC", start_time=0, length=1
+		is_network=False, is_cue=False, fullpath=str(audio), format="FLAC", start_time=0, length=1
 	)
 	encoder = Mock(stdout=io.BytesIO(b"OggS encoded audio"))
 	encoder.poll.return_value = 0
@@ -550,7 +550,7 @@ def test_cue_transcode_extracts_only_selected_track(
 		is_network=False,
 		is_cue=True,
 		fullpath=str(path),
-		file_ext="WAV",
+		format="WAV",
 		start_time=start_time,
 		length=0.5,
 	)
@@ -592,7 +592,7 @@ def test_cue_without_duration_cannot_download_whole_album(
 		is_network=False,
 		is_cue=True,
 		fullpath=str(path),
-		file_ext="FLAC",
+		format="FLAC",
 		start_time=0,
 		length=length,
 	)
@@ -611,7 +611,7 @@ def test_network_cue_download_uses_cache_and_transcodes(
 ) -> None:
 	path = tmp_path / "cached-album"
 	path.write_bytes(b"fLaC album audio")
-	track = SimpleNamespace(is_network=True, is_cue=True, fullpath="/private/settings", file_ext="TAU")
+	track = SimpleNamespace(is_network=True, is_cue=True, fullpath="/private/settings", format="TAU")
 	remote_api.player.master_library[1] = track
 	remote_api.cache.get_local_instant.return_value = str(path)
 	transcode = Mock()

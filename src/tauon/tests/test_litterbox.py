@@ -254,7 +254,7 @@ def _album_track(folder: Path) -> SimpleNamespace:
 		index=7,
 		fullpath=str(folder / "01 track.flac"),
 		is_network=False,
-		file_ext="FLAC",
+		format="FLAC",
 		album="Homework",
 		artist="Daft Punk",
 		album_artist="Daft Punk",

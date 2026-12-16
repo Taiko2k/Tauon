@@ -12,7 +12,6 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import mutagen
 from mutagen.asf import ASFTags
 from mutagen.id3 import ID3
 
@@ -69,7 +68,9 @@ def track_rating_file(track: TrackClass) -> bool:
 
 def read_file_rating(path: str) -> int:
 	"""Read a file's rating straight from disk, 0 if it has none."""
-	audio = mutagen.File(path)
+	from tauon.t_modules.t_tagscan import open_mutagen_file  # noqa: PLC0415 — t_tagscan imports parse_fmps
+
+	audio = open_mutagen_file(path)
 	tags = audio.tags if audio is not None else None
 	if tags is None:
 		return 0

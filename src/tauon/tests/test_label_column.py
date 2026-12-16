@@ -20,7 +20,7 @@ make_audio = test_tagedit.make_audio
 
 def scanner() -> t_main.Tauon:
 	owner = object.__new__(t_main.Tauon)
-	owner.formats = SimpleNamespace(GME=[], VID=[])
+	owner.formats = SimpleNamespace(GME=[], MOD=[], VID=[])
 	owner.gme, owner.mpt = None, None
 	owner.pctl = SimpleNamespace(track_queue=[])
 	owner.prefs = SimpleNamespace(artist_joiner="; ")

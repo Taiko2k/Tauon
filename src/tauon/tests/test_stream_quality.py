@@ -27,8 +27,8 @@ def make_pctl(setting: int) -> PlayerCtl:
 	return pctl
 
 
-def track(file_ext: str = "JELY", bitrate: int = 0) -> SimpleNamespace:
-	return SimpleNamespace(file_ext=file_ext, bitrate=bitrate, is_network=True, index=5, url_key="abc")
+def track(track_format: str = "JELY", bitrate: int = 0) -> SimpleNamespace:
+	return SimpleNamespace(format=track_format, bitrate=bitrate, is_network=True, index=5, url_key="abc")
 
 
 def test_it_defaults_to_the_original_file() -> None:
@@ -36,14 +36,14 @@ def test_it_defaults_to_the_original_file() -> None:
 	assert make_pctl(0).transcode_bitrate(track()) == 0
 
 
-@pytest.mark.parametrize("file_ext", ["JELY", "SUB", "PLEX"])
-def test_servers_that_can_transcode_use_the_setting(file_ext: str) -> None:
-	assert make_pctl(128).transcode_bitrate(track(file_ext)) == 128
+@pytest.mark.parametrize("track_format", ["JELY", "SUB", "PLEX"])
+def test_servers_that_can_transcode_use_the_setting(track_format: str) -> None:
+	assert make_pctl(128).transcode_bitrate(track(track_format)) == 128
 
 
-@pytest.mark.parametrize("file_ext", ["TIDAL", "TAU", ""])
-def test_other_sources_keep_the_original(file_ext: str) -> None:
-	assert make_pctl(128).transcode_bitrate(track(file_ext)) == 0
+@pytest.mark.parametrize("track_format", ["TIDAL", "TAU", ""])
+def test_other_sources_keep_the_original(track_format: str) -> None:
+	assert make_pctl(128).transcode_bitrate(track(track_format)) == 0
 
 
 def test_each_server_has_its_own_setting() -> None:
@@ -251,7 +251,7 @@ def make_run_cache(tmp_path: Path) -> Cachement:
 
 
 def net_track(n: int) -> SimpleNamespace:
-	return SimpleNamespace(file_ext="JELY", bitrate=0, is_network=True, index=n, url_key=f"k{n}", fullpath="")
+	return SimpleNamespace(format="JELY", bitrate=0, is_network=True, index=n, url_key=f"k{n}", fullpath="")
 
 
 def test_the_cache_thread_can_be_started_again_after_it_raises(tmp_path: Path) -> None:

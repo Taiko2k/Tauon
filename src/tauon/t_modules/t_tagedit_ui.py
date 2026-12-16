@@ -302,7 +302,7 @@ class TransEditBox:
 		from tauon.t_modules.t_main import TrackClass  # noqa: PLC0415
 
 		scanned = TrackClass()
-		for field in ("fullpath", "filename", "parent_folder_path", "parent_folder_name", "file_ext", "index"):
+		for field in ("fullpath", "filename", "parent_folder_path", "parent_folder_name", "format", "index"):
 			setattr(scanned, field, getattr(track, field))
 		self.tauon.tag_scan(scanned)
 		if not scanned.found:
@@ -2306,9 +2306,9 @@ class TransEditBox:
 			folder = os.path.dirname(track.fullpath)
 			problem = ""
 			try:
-				after = parse_template2(template, track, strict=True)
+				after = parse_template2(template, track, strict=True, filename=True)
 			except AssertionError:
-				after = parse_template2(template, track)
+				after = parse_template2(template, track, filename=True)
 				problem = _("Missing tag")
 			if not problem:
 				target = os.path.join(folder, after)

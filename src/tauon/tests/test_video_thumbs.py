@@ -94,7 +94,7 @@ def album_art(tmp_path: Path) -> SimpleNamespace:
 
 def track(path: Path, index: int) -> SimpleNamespace:
 	return SimpleNamespace(
-		fullpath=str(path), file_ext=path.suffix[1:].upper(), index=index, is_network=False, art_url_key="")
+		fullpath=str(path), format=path.suffix[1:].upper(), index=index, is_network=False, art_url_key="")
 
 
 def test_video_source_before_folder_images(media: Path, tmp_path: Path) -> None:

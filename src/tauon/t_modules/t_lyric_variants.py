@@ -198,8 +198,9 @@ def id3_lyric_variants(tags: object) -> list[LyricVariant]:
 def read_embedded_variants(path: str) -> list[LyricVariant]:
 	"""Lyrics frames from a file's ID3 tag. Other tag formats hold one lyric, already on the track."""
 	try:
-		import mutagen  # noqa: PLC0415
-		audio = mutagen.File(path)
+		from tauon.t_modules.t_tagscan import open_mutagen_file  # noqa: PLC0415
+
+		audio = open_mutagen_file(path)
 	except Exception:
 		logging.debug(f"Could not read tags for lyric variants: {path}")
 		return []

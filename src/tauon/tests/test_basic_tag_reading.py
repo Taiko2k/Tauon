@@ -135,7 +135,7 @@ def untagged(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
 def scan(path: Path) -> t_main.TrackClass:
 	"""Run the real Tauon.tag_scan on a file with only the state it touches."""
 	owner = object.__new__(t_main.Tauon)
-	owner.formats = SimpleNamespace(GME=[], VID=[])
+	owner.formats = SimpleNamespace(GME=[], MOD=[], VID=[])
 	owner.gme, owner.mpt = None, None
 	owner.pctl = SimpleNamespace(track_queue=[])
 	owner.prefs = SimpleNamespace(artist_joiner="; ", artist_split_separators=[])
@@ -164,7 +164,7 @@ def test_tag_field_is_read(tagged: dict[str, Path], ext: str, field: str) -> Non
 def test_stream_properties(tagged: dict[str, Path], ext: str) -> None:
 	path = get(tagged, ext)
 	track = scan(path)
-	assert track.file_ext == ext.upper()
+	assert track.format == ext.upper()
 	assert track.found is True
 	assert track.length == pytest.approx(0.5, abs=0.1)
 	assert track.samplerate == FORMATS[ext][1]

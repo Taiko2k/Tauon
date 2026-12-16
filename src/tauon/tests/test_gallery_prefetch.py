@@ -237,7 +237,7 @@ class ThumbTrack:
 		self.index = sum(map(ord, name))
 		self.is_network = net
 		self.art_url_key = name if net else ""
-		self.file_ext = "SUB" if net else "FLAC"
+		self.format = "SUB" if net else "FLAC"
 
 
 def thumb_track(name: str, net: bool = False) -> ThumbTrack:

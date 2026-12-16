@@ -13,7 +13,7 @@ COMMENT = "Free download at https://example.bandcamp.com/album/x now\nSecond lin
 def make_track(**kw) -> SimpleNamespace:
 	fields = dict(
 		title="Song", artist="Artist", album="", album_artist="", composer="", date="", genre="",
-		track_number="", track_total="", disc_number="", disc_total="", length=0, file_ext="FLAC",
+		track_number="", track_total="", disc_number="", disc_total="", length=0, format="FLAC",
 		bitrate=0, samplerate=0, bit_depth=0, comment=COMMENT,
 	)
 	fields.update(kw)

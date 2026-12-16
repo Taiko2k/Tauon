@@ -32,7 +32,7 @@ class FakeTrack:
 		self.length = 0
 		self.genre = ""
 		self.genres: list[str] | None = None
-		self.file_ext = ""
+		self.format = ""
 		self.fullpath = self.parent_folder_path = self.parent_folder_name = ""
 		self.url_key: str | None = None
 		self.art_url_key: str | None = None
@@ -201,7 +201,7 @@ def test_track_fields_are_mapped(scan: SimpleNamespace) -> None:
 	assert track.date == "2001"
 	assert track.length == 181
 	assert track.art_url_key == "al-0"
-	assert track.file_ext == "SUB"
+	assert track.format == "SUB"
 	assert track.is_network
 
 

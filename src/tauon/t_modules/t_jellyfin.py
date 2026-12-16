@@ -637,7 +637,7 @@ class Jellyfin(RemotePlaylistSource):
 		"""Library ids of Jellyfin tracks, by item id."""
 		return {
 			track.url_key: track_id for track_id, track in self.pctl.master_library.items()
-			if track.is_network and track.file_ext == "JELY"}
+			if track.is_network and track.format == "JELY"}
 
 	def get_playlist(self, playlist_id: str) -> list[int] | None:
 		"""Track ids for the jelly"<id>" generator code."""
@@ -662,7 +662,7 @@ class Jellyfin(RemotePlaylistSource):
 		nt.filename = Path(nt.fullpath).name
 		nt.parent_folder_path = str(Path(nt.fullpath).parent)
 		nt.parent_folder_name = Path(nt.parent_folder_path).name
-		nt.file_ext = "JELY"
+		nt.format = "JELY"
 		try:
 			nt.size = track.get("MediaSources")[0]["Size"]
 		except Exception:
@@ -848,7 +848,7 @@ class Jellyfin(RemotePlaylistSource):
 		# This code is to identify if a track has already been imported
 		existing: dict[str, int] = {}
 		for track_id, track in self.pctl.master_library.items():
-			if track.is_network and track.file_ext == "JELY":
+			if track.is_network and track.format == "JELY":
 				existing[track.url_key] = track_id
 
 		logging.info("Get items...")
@@ -1192,7 +1192,7 @@ class Jellyfin(RemotePlaylistSource):
 				# logging.debug("Jellyfin playing track is None, skipping loop")
 				continue
 
-			if track.file_ext != "JELY" or (self.session_status == 0 and self.pctl.playing_state == 0):
+			if track.format != "JELY" or (self.session_status == 0 and self.pctl.playing_state == 0):
 				if self.session_status != 0:
 					data = self.session_last_item
 					self.session_send("Sessions/Playing/Stopped", data)

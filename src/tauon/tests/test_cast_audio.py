@@ -37,7 +37,7 @@ def make_track(path: Path, index: int = 1) -> SimpleNamespace:
 	return SimpleNamespace(
 		index=index,
 		fullpath=str(path),
-		file_ext=path.suffix[1:].upper(),
+		format=path.suffix[1:].upper(),
 		samplerate=44100,
 		bit_depth=16,
 		track_number="1",

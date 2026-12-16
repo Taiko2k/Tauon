@@ -325,9 +325,9 @@ def test_transcode_all_starts_worker_and_get_list_only_previews(tauon: SimpleNam
 	tauon.prefs = SimpleNamespace(transcode_codec="opus")
 	tauon.pctl.multi_playlist = [SimpleNamespace(playlist_ids=[1, 2, 3])]
 	tauon.pctl.master_library = {
-		1: SimpleNamespace(parent_folder_path="first", file_ext="flac"),
-		2: SimpleNamespace(parent_folder_path="first", file_ext="flac"),
-		3: SimpleNamespace(parent_folder_path="second", file_ext="flac"),
+		1: SimpleNamespace(parent_folder_path="first", format="flac"),
+		2: SimpleNamespace(parent_folder_path="first", format="flac"),
+		3: SimpleNamespace(parent_folder_path="second", format="flac"),
 	}
 	tauon.queue_transcode = lambda folders: Tauon.queue_transcode(tauon, folders)
 	assert Tauon.convert_playlist(tauon, 0, get_list=True) == [[1, 2], [3]]

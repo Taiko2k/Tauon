@@ -493,7 +493,7 @@ class Tidal:
 		ids = {str(t.id) for t in listed}
 		unavailable: set[str] = set()
 		for track_id, tr in list(tauon.pctl.master_library.items()):
-			if tr.file_ext != "TIDAL" or tr.url_key in ids or tr.url_key in unavailable:
+			if tr.format != "TIDAL" or tr.url_key in ids or tr.url_key in unavailable:
 				continue
 			star = tauon.star_store.full_get(track_id)
 			if star is None or not star.loved:
@@ -537,7 +537,7 @@ class Tidal:
 		# Afresh, or tracks since removed from the library would be handed out again
 		self.import_cache = {}
 		for nt in self.tauon.pctl.master_library.values():
-			if nt.url_key and nt.file_ext == "TIDAL":
+			if nt.url_key and nt.format == "TIDAL":
 				self.import_cache[nt.url_key] = nt
 
 	def new_track(self, track: Track) -> TrackClass:
@@ -552,7 +552,7 @@ class Tidal:
 			self.import_cache[track_id] = nt
 
 		nt.is_network = True
-		nt.file_ext = "TIDAL"
+		nt.format = "TIDAL"
 		nt.url_key = track_id
 
 		album = track.album
@@ -657,7 +657,7 @@ class Tidal:
 		tauon = self.tauon
 		library = tauon.pctl.master_library
 		favourite = {library[i].url_key for i in favourites}
-		tracks = {i: tr for i, tr in list(library.items()) if tr.file_ext == "TIDAL"}
+		tracks = {i: tr for i, tr in list(library.items()) if tr.format == "TIDAL"}
 		state = self._loves_state()
 		# Loves made before they were synced aren't on TIDAL yet: send them rather than drop them
 		first = state is None

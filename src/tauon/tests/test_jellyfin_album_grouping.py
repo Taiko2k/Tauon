@@ -23,7 +23,7 @@ def _track(track_id: int, album_id: str, folder: str, album: str, number: str) -
 	nt = TrackClass()
 	nt.index = track_id
 	nt.is_network = True
-	nt.file_ext = "JELY"
+	nt.format = "JELY"
 	nt.url_key = f"{album_id}-t{number}"
 	nt.jellyfin_album_id = album_id
 	nt.parent_folder_path = folder

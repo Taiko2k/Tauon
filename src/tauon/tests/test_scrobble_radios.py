@@ -25,9 +25,9 @@ def make_bag(directory: Path) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-@pytest.mark.parametrize("file_ext", ["RADIO", "FLAC", "JELY"])
+@pytest.mark.parametrize("track_format", ["RADIO", "FLAC", "JELY"])
 def test_radio_setting_controls_scrobbles_and_now_playing(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, file_ext: str,
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, track_format: str,
 ) -> None:
 	prefs = make_bag(tmp_path).prefs
 	prefs.scrobble_radios = enabled
@@ -43,7 +43,7 @@ def test_radio_setting_controls_scrobbles_and_now_playing(
 	)
 	scrobbler = t_main.LastScrob(tauon, SimpleNamespace(lastfm=lastfm, is_private=lambda _track: False))
 	track = t_main.TrackClass()
-	track.artist, track.title, track.file_ext, track.is_network = "Artist", "Title", file_ext, file_ext != "FLAC"
+	track.artist, track.title, track.format, track.is_network = "Artist", "Title", track_format, track_format != "FLAC"
 
 	def immediate_thread(target: Callable[[SimpleNamespace], None], args: list[SimpleNamespace]) -> SimpleNamespace:
 		return SimpleNamespace(start=lambda: target(*args))
@@ -52,11 +52,11 @@ def test_radio_setting_controls_scrobbles_and_now_playing(
 	scrobbler.listen_track(track)
 	scrobbler.scrob_full_track(track)
 
-	if enabled or file_ext != "RADIO":
+	if enabled or track_format != "RADIO":
 		lastfm.update.assert_called_once_with(track)
 		lb.listen_playing.assert_called_once_with(track)
 		# Jellyfin tracks also count a play on the server
-		server = ["jelly"] if file_ext == "JELY" else []
+		server = ["jelly"] if track_format == "JELY" else []
 		assert [item.service for item in scrobbler.queue] == [*server, "lfm", "lb", "maloja"]
 	else:
 		lastfm.update.assert_not_called()

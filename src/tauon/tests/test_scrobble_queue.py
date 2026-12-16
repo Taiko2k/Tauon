@@ -563,7 +563,7 @@ def test_private_play_still_counts_on_the_server(tmp_path: Path) -> None:
 	scrobbler = make_scrobbler(tmp_path)
 	track = make_track()
 	track.is_network = True
-	track.file_ext = "SUB"
+	track.format = "SUB"
 	track.private = True
 	scrobbler.scrob_full_track(track)
 	assert [item.service for item in scrobbler.queue] == [SUBSONIC]

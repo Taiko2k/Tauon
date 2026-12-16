@@ -367,7 +367,7 @@ def cached_audio_mime_type(path: str, track: TrackClass) -> str:
 			return audio.mime[0]
 	except (OSError, mutagen.MutagenError):
 		logging.warning("Could not identify cached Listen Along audio")
-	return audio_mime_type(track.container or track.file_ext)
+	return audio_mime_type(track.container or track.format)
 
 
 def stage_network_track(track: TrackClass, tauon: Tauon) -> tuple[str | None, bool]:
@@ -518,7 +518,7 @@ def send_network_audio(
 			server.send_response(response.status_code)
 			server.send_header(
 				"Content-Type",
-				response.headers.get("Content-Type") or audio_mime_type(track.container or track.file_ext),
+				response.headers.get("Content-Type") or audio_mime_type(track.container or track.format),
 			)
 			for name in ("Content-Length", "Content-Range", "Accept-Ranges", "Content-Encoding"):
 				if name in response.headers:
@@ -615,7 +615,7 @@ def webserve(
 					self.end_headers()
 					return
 				with reading(tauon, track.fullpath):
-					send_file(track.fullpath, audio_mime_type(track.file_ext), self)
+					send_file(track.fullpath, audio_mime_type(track.format), self)
 
 			elif path == "/llapi/poll":
 				self.send_response(200)
@@ -1033,7 +1033,7 @@ def webserve2(pctl: PlayerCtl, album_art_gen: AlbumArt, tauon: Tauon) -> None:
 						self.stream_transcoded_file(track, lossless=True)
 					else:
 						with reading(tauon, track.fullpath):
-							send_file(track.fullpath, audio_mime_type(track.file_ext), self)
+							send_file(track.fullpath, audio_mime_type(track.format), self)
 				else:
 					self.send_response(404)
 					self.end_headers()

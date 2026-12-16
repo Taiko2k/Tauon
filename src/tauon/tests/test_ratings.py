@@ -103,7 +103,7 @@ def make_track(**fields: object) -> SimpleNamespace:
 	values = {
 		"index": 1, "artist": "A", "title": "T", "filename": "t.mp3", "fullpath": "/music/t.mp3",
 		"is_network": False, "is_cue": False, "is_embed_cue": False, "FMPS_Rating": None, "POPM": None,
-		"file_ext": "MP3",
+		"format": "MP3",
 	}
 	values.update(fields)
 	return SimpleNamespace(**values)
@@ -204,7 +204,7 @@ def rating_keys(path: str) -> list[str]:
 @pytest.mark.parametrize("extension", ["mp3", "flac", "ogg", "opus", "m4a", "wv", "wav", "aiff"])
 def test_unrating_with_writing_on_removes_rating_tags(make_audio: Callable, extension: str) -> None:
 	path = str(make_audio(extension))
-	track = make_track(fullpath=path, filename=path, file_ext=extension.upper())
+	track = make_track(fullpath=path, filename=path, format=extension.upper())
 	store = make_store(track, write=True)
 	store.set_rating(1, 8, write=True)
 	assert rating_keys(path)

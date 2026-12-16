@@ -37,7 +37,7 @@ def listen_along(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 		artist="Artist",
 		length=180,
 		is_network=True,
-		file_ext=request.param,
+		format=request.param,
 		container="FLAC",
 		fullpath="",
 		url_key="song",
@@ -245,7 +245,7 @@ def test_local_audio_still_serves_ranges(listen_along, tmp_path: Path) -> None:
 	path = tmp_path / "local.mp3"
 	path.write_bytes(b"0123456789")
 	listen_along.track.is_network = False
-	listen_along.track.file_ext = "MP3"
+	listen_along.track.format = "MP3"
 	listen_along.track.fullpath = str(path)
 	handler = audio_request(listen_along, "bytes=3-5")
 	handler.do_GET()

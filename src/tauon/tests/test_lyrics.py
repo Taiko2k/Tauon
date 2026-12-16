@@ -206,7 +206,7 @@ def test_silent_lyric_search_rate_limited_allows_retry(monkeypatch: pytest.Monke
 
 
 def test_will_overwrite_synced_ignores_network_track(monkeypatch: pytest.MonkeyPatch) -> None:
-	track = SimpleNamespace(file_ext="SUB", fullpath="Artist/Album/track.flac", is_network=True)
+	track = SimpleNamespace(format="SUB", fullpath="Artist/Album/track.flac", is_network=True)
 	editor = t_main.TimedLyricsEdit.__new__(t_main.TimedLyricsEdit)
 	editor.file_has_synced_already = None
 	editor.struct_track = 1

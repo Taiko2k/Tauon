@@ -22,7 +22,7 @@ WAIT = 2.0
 
 
 def track(key: str, ext: str = "SUB") -> SimpleNamespace:
-	return SimpleNamespace(art_url_key=key, file_ext=ext, is_network=True, title=key)
+	return SimpleNamespace(art_url_key=key, format=ext, is_network=True, title=key)
 
 
 def until(cond: Callable[[], bool], timeout: float = WAIT) -> bool:
