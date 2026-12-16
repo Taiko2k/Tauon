@@ -407,7 +407,10 @@ from tauon.t_modules.t_tagscan import (  # noqa: E402
 	Opus,
 	TrackFile,
 	Wav,
+	detect_audio_format,
+	format_matches_extension,
 	lyrics_are_synced,
+	open_mutagen_file,
 	parse_picture_block,
 	split_artist_text,
 )
@@ -23002,8 +23005,35 @@ class Tauon:
 			for _mk in _MISC_TO_FIELD.values():
 				setattr(nt, _mk, None)
 			t_tagscan.artist_joiner = self.prefs.artist_joiner
-			nt.file_ext = os.path.splitext(os.path.basename(nt.fullpath))[1][1:].upper()
+			ext = os.path.splitext(os.path.basename(nt.fullpath))[1][1:].upper()
+			nt.file_ext = ext
 			nt.label = ""
+
+			detected_format: str | None = None
+			ext_lower = ext.lower()
+			if (
+				ext_lower not in self.formats.GME
+				and ext_lower not in getattr(self.formats, "MOD", ())
+				and ext not in ("MOD", "IT", "XM", "S3M", "MPTM")
+				and ext_lower not in self.formats.VID
+				and not is_cdda_image(nt.fullpath)
+			):
+				detected_format = detect_audio_format(nt.fullpath)
+				if detected_format and not format_matches_extension(detected_format, ext):
+					if ext:
+						logging.warning(
+							"File %s has extension .%s, but content appears to be %s",
+							nt.fullpath,
+							ext_lower,
+							detected_format,
+						)
+					else:
+						logging.warning(
+							"File %s has no extension; detected format %s",
+							nt.fullpath,
+							detected_format,
+						)
+					nt.file_ext = detected_format
 
 			if nt.file_ext.lower() in self.formats.GME and self.gme:
 				emu = ctypes.c_void_p()
@@ -23099,7 +23129,7 @@ class Tauon:
 						audio.read()
 					except Exception:
 						logging.exception("Failed reading WAV RIFF metadata, falling back to Mutagen")
-						audio = mutagen.File(nt.fullpath)
+						audio = open_mutagen_file(nt.fullpath, detected_format)
 						nt.samplerate = audio.info.sample_rate
 						nt.bitrate = audio.info.bitrate // 1000
 						nt.length = audio.info.length
@@ -23147,7 +23177,7 @@ class Tauon:
 					if nt.bitrate == 0 and nt.length > 0:
 						nt.bitrate = int(nt.size / nt.length * 8 / 1024)
 			elif nt.file_ext == "APE":
-				audio = mutagen.File(nt.fullpath)
+				audio = open_mutagen_file(nt.fullpath, detected_format)
 				nt.length = audio.info.length
 				nt.bit_depth = audio.info.bits_per_sample
 				nt.samplerate = audio.info.sample_rate
@@ -23233,7 +23263,7 @@ class Tauon:
 						return nt
 
 					try:
-						audio = mutagen.File(nt.fullpath)
+						audio = open_mutagen_file(nt.fullpath, detected_format)
 					except Exception:
 						logging.exception("Mutagen scan failed, falling back to FFPROBE")
 						self.scan_ffprobe(nt)
@@ -30320,7 +30350,7 @@ class AlbumArt:
 				pic = None
 		elif track.file_ext in ("WAV", "WMA", "ASF"):
 			try:
-				audio = mutagen.File(filepath)
+				audio = open_mutagen_file(filepath)
 				tags = getattr(audio, "tags", None)
 				if isinstance(tags, mutagen.id3.ID3):
 					frames = tags.getall("APIC")
@@ -60863,7 +60893,7 @@ class TimedLyricsEdit:
 					audio.read()
 					lyr = ''.join(audio.lyrics)
 			else:
-				audio = mutagen.File(track.fullpath)
+				audio = open_mutagen_file(track.fullpath)
 				tags = getattr(audio, "tags", None)
 				if isinstance(tags, mutagen.mp4.MP4Tags) and "\xa9lyr" in tags:
 					lyr = tags["\xa9lyr"][0]

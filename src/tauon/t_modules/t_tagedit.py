@@ -20,7 +20,6 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import mutagen
 from mutagen._vorbis import VCommentDict
 from mutagen.apev2 import APEBinaryValue, APENoHeaderError, APETextValue, APEv2
 from mutagen.asf import ASF, ASFByteArrayAttribute, ASFDWordAttribute, ASFUnicodeAttribute
@@ -45,6 +44,7 @@ from tauon.t_modules.t_asf import (
 from tauon.t_modules.t_extra import j_chars
 from tauon.t_modules.t_ratings import POPM_EMAIL, popm_to_rating, rating_to_popm
 from tauon.t_modules.t_tagsave import copy_tag_file, file_stamp, replace_file
+from tauon.t_modules.t_tagscan import open_mutagen_file
 
 MAIN_FIELDS = (
 	"title",
@@ -276,7 +276,7 @@ class TagDocument:
 	def __init__(self, path: str | Path) -> None:
 		self.path = Path(path).resolve(strict=True)
 		self.stamp = file_stamp(self.path)
-		self.audio = mutagen.File(self.path)
+		self.audio = open_mutagen_file(self.path)
 		if self.audio is None:
 			raise ValueError(f"Unsupported audio file: {self.path.name}")
 		had_tags = self.audio.tags is not None
