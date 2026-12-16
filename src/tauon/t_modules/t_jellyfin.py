@@ -458,7 +458,7 @@ class Jellyfin(RemotePlaylistSource):
 	def submit_scrobble(self, item: PendingScrobble) -> Outcome:
 		"""Count a play on the server at the time it happened."""
 		counted = self.session_counted
-		if counted is not None and counted[0] == item.server_id and item.timestamp >= int(counted[1]):
+		if counted is not None and counted[0] == item.server_id and item.timestamp >= int(counted[1]) - 2:
 			# The server counted this play when its session started. Sent again it would count twice.
 			self.session_counted = None
 			return Outcome.SENT
@@ -1211,7 +1211,18 @@ class Jellyfin(RemotePlaylistSource):
 					self.session_send("Sessions/Playing/Stopped", self.session_last_item)
 				data = self.session_item(track)
 				# The server counts a play when a session starts, so the scrobble queue mustn't send it another
-				started = time.time()
+				scrobbler = getattr(self.pctl, "lfm_scrobbler", None)
+				same_scrobble = (
+					scrobbler is not None
+					and getattr(scrobbler, "a_index", None) == track.index
+					and getattr(scrobbler, "a_play_start", None) == self.pctl.play_starts
+				)
+				if same_scrobble and (start_time := getattr(scrobbler, "a_start_time", None)) is not None:
+					started = float(start_time)
+				elif scrobbler is None or same_scrobble:
+					started = time.time() - max(0.0, getattr(self.pctl, "a_time", 0.0))
+				else:
+					started = time.time()
 				self.session_counted = (track.url_key, started) if self.session_send("Sessions/Playing", data) else None
 				self.session_update_timer.set()
 				self.session_status = 1
