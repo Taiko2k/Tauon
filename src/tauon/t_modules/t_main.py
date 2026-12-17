@@ -1589,6 +1589,7 @@ class StarStore:
 
 	def set_rating(self, index: int, value: int, write: bool = False, push: bool = False) -> None:
 		"""Sets the track user rating. push sends it to the track's server, for ratings the user made."""
+		value = int(value)  # Star math can yield floats; DB and tags need ints
 		key = self.key(index)
 		if key not in self.db:
 			self.db[key] = StarRecord()

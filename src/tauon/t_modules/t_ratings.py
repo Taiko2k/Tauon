@@ -105,6 +105,7 @@ def write_file_rating(path: str, rating: int, preserve_mtime: bool = False) -> N
 
 	if not 0 <= rating <= 10:
 		raise ValueError(rating)
+	rating = int(rating)  # Legacy DB entries may hold floats like 10.0
 	if not os.path.isfile(path):
 		raise FileNotFoundError(path)
 
