@@ -1613,9 +1613,10 @@ class StarStore:
 		While the file is open (playing, or read by FFmpeg), the write waits in tag_writes and this returns True.
 		"""
 		path = tr.fullpath
+		preserve = self.prefs.preserve_rating_mtime
 
 		def write() -> None:
-			write_file_rating(path, value)
+			write_file_rating(path, value, preserve_mtime=preserve)
 			self.note_file_rating(tr, value)
 
 		tag_writes = self.tauon.tag_writes
@@ -39426,6 +39427,9 @@ class Over:
 			hint = _("Saves FMPS_RATING, plus POPM in MP3s.")
 		if rows.switch(writing, _("Write ratings to tags"), hint) != writing:
 			prefs.write_ratings = not writing
+		prefs.preserve_rating_mtime = rows.switch(
+			prefs.preserve_rating_mtime, _("Preserve modified date when rating"),
+			_("Keep each file's modified date unchanged when a rating is written into it."))
 		busy = tauon.rating_job is not None
 		rows.action(
 			_("Write all ratings"), ((_("Write"), None if busy else tauon.start_write_all_ratings, False),),
