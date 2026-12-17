@@ -62803,6 +62803,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("notify-include-album", prefs.notify_include_album)
 	cf.update_value("show-rating-hint", prefs.rating_playtime_stars)
 	cf.update_value("rating-whole-stars", prefs.rating_whole_stars)
+	cf.update_value("preserve-rating-mtime", prefs.preserve_rating_mtime)
 	cf.update_value("drag-tab-to-unpin", prefs.drag_to_unpin)
 
 	cf.update_value("gallery-thin-borders", prefs.thin_gallery_borders)
@@ -63240,6 +63241,9 @@ def load_prefs(bag: Bag) -> None:
 	prefs.rating_whole_stars = cf.sync_add(
 		"bool", "rating-whole-stars", prefs.rating_whole_stars,
 		"Only allow whole star ratings to be set")
+	prefs.preserve_rating_mtime = cf.sync_add(
+		"bool", "preserve-rating-mtime", prefs.preserve_rating_mtime,
+		"Keep each file's modified date unchanged when a rating is written into it")
 
 	prefs.drag_to_unpin = cf.sync_add(
 		"bool", "drag-tab-to-unpin", prefs.drag_to_unpin,
