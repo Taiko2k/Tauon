@@ -70,14 +70,18 @@ def mcpserve(pctl: PlayerCtl, tauon: Tauon, port: int = MCP_PORT) -> None:
 		# ------------------------------------------------------------- GET
 		def do_GET(self) -> None:
 			path = self.path.split("?", 1)[0]
-			if path == "/state":
-				self.send_json(self.state_json())
-			elif path == "/library":
-				self.send_json({"tracks": self.library_json(self.path)})
-			elif path == "/smart":
-				self.smart_list_json()
-			else:
-				self.send_json({"error": "not found"}, status=404)
+			try:
+				if path == "/state":
+					self.send_json(self.state_json())
+				elif path == "/library":
+					self.send_json({"tracks": self.library_json(self.path)})
+				elif path == "/smart":
+					self.smart_list_json()
+				else:
+					self.send_json({"error": "not found"}, status=404)
+			except Exception as e:  # noqa: BLE001
+				logging.exception("MCP GET %s failed", self.path)
+				self.send_json({"error": f"{type(e).__name__}: {e}"}, status=500)
 
 		def state_json(self) -> dict:
 			track = pctl.playing_object()
@@ -124,21 +128,25 @@ def mcpserve(pctl: PlayerCtl, tauon: Tauon, port: int = MCP_PORT) -> None:
 		# ------------------------------------------------------------- POST
 		def do_POST(self) -> None:
 			path = self.path.split("?", 1)[0]
-			data = self.read_json()
-			if data is None:
-				self.send_json({"error": "invalid json"}, status=400)
-				return
+			try:
+				data = self.read_json()
+				if data is None:
+					self.send_json({"error": "invalid json"}, status=400)
+					return
 
-			if path == "/command":
-				self.command_json(data)
-			elif path == "/playlist":
-				self.playlist_json(data)
-			elif path == "/smart_playlist":
-				self.smart_playlist_json(data)
-			elif path == "/rating":
-				self.rating_json(data)
-			else:
-				self.send_json({"error": "not found"}, status=404)
+				if path == "/command":
+					self.command_json(data)
+				elif path == "/playlist":
+					self.playlist_json(data)
+				elif path == "/smart_playlist":
+					self.smart_playlist_json(data)
+				elif path == "/rating":
+					self.rating_json(data)
+				else:
+					self.send_json({"error": "not found"}, status=404)
+			except Exception as e:  # noqa: BLE001
+				logging.exception("MCP POST %s failed", self.path)
+				self.send_json({"error": f"{type(e).__name__}: {e}"}, status=500)
 
 		def command_json(self, data: dict) -> None:
 			from tauon.t_modules.t_webserve import remote_command_handler
