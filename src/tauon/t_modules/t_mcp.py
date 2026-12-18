@@ -84,10 +84,12 @@ def mcpserve(pctl: PlayerCtl, tauon: Tauon, port: int = MCP_PORT) -> None:
 				self.send_json({"error": f"{type(e).__name__}: {e}"}, status=500)
 
 		def state_json(self) -> dict:
+			from tauon.t_modules.t_main import PlayingState
+
 			track = pctl.playing_object()
 			state = {
-				"playing": track is not None and pctl.position is not None,
-				"position": round(pctl.position or 0),
+				"playing": pctl.playing_state in (PlayingState.PLAYING, PlayingState.URL_STREAM),
+				"position": round(pctl.playing_time or 0),
 				"shuffle": bool(pctl.random_mode),
 				"repeat": bool(pctl.repeat_mode),
 				"queue_length": len(pctl.track_queue),
