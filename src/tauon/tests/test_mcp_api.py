@@ -9,6 +9,11 @@ import time
 import urllib.request
 from types import SimpleNamespace
 
+# conftest mocks the native bridge, so the real module imports headless.
+# Stubs mirror its API on purpose: these tests exist to catch drift between
+# t_mcp and the PlayerCtl/StarStore surface it relies on.
+from tauon.t_modules.t_main import PlayingState
+
 
 def _free_port() -> int:
 	with socket.socket() as sock:
@@ -35,12 +40,14 @@ def _stubs() -> tuple[SimpleNamespace, SimpleNamespace]:
 		object_key=lambda t: (t.artist, t.title, t.filename),
 		set_rating_calls=[],
 	)
-	star_store.set_rating = lambda i, v: star_store.set_rating_calls.append((i, v))
+	star_store.set_rating_calls = []
+	star_store.set_rating = lambda index, value, write=False, push=False: star_store.set_rating_calls.append((index, value))
 
 	pctl = SimpleNamespace(
 		master_library=library,
 		star_store=star_store,
-		position=42.0,
+		playing_time=42.0,
+		playing_state=PlayingState.PLAYING,
 		random_mode=True,
 		repeat_mode=False,
 		track_queue=[0, 1],
@@ -109,6 +116,14 @@ def test_state() -> None:
 	assert state["queue_length"] == 2
 	assert state["track"]["title"] == "Sun"
 	assert state["track"]["rating"] == 10
+
+	# Paused: playing False, position still reported (the old stub invented
+	# pctl.position and masked a real attribute error)
+	pctl.playing_state = PlayingState.PAUSED
+	pctl.playing_time = 17.0
+	state = _get(f"http://127.0.0.1:{port}/state")
+	assert state["playing"] is False
+	assert state["position"] == 17
 
 
 def test_library_filter_and_sort() -> None:
