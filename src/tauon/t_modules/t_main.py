@@ -442,6 +442,7 @@ from tauon.t_modules.t_wayland_drag import WaylandDragOut  # noqa: E402
 from tauon.t_modules.t_windows_drag import WindowsDragOut  # noqa: E402
 from tauon.t_modules.t_wayland_blur import WaylandBlur  # noqa: E402
 from tauon.t_modules.t_windows_blur import WindowsBlur  # noqa: E402
+from tauon.t_modules.t_mcp import mcpserve  # noqa: E402
 from tauon.t_modules.t_webserve import (  # noqa: E402
 	VorbisMonitor,
 	authserve,
@@ -39898,6 +39899,11 @@ class Over:
 				_("Only enable in a trusted LAN and do not expose port (7814) to the internet"),
 				mode="warning")
 
+		# Local-only, loopback API for AI assistants (tools/tauon-mcp.py)
+		prefs.mcp_enabled = rows.switch(
+			prefs.mcp_enabled, _("Enable MCP control"),
+			_("Local AI assistants can control Tauon over port 7813. Loopback only."), restart=True)
+
 		listen_along_enabled = rows.switch(tauon.toggle_enable_web, _("Enable Listen Along"), _("Start the web server for remote playback."))
 		if listen_along_enabled:
 			link = f"http://localhost:{prefs.metadata_page_port!s}/listenalong"
@@ -62869,6 +62875,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("fanart.tv-artist", prefs.enable_fanart_artist)
 	cf.update_value("fanart.tv-background", prefs.enable_fanart_bg)
 	cf.update_value("auto-update-playlists", prefs.always_auto_update_playlists)
+	cf.update_value("mcp-enabled", prefs.mcp_enabled)
 	cf.update_value("read-ratings-on-scan", prefs.read_ratings)
 	cf.update_value(
 		"write-ratings-to-tags", "ask" if prefs.write_ratings is None else "true" if prefs.write_ratings else "false")
@@ -63387,6 +63394,7 @@ def load_prefs(bag: Bag) -> None:
 		"bool", "auto-update-playlists",
 		prefs.always_auto_update_playlists,
 		"Automatically update generator playlists")
+	prefs.mcp_enabled = cf.sync_add("bool", "mcp-enabled", prefs.mcp_enabled, "Local MCP control API")
 	prefs.read_ratings = cf.sync_add(
 		"bool", "read-ratings-on-scan", prefs.read_ratings,
 		"Take ratings from file tags (FMPS_RATING, then POPM) when scanning tracks that have no local rating")
@@ -68515,6 +68523,12 @@ def main(holder: Holder) -> Iterator[None]:
 		sdl3.start_ipc_server(remote_command_handler(tauon))
 	except Exception:
 		logging.exception("Failed to start the command server, launcher commands won't reach this instance")
+
+	# Loopback API for local MCP clients (tools/tauon-mcp.py), off by default
+	if prefs.mcp_enabled:
+		mcp_thread = threading.Thread(target=mcpserve, args=[pctl, tauon])
+		mcp_thread.daemon = True
+		mcp_thread.start()
 
 	if prefs.enable_remote:
 		tauon.start_remote()
