@@ -99,19 +99,23 @@ def read_file_rating(path: str) -> int:
 	return 0
 
 
-def write_file_rating(path: str, rating: int) -> None:
+def write_file_rating(path: str, rating: int, preserve_mtime: bool = False) -> None:
 	"""Write a 0-10 rating to the file's standard fields, or remove them for 0. Raises on failure."""
 	from tauon.t_modules.t_tagedit import TagDocument  # noqa: PLC0415 — t_tagedit pulls in PIL
 
 	if not 0 <= rating <= 10:
 		raise ValueError(rating)
+	rating = int(rating)  # Legacy DB entries may hold floats like 10.0
 	if not os.path.isfile(path):
 		raise FileNotFoundError(path)
 
+	stamp = os.stat(path) if preserve_mtime else None
 	# In place: callers hold the write back while the file is open (DeferredTagWrites)
 	doc = TagDocument(path)
 	doc.set_main("rating", str(rating) if rating else "")
 	doc.save()
+	if stamp is not None:
+		os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 	logging.info("Wrote rating %s to %s", rating, path)
 
 

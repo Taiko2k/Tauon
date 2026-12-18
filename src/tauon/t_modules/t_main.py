@@ -1589,6 +1589,7 @@ class StarStore:
 
 	def set_rating(self, index: int, value: int, write: bool = False, push: bool = False) -> None:
 		"""Sets the track user rating. push sends it to the track's server, for ratings the user made."""
+		value = int(value)  # Star math can yield floats; DB and tags need ints
 		key = self.key(index)
 		if key not in self.db:
 			self.db[key] = StarRecord()
@@ -1613,9 +1614,10 @@ class StarStore:
 		While the file is open (playing, or read by FFmpeg), the write waits in tag_writes and this returns True.
 		"""
 		path = tr.fullpath
+		preserve = self.prefs.preserve_rating_mtime
 
 		def write() -> None:
-			write_file_rating(path, value)
+			write_file_rating(path, value, preserve_mtime=preserve)
 			self.note_file_rating(tr, value)
 
 		tag_writes = self.tauon.tag_writes
@@ -39426,6 +39428,9 @@ class Over:
 			hint = _("Saves FMPS_RATING, plus POPM in MP3s.")
 		if rows.switch(writing, _("Write ratings to tags"), hint) != writing:
 			prefs.write_ratings = not writing
+		prefs.preserve_rating_mtime = rows.switch(
+			prefs.preserve_rating_mtime, _("Preserve modified date when rating"),
+			_("Keep each file's modified date unchanged when a rating is written into it."))
 		busy = tauon.rating_job is not None
 		rows.action(
 			_("Write all ratings"), ((_("Write"), None if busy else tauon.start_write_all_ratings, False),),
@@ -62799,6 +62804,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("notify-include-album", prefs.notify_include_album)
 	cf.update_value("show-rating-hint", prefs.rating_playtime_stars)
 	cf.update_value("rating-whole-stars", prefs.rating_whole_stars)
+	cf.update_value("preserve-rating-mtime", prefs.preserve_rating_mtime)
 	cf.update_value("drag-tab-to-unpin", prefs.drag_to_unpin)
 
 	cf.update_value("gallery-thin-borders", prefs.thin_gallery_borders)
@@ -63236,6 +63242,9 @@ def load_prefs(bag: Bag) -> None:
 	prefs.rating_whole_stars = cf.sync_add(
 		"bool", "rating-whole-stars", prefs.rating_whole_stars,
 		"Only allow whole star ratings to be set")
+	prefs.preserve_rating_mtime = cf.sync_add(
+		"bool", "preserve-rating-mtime", prefs.preserve_rating_mtime,
+		"Keep each file's modified date unchanged when a rating is written into it")
 
 	prefs.drag_to_unpin = cf.sync_add(
 		"bool", "drag-tab-to-unpin", prefs.drag_to_unpin,

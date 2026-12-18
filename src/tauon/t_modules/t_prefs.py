@@ -434,6 +434,8 @@ class Prefs:
 	write_ratings: bool | None = None
 	rating_playtime_stars: bool = False
 	rating_whole_stars: bool = False
+	# Keep each file's modified date unchanged when a rating is written into it
+	preserve_rating_mtime: bool = False
 
 	lyrics_subs = {}
 

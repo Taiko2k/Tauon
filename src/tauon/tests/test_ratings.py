@@ -1,5 +1,6 @@
 # Copyright © 2026, Tauon contributors
 
+import os
 from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -61,6 +62,17 @@ def test_write_read_clear_roundtrip(make_audio: Callable, extension: str) -> Non
 		assert not tags.getall("TXXX:FMPS_RATING")
 
 
+def test_preserve_mtime(make_audio: Callable) -> None:
+	path = str(make_audio("mp3"))
+	stamp = os.stat(path).st_mtime_ns
+	write_file_rating(path, 8)
+	assert os.stat(path).st_mtime_ns != stamp  # a plain write updates it
+	before = os.stat(path).st_mtime_ns
+	write_file_rating(path, 0, preserve_mtime=True)
+	assert read_file_rating(path) == 0  # the save still happened
+	assert os.stat(path).st_mtime_ns == before
+
+
 def test_existing_popm_frame_is_updated_in_place(make_audio: Callable) -> None:
 	path = make_audio("mp3")
 	tags = ID3()
@@ -110,7 +122,7 @@ def make_track(**fields: object) -> SimpleNamespace:
 
 
 def make_store(track: SimpleNamespace, *, read: bool = True, write: bool | None = None) -> StarStore:
-	prefs = SimpleNamespace(read_ratings=read, write_ratings=write)
+	prefs = SimpleNamespace(read_ratings=read, write_ratings=write, preserve_rating_mtime=False)
 	gui = SimpleNamespace(
 		message_box=False, message_mode="info", message_box_confirm_callback=None,
 		message_box_no_callback=None, message_box_confirm_reference=())
@@ -158,7 +170,7 @@ def test_rescan_merge_keeps_file_rating_unless_rated_locally() -> None:
 
 def test_unset_preference_asks_once_and_writes_pending_on_yes(monkeypatch: pytest.MonkeyPatch) -> None:
 	written = []
-	monkeypatch.setattr("tauon.t_modules.t_main.write_file_rating", lambda path, value: written.append((path, value)))
+	monkeypatch.setattr("tauon.t_modules.t_main.write_file_rating", lambda path, value, preserve_mtime=False: written.append((path, value)))
 	monkeypatch.setattr("os.path.getmtime", lambda _path: 0)
 	track = make_track()
 	store = make_store(track)
