@@ -79,8 +79,8 @@ TOOLS = [
 			"Unlike tauon_create_playlist, the contents are derived from rules and refresh automatically "
 			"when the library changes. Re-sending the same name updates the existing playlist's rules. "
 			"Code format: space-separated steps in order [source] add… filter… sort… limit… [auto].\n"
-			"  source: self (this playlist) | clr (clear first) — omit for the whole local library\n"
-			"  add:    a \"Artist Name\" (by artist) | f \"text\" (search match) | p \"folder path\" | ext \"flac\" (file type)\n"
+			"  source: s \"Playlist name\" (from playlist) | self (this playlist) | clr (clear first)\n"
+			"  add:    a (all tracks — required when no source step) | a \"Artist Name\" (by artist) | g \"genre\" | f \"text\" (search match) | p \"folder path\" | lb \"label\" | ext \"flac\" (file type)\n"
 			"  filter: l (loved) | rat>4 / rat=5 (rating, halves ok) | rata>3 (album rating) | pc>10 (played >10 times) "
 			"| pt<600 (play time seconds) | d>4 (length minutes) | y>=2020 (year) | sk>5 (skips) | ly (has lyrics) "
 			"| today (released on this day) | norat (unrated) | fx \"text\" (exclude match) | ax \"Artist\" (exclude artist) | px \"Playlist\" (not in playlist)\n"
@@ -155,6 +155,11 @@ def handle_call(name: str, args: dict) -> str:
 		if name == "tauon_set_rating":
 			return json.dumps(api("/rating", {"id": args.get("track_id"), "rating": args.get("rating")}))
 		return json.dumps({"error": f"unknown tool {name}"})
+	except urllib.error.HTTPError as err:
+		try:
+			return err.read().decode()
+		except Exception:  # noqa: BLE001
+			return json.dumps({"error": f"HTTP {err.code}"})
 	except urllib.error.URLError:
 		return json.dumps({"error": "Tauon is not running (nothing listening on 127.0.0.1:7813)"})
 	except Exception as exc:  # noqa: BLE001 - report anything back to the agent
