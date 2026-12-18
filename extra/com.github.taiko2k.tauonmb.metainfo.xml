@@ -103,6 +103,18 @@
 
   <releases>
 
+    <release version="15.2.0" date="2026-12-18">
+      <description>
+        <ul>
+          <li>Audio format is now detected from file contents rather than the extension</li>
+          <li>Fixed a possible case where server syncs lose data</li>
+          <li>Fixed a case where playback goes silent on transition</li>
+          <li>Fixed multi-folder imports stalling after a large folder</li>
+          <li>Fixed no sound with the PipeWire backend and Default device on some setups</li>
+        </ul>
+      </description>
+    </release>
+
     <release version="15.1.1" date="2026-12-10">
       <description>
         <ul>

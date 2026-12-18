@@ -2,8 +2,12 @@
 Changelog
 ---------
 
-### v15.1.2
+### v15.2.0
 
+ - Audio format is now detected from file contents rather than the extension
+ - Fixed a possible case where server syncs lose data
+ - Fixed a case where playback goes silent on transition
+ - Fixed multi-folder imports stalling after a large folder
  - Fixed no sound with the PipeWire backend and Default device on some setups
 
 ### v15.1.1
