@@ -7,8 +7,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "POT-Creation-Date: 2026-11-28 15:45+1300\n"
-"PO-Revision-Date: 2026-10-18 07:51+0000\n"
-"Last-Translator: Jonatan Nyberg <nickwick@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-21 11:46+0000\n"
+"Last-Translator: Daniel Nylander "
+"<yeagersthlm2@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/tauon-music-box/"
 "tauon-music-box/sv/>\n"
 "Language: sv\n"
@@ -16,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.11.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "Generated-By: pygettext.py 1.5\n"
 
 #: src/tauon/t_modules/t_activity.py:104
@@ -36,9 +37,8 @@ msgid "{N} tracks imported"
 msgstr "{N} spår har importerats"
 
 #: src/tauon/t_modules/t_activity.py:111
-#, fuzzy
 msgid "{N} files found"
-msgstr "Antal bearbetade filer: {N}"
+msgstr "{N} filer hittades"
 
 #: src/tauon/t_modules/t_activity.py:113
 msgid "Stopping import…"
@@ -49,9 +49,8 @@ msgid "Scanning Tags…"
 msgstr "Skannar taggar…"
 
 #: src/tauon/t_modules/t_activity.py:120
-#, fuzzy
 msgid "Stopping tag scan…"
-msgstr "Stoppar omkodningen…"
+msgstr "Stoppar taggskanning…"
 
 #: src/tauon/t_modules/t_activity.py:121 src/tauon/t_modules/t_activity.py:132
 msgid "{N} remaining"
@@ -78,28 +77,24 @@ msgid "Accessing PLEX library…"
 msgstr "Öppnar PLEX-biblioteket…"
 
 #: src/tauon/t_modules/t_activity.py:134
-#, fuzzy
 msgid "Updating PLEX library…"
-msgstr "Öppnar PLEX-biblioteket…"
+msgstr "Uppdaterar PLEX-biblioteket…"
 
 #: src/tauon/t_modules/t_activity.py:135
-#, fuzzy
 msgid "Accessing Subsonic library…"
-msgstr "Öppnar PLEX-biblioteket…"
+msgstr "Går åt Subsonic-biblioteket…"
 
 #: src/tauon/t_modules/t_activity.py:135
-#, fuzzy
 msgid "Updating Subsonic library…"
-msgstr "Subsonic-bibliotek."
+msgstr "Uppdaterar Subsonic…"
 
 #: src/tauon/t_modules/t_activity.py:137
 msgid "Accessing JELLYFIN library…"
 msgstr "Öppnar JELLYFIN-biblioteket…"
 
 #: src/tauon/t_modules/t_activity.py:137
-#, fuzzy
 msgid "Updating JELLYFIN library…"
-msgstr "Öppnar JELLYFIN-biblioteket…"
+msgstr "Uppdaterar JELLYFIN-biblioteket…"
 
 #: src/tauon/t_modules/t_activity.py:146 src/tauon/t_modules/t_activity.py:188
 #: src/tauon/t_modules/t_main.py:37404
@@ -107,19 +102,16 @@ msgid "Stopping…"
 msgstr "Stoppar…"
 
 #: src/tauon/t_modules/t_activity.py:148
-#, fuzzy
 msgid "Processing tracks…"
-msgstr "Läser in spår…"
+msgstr "Bearbetar spår…"
 
 #: src/tauon/t_modules/t_activity.py:150
-#, fuzzy
 msgid "{N} of {total} changed tracks"
-msgstr "{done} / {total} spår"
+msgstr "{N} av {total} ändrade spår"
 
 #: src/tauon/t_modules/t_activity.py:152
-#, fuzzy
 msgid "{N} of {total} tracks"
-msgstr "{done} / {total} spår"
+msgstr "{N} av {total} spår"
 
 #: src/tauon/t_modules/t_activity.py:154
 msgid "{N} tracks scanned"
@@ -171,60 +163,51 @@ msgstr "{done} / {total} spår"
 
 #: src/tauon/t_modules/t_activity.py:190
 msgid "Writing ratings to files"
-msgstr ""
+msgstr "Skriver betyg till filer"
 
 #: src/tauon/t_modules/t_activity.py:195
 msgid "Uploading lyrics to LRCLIB…"
 msgstr "Laddar upp låttext till LRCLIB…"
 
 #: src/tauon/t_modules/t_activity.py:202
-#, fuzzy
 msgid "{done} / {total} loved tracks"
-msgstr "{done} / {total} spår"
+msgstr "{done} / {total} gillade spår"
 
 #: src/tauon/t_modules/t_activity.py:204
-#, fuzzy
 msgid "Getting your loved tracks…"
-msgstr "Hämtar uppgifter om vänner…"
+msgstr "Hämtar dina gillade spår…"
 
 #: src/tauon/t_modules/t_activity.py:204
-#, fuzzy
 msgid "Stopping loved tracks scan…"
-msgstr "Stoppar omkodningen…"
+msgstr "Stoppar skanning av gillade spår…"
 
 #: src/tauon/t_modules/t_activity.py:212
-#, fuzzy
 msgid "{done} / {total} friends"
-msgstr "Filer: {done} / {total}"
+msgstr "{done} / {total} vänner"
 
 #: src/tauon/t_modules/t_activity.py:216
-#, fuzzy
 msgid "Scanning friends' loves…"
-msgstr "Skannar skrobblingar…"
+msgstr "Skannar vänners gillade spår…"
 
 #: src/tauon/t_modules/t_activity.py:216
-#, fuzzy
 msgid "Stopping friend loves scan…"
-msgstr "Stoppar omkodningen…"
+msgstr "Stoppar skanning av vänners gillade spår…"
 
 #: src/tauon/t_modules/t_activity.py:224
-#, fuzzy
 msgid "Matching to library…"
-msgstr "Öppnar PLEX-biblioteket…"
+msgstr "Matchar mot biblioteket…"
 
 #: src/tauon/t_modules/t_activity.py:227
-#, fuzzy
 msgid "{done} / {total} scrobbles"
-msgstr "Mappar: {done} / {total}"
+msgstr "{done} / {total} skrobblingar"
 
 #: src/tauon/t_modules/t_activity.py:229
 msgid "Scanning Scrobbles…"
 msgstr "Skannar skrobblingar…"
 
 #: src/tauon/t_modules/t_activity.py:229
-#, fuzzy
 msgid "Stopping scrobble scan…"
-msgstr "Stoppar omkodningen…"
+msgstr "Stoppar skrobblingsskanning…"
 
 #: src/tauon/t_modules/t_activity.py:233 src/tauon/t_modules/t_main.py:36026
 #: src/tauon/t_modules/t_main.py:37629 src/tauon/t_modules/t_main.py:37633
@@ -238,12 +221,11 @@ msgstr "Nätverksfel. Försöker igen senare."
 
 #: src/tauon/t_modules/t_activity.py:237
 msgid "Loves and ratings waiting"
-msgstr ""
+msgstr "Gillanden och betyg väntar"
 
 #: src/tauon/t_modules/t_activity.py:238
-#, fuzzy
 msgid "Can't reach {servers}. Will try again later."
-msgstr "Nätverksfel. Försöker igen senare."
+msgstr "Kan inte nå {servers}. Försöker igen senare."
 
 #: src/tauon/t_modules/t_activity.py:241
 msgid "{N} listening along"
@@ -291,11 +273,11 @@ msgstr "Upprepning av"
 
 #: src/tauon/t_modules/t_aero.py:3426
 msgid "Pause, Right-click: Stop"
-msgstr ""
+msgstr "Pausa, högerklicka: Stoppa"
 
 #: src/tauon/t_modules/t_aero.py:3426
 msgid "Play, Right-click: Stop"
-msgstr ""
+msgstr "Spela, högerklicka: Stoppa"
 
 #: src/tauon/t_modules/t_aero.py:3432 src/tauon/t_modules/t_custom.py:1946
 msgid "Forward"
@@ -343,19 +325,19 @@ msgstr "Ljudet kan inte konverteras för Chromecast"
 
 #: src/tauon/t_modules/t_custom.py:144
 msgid "Unsupported Widget"
-msgstr ""
+msgstr "Widgeten stöds inte"
 
 #: src/tauon/t_modules/t_custom.py:159
 msgid "Unsupported widget: %s"
-msgstr ""
+msgstr "Widget som inte stöds: %s"
 
 #: src/tauon/t_modules/t_custom.py:179 src/tauon/t_modules/t_custom.py:4119
 msgid "Art Box"
-msgstr ""
+msgstr "Bildruta"
 
 #: src/tauon/t_modules/t_custom.py:213 src/tauon/t_modules/t_custom.py:4134
 msgid "Visualiser: Milkdrop"
-msgstr ""
+msgstr "Visualisering: MilkDrop"
 
 #: src/tauon/t_modules/t_custom.py:229
 msgid "MilkDrop is disabled"
@@ -372,7 +354,7 @@ msgstr "Växla automatiskt"
 
 #: src/tauon/t_modules/t_custom.py:311 src/tauon/t_modules/t_custom.py:4136
 msgid "Visualiser: Bars"
-msgstr ""
+msgstr "Visualisering: Staplar"
 
 #: src/tauon/t_modules/t_custom.py:338 src/tauon/t_modules/t_custom.py:576
 msgid "Visualiser requires the Phazor backend"
@@ -380,22 +362,19 @@ msgstr "Visualiseringen kräver ljudmotorn Phazor"
 
 #: src/tauon/t_modules/t_custom.py:445 src/tauon/t_modules/t_custom.py:4140
 msgid "Visualiser: Glass Spectrum"
-msgstr ""
+msgstr "Visualisering: Glass Spectrum"
 
 #: src/tauon/t_modules/t_custom.py:497 src/tauon/t_modules/t_custom.py:4138
-#, fuzzy
 msgid "Visualiser: Spectrogram"
-msgstr "Spektrogram"
+msgstr "Visualisering: Spektrogram"
 
 #: src/tauon/t_modules/t_custom.py:1213 src/tauon/t_modules/t_custom.py:4147
-#, fuzzy
 msgid "Header Bar"
-msgstr "Dölj fält"
+msgstr "Huvudfält"
 
 #: src/tauon/t_modules/t_custom.py:1254 src/tauon/t_modules/t_custom.py:4142
-#, fuzzy
 msgid "Playback Panel"
-msgstr "Uppspelning och cache"
+msgstr "Uppspelningspanel"
 
 #: src/tauon/t_modules/t_custom.py:1745 src/tauon/t_modules/t_main.py:14701
 #: src/tauon/t_modules/t_main.py:21373
@@ -425,14 +404,12 @@ msgid "Stop"
 msgstr "Stoppa"
 
 #: src/tauon/t_modules/t_custom.py:2439 src/tauon/t_modules/t_custom.py:4144
-#, fuzzy
 msgid "Playback panel: Feux"
-msgstr "Uppspelning och cache"
+msgstr "Uppspelningspanel: Feux"
 
 #: src/tauon/t_modules/t_custom.py:2479 src/tauon/t_modules/t_custom.py:4120
-#, fuzzy
 msgid "Playlist List"
-msgstr "Spellistan är tom"
+msgstr "Spellistlista"
 
 #: src/tauon/t_modules/t_custom.py:2486 src/tauon/t_modules/t_custom.py:4126
 #: src/tauon/t_modules/t_main.py:37732 src/tauon/t_modules/t_main.py:64370
@@ -450,35 +427,29 @@ msgid "Folder Navigator"
 msgstr "Mappnavigator"
 
 #: src/tauon/t_modules/t_custom.py:2511 src/tauon/t_modules/t_custom.py:4132
-#, fuzzy
 msgid "Artist Info"
-msgstr "Artist: "
+msgstr "Artistinformation"
 
 #: src/tauon/t_modules/t_custom.py:2538 src/tauon/t_modules/t_custom.py:4129
-#, fuzzy
 msgid "Track: Titles"
-msgstr "Spårtitel"
+msgstr "Spår: Titlar"
 
 #: src/tauon/t_modules/t_custom.py:2549 src/tauon/t_modules/t_custom.py:4130
-#, fuzzy
 msgid "Track: Titles (Centred)"
-msgstr "Spår + omslag (omvänd ordning)"
+msgstr "Spår: Titlar (centrerade)"
 
 #: src/tauon/t_modules/t_custom.py:2562 src/tauon/t_modules/t_custom.py:4128
-#, fuzzy
 msgid "Lyrics Box"
-msgstr "Låttext"
+msgstr "Sångtextruta"
 
 #: src/tauon/t_modules/t_custom.py:2609 src/tauon/t_modules/t_custom.py:4111
 #: src/tauon/t_modules/t_main.py:46789
-#, fuzzy
 msgid "Tracklist"
-msgstr "Spår"
+msgstr "Spårlista"
 
 #: src/tauon/t_modules/t_custom.py:2712 src/tauon/t_modules/t_custom.py:4131
-#, fuzzy
 msgid "Track: Details"
-msgstr "Spårtitel"
+msgstr "Spår: Detaljer"
 
 #: src/tauon/t_modules/t_custom.py:2721 src/tauon/t_modules/t_main.py:15608
 #: src/tauon/t_modules/t_main.py:70812 src/tauon/t_modules/t_main.py:70818
@@ -569,20 +540,17 @@ msgid "Comment"
 msgstr "Kommentar"
 
 #: src/tauon/t_modules/t_custom.py:2861 src/tauon/t_modules/t_custom.py:4113
-#, fuzzy
 msgid "Gallery: Classic"
-msgstr "Galleri"
+msgstr "Galleri: Klassiskt"
 
 #: src/tauon/t_modules/t_custom.py:3014 src/tauon/t_modules/t_custom.py:4115
-#, fuzzy
 msgid "Gallery: Compact"
-msgstr "Galleripanel: bakgrund"
+msgstr "Galleri: Kompakt"
 
 #: src/tauon/t_modules/t_custom.py:3182 src/tauon/t_modules/t_custom.py:3632
 #: src/tauon/t_modules/t_custom.py:4117
-#, fuzzy
 msgid "Albumflow"
-msgstr "Album"
+msgstr "Albumflöde"
 
 #: src/tauon/t_modules/t_custom.py:3976
 msgid "No albums"
@@ -618,74 +586,71 @@ msgstr "Det går inte att låsa: inget delar layouten i den riktningen"
 
 #: src/tauon/t_modules/t_custom.py:6514
 msgid "Delete these cells and the widgets in them?"
-msgstr ""
+msgstr "Ta bort dessa celler och deras widgetar?"
 
 #: src/tauon/t_modules/t_custom.py:6527
 msgid "Remove tab '%s' and everything on it?"
-msgstr ""
+msgstr "Ta bort fliken ”%s” och allt på den?"
 
 #: src/tauon/t_modules/t_custom.py:6579 src/tauon/t_modules/t_main.py:64432
 msgid "Remove Stack"
 msgstr "Ta bort panelgrupp"
 
 #: src/tauon/t_modules/t_custom.py:6581
-#, fuzzy
 msgid "Remove Whole Layout…"
-msgstr "Byt namn på layout…"
+msgstr "Ta bort hela layouten…"
 
 #: src/tauon/t_modules/t_custom.py:6583
-#, fuzzy
 msgid "Remove Tabs (%d)"
-msgstr "Ta bort detta"
+msgstr "Ta bort flikar (%d)"
 
 #: src/tauon/t_modules/t_custom.py:6585
 msgid "Remove Columns (%d)"
-msgstr ""
+msgstr "Ta bort kolumner (%d)"
 
 #: src/tauon/t_modules/t_custom.py:6586
-#, fuzzy
 msgid "Remove Rows (%d)"
-msgstr "Ta bort kantlinje"
+msgstr "Ta bort rader (%d)"
 
 #: src/tauon/t_modules/t_custom.py:6596
 msgid "Everything here is removed"
-msgstr ""
+msgstr "Allt här tas bort"
 
 #: src/tauon/t_modules/t_custom.py:6603
 msgid "This tab is removed"
-msgstr ""
+msgstr "Den här fliken tas bort"
 
 #: src/tauon/t_modules/t_custom.py:6604
 msgid "Neighbours grow into this space"
-msgstr ""
+msgstr "Angränsande celler fyller utrymmet"
 
 #: src/tauon/t_modules/t_custom.py:6609
 msgid "Leaves an empty cell"
-msgstr ""
+msgstr "Lämnar en tom cell"
 
 #: src/tauon/t_modules/t_custom.py:6616
 msgid "Height lock"
-msgstr ""
+msgstr "Lås höjd"
 
 #: src/tauon/t_modules/t_custom.py:6616
 msgid "Width lock"
-msgstr ""
+msgstr "Lås bredd"
 
 #: src/tauon/t_modules/t_custom.py:6618
 msgid "Height lock applies to this whole stack"
-msgstr ""
+msgstr "Höjdlåset gäller hela den här stapeln"
 
 #: src/tauon/t_modules/t_custom.py:6618
 msgid "Width lock applies to this whole stack"
-msgstr ""
+msgstr "Breddlåset gäller hela den här stapeln"
 
 #: src/tauon/t_modules/t_custom.py:6625
 msgid "Edges inside here drag in view mode"
-msgstr ""
+msgstr "Kanterna här kan dras i vyläget"
 
 #: src/tauon/t_modules/t_custom.py:6631
 msgid "The tab switcher owns the border"
-msgstr ""
+msgstr "Flikväxlaren äger kanten"
 
 #: src/tauon/t_modules/t_custom.py:6697
 msgid "Load '%s' template? Replaces this layout."
@@ -709,28 +674,27 @@ msgstr "Tom flik"
 
 #: src/tauon/t_modules/t_custom.py:7739
 msgid "Release over another cell, or an edge of one, to move %s"
-msgstr ""
+msgstr "Släpp över en annan cell eller dess kant för att flytta %s"
 
 #: src/tauon/t_modules/t_custom.py:7764
-#, fuzzy
 msgid "Drag a widget to move it"
-msgstr "Dra och släpp filer för att importera"
+msgstr "Dra en widget för att flytta den"
 
 #: src/tauon/t_modules/t_custom.py:7764
 msgid "Esc to finish"
-msgstr ""
+msgstr "Esc för att avsluta"
 
 #: src/tauon/t_modules/t_custom.py:7764
 msgid "Right-click a cell to edit"
-msgstr ""
+msgstr "Högerklicka på en cell för att redigera"
 
 #: src/tauon/t_modules/t_custom.py:7767
 msgid "Hover a menu item to see what it changes"
-msgstr ""
+msgstr "Håll pekaren över ett menyalternativ för att se vad det ändrar"
 
 #: src/tauon/t_modules/t_custom.py:7848
 msgid "Empty cell · click to add"
-msgstr ""
+msgstr "Tom cell · klicka för att lägga till"
 
 #: src/tauon/t_modules/t_custom.py:7850 src/tauon/t_modules/t_custom.py:7919
 #: src/tauon/t_modules/t_main.py:20649 src/tauon/t_modules/t_main.py:20651
@@ -738,9 +702,8 @@ msgid "Empty"
 msgstr "Tom"
 
 #: src/tauon/t_modules/t_custom.py:7859
-#, fuzzy
 msgid "Tabs"
-msgstr "Visa flikar"
+msgstr "Flikar"
 
 #: src/tauon/t_modules/t_custom.py:7861 src/tauon/t_modules/t_main.py:36137
 #: src/tauon/t_modules/t_main.py:37568
@@ -754,73 +717,68 @@ msgid "Columns"
 msgstr "Kolumner"
 
 #: src/tauon/t_modules/t_custom.py:7864
-#, fuzzy
 msgid "Empty cell"
-msgstr "Tom plats"
+msgstr "Tom cell"
 
 #: src/tauon/t_modules/t_custom.py:7896
-#, fuzzy
 msgid "New cell"
-msgstr "Ny plats"
+msgstr "Ny cell"
 
 #: src/tauon/t_modules/t_custom.py:7982
 msgid "Fixed height: %d px"
-msgstr ""
+msgstr "Fast höjd: %d px"
 
 #: src/tauon/t_modules/t_custom.py:7982
 msgid "Fixed width: %d px"
-msgstr ""
+msgstr "Fast bredd: %d px"
 
 #: src/tauon/t_modules/t_custom.py:7984
-#, fuzzy
 msgid "Square Max: %d px"
-msgstr "Maximal kvadrat"
+msgstr "Maximal kvadratsida: %d px"
 
 #: src/tauon/t_modules/t_custom.py:7986
 msgid "Flexible height: %d px"
-msgstr ""
+msgstr "Flexibel höjd: %d px"
 
 #: src/tauon/t_modules/t_custom.py:7986
 msgid "Flexible width: %d px"
-msgstr ""
+msgstr "Flexibel bredd: %d px"
 
 #: src/tauon/t_modules/t_custom.py:7988
-#, fuzzy
 msgid "resizable in view mode"
-msgstr "Inaktivera brett läge"
+msgstr "storleken kan ändras i vyläget"
 
 #: src/tauon/t_modules/t_custom.py:7995
-#, fuzzy
 msgid "Drag to resize"
-msgstr "Anpassa storleken automatiskt"
+msgstr "Dra för att ändra storlek"
 
 #: src/tauon/t_modules/t_custom.py:8002
 msgid "%s is already there"
-msgstr ""
+msgstr "%s finns redan där"
 
 #: src/tauon/t_modules/t_custom.py:8005
 msgid "Release to move %s into this empty cell"
-msgstr ""
+msgstr "Släpp för att flytta %s till den här tomma cellen"
 
 #: src/tauon/t_modules/t_custom.py:8006
 msgid "Release to swap %s with %s"
-msgstr ""
+msgstr "Släpp för att byta plats på %s och %s"
 
 #: src/tauon/t_modules/t_custom.py:8008
 msgid "Release to move %s left of %s"
-msgstr ""
+msgstr "Släpp för att flytta %s till vänster om %s"
 
 #: src/tauon/t_modules/t_custom.py:8009
 msgid "Release to move %s right of %s"
-msgstr ""
+msgstr "Släpp för att flytta %s till höger om %s"
 
 #: src/tauon/t_modules/t_custom.py:8010
 msgid "Release to move %s above %s"
-msgstr ""
+msgstr "Släpp för att flytta %s ovanför %s"
 
 #: src/tauon/t_modules/t_custom.py:8011
 msgid "Release to move %s below %s"
-msgstr ""
+msgstr "Släpp för att flytta %s nedanför %s"
 
 #: src/tauon/t_modules/t_discord.py:311 src/tauon/t_modules/t_discord.py:376
 #: src/tauon/t_modules/t_discord.py:587
@@ -877,123 +835,112 @@ msgid "Unknown"
 msgstr "Okänd"
 
 #: src/tauon/t_modules/t_extra.py:1191
-#, fuzzy
 msgid "The server refused the login. Check the username and password."
-msgstr "Kontrollera användarnamn och lösenord."
+msgstr "Servern nekade inloggningen. Kontrollera användarnamnet och lösenordet."
 
 #: src/tauon/t_modules/t_extra.py:1193
 msgid "The server refused the request (403)."
-msgstr ""
+msgstr "Servern nekade begäran (403)."
 
 #: src/tauon/t_modules/t_extra.py:1195
 msgid "The server couldn't find it (404)."
-msgstr ""
+msgstr "Servern hittade det inte (404)."
 
 #: src/tauon/t_modules/t_extra.py:1197
 msgid "The server is limiting requests. Try again shortly."
-msgstr ""
+msgstr "Servern begränsar antalet begäranden. Försök igen om en liten stund."
 
 #: src/tauon/t_modules/t_extra.py:1199
 msgid "The server had a problem ({code})."
-msgstr ""
+msgstr "Servern hade ett problem ({code})."
 
 #: src/tauon/t_modules/t_extra.py:1200
-#, fuzzy
 msgid "The server returned an error ({code})."
-msgstr "Maloja-servern returnerade ett fel."
+msgstr "Servern returnerade ett fel ({code})."
 
 #: src/tauon/t_modules/t_extra.py:1232
-#, fuzzy
 msgid "Couldn't make a secure connection to the server."
-msgstr "Det gick inte att ansluta till servern."
+msgstr "Kunde inte upprätta en säker anslutning till servern."
 
 #: src/tauon/t_modules/t_extra.py:1235
 msgid "Couldn't find the server. Check the address and your connection."
-msgstr ""
+msgstr "Kunde inte hitta servern. Kontrollera adressen och anslutningen."
 
 #: src/tauon/t_modules/t_extra.py:1237
 msgid "The server took too long to respond."
-msgstr ""
+msgstr "Servern svarade inte i tid."
 
 #: src/tauon/t_modules/t_extra.py:1239
 msgid "The server refused the connection. Is it running?"
-msgstr ""
+msgstr "Servern nekade anslutningen. Kör den?"
 
 #: src/tauon/t_modules/t_extra.py:1242
-#, fuzzy
 msgid "No network connection."
-msgstr "Inte ansluten."
+msgstr "Ingen nätverksanslutning."
 
 #: src/tauon/t_modules/t_extra.py:1246
-#, fuzzy
 msgid "The connection to the server was lost."
-msgstr "Anslutningen till Maloja-servern lyckades."
+msgstr "Anslutningen till servern bröts."
 
 #: src/tauon/t_modules/t_extra.py:1254
 msgid "The server sent a reply that couldn't be read."
-msgstr ""
+msgstr "Servern skickade ett svar som inte gick att läsa."
 
 #: src/tauon/t_modules/t_extra.py:1256
-#, fuzzy
 msgid "Couldn't reach the server."
-msgstr "Anslut till en Plex-server."
+msgstr "Kunde inte nå servern."
 
 #: src/tauon/t_modules/t_extra.py:1258
-#, fuzzy
 msgid "File not found."
-msgstr "Mappen hittades inte"
+msgstr "Filen hittades inte."
 
 #: src/tauon/t_modules/t_extra.py:1260
 msgid "Permission denied."
-msgstr ""
+msgstr "Åtkomst nekad."
 
 #: src/tauon/t_modules/t_extra.py:1278
-#, fuzzy
 msgid "The server returned an error."
-msgstr "Maloja-servern returnerade ett fel."
+msgstr "Servern returnerade ett fel."
 
 #: src/tauon/t_modules/t_generator.py:106
-#, fuzzy
 msgid "unknown code"
-msgstr "Okänt spår"
+msgstr "okänd kod"
 
 #: src/tauon/t_modules/t_generator.py:159
-#, fuzzy
 msgid "after"
-msgstr "Efter"
+msgstr "efter"
 
 #: src/tauon/t_modules/t_generator.py:161
-#, fuzzy
 msgid "before"
-msgstr "Före"
+msgstr "före"
 
 #: src/tauon/t_modules/t_generator.py:163
 msgid "more than"
-msgstr ""
+msgstr "mer än"
 
 #: src/tauon/t_modules/t_generator.py:164
 msgid "less than"
-msgstr ""
+msgstr "mindre än"
 
 #: src/tauon/t_modules/t_generator.py:165
 msgid "exactly"
-msgstr ""
+msgstr "exakt"
 
 #: src/tauon/t_modules/t_generator.py:166
 msgid "at least"
-msgstr ""
+msgstr "minst"
 
 #: src/tauon/t_modules/t_generator.py:167
 msgid "at most"
-msgstr ""
+msgstr "högst"
 
 #: src/tauon/t_modules/t_generator.py:201
 msgid "Only"
-msgstr ""
+msgstr "Endast"
 
 #: src/tauon/t_modules/t_generator.py:203
 msgid "only"
-msgstr ""
+msgstr "endast"
 
 #: src/tauon/t_modules/t_generator.py:222
 #: src/tauon/t_modules/t_generator.py:243
@@ -1003,70 +950,61 @@ msgstr ""
 #: src/tauon/t_modules/t_generator.py:436
 #: src/tauon/t_modules/t_generator.py:437
 #: src/tauon/t_modules/t_generator.py:626
-#, fuzzy
 msgid "Sort"
-msgstr "Sortering"
+msgstr "Sortera"
 
 #: src/tauon/t_modules/t_generator.py:223
 #: src/tauon/t_modules/t_generator.py:226
 msgid "{name}, {order} first"
-msgstr ""
+msgstr "{name}, {order} först"
 
 #: src/tauon/t_modules/t_generator.py:225
 #: src/tauon/t_modules/t_generator.py:245
 msgid "sort by"
-msgstr ""
+msgstr "sortera efter"
 
 #: src/tauon/t_modules/t_generator.py:230
-#, fuzzy
 msgid "{order} first"
-msgstr "Låten först"
+msgstr "{order} först"
 
 #: src/tauon/t_modules/t_generator.py:238
 #: src/tauon/t_modules/t_generator.py:248
 msgid "A-Z"
-msgstr ""
+msgstr "A-Z"
 
 #: src/tauon/t_modules/t_generator.py:238
 #: src/tauon/t_modules/t_generator.py:248
 msgid "Z-A"
-msgstr ""
+msgstr "Z-A"
 
 #: src/tauon/t_modules/t_generator.py:303
-#, fuzzy
 msgid "{N} min"
-msgstr "{N} återstår"
+msgstr "{N} min"
 
 #: src/tauon/t_modules/t_generator.py:310
-#, fuzzy
 msgid "Playlist"
-msgstr "Spellista:"
+msgstr "Spellista"
 
 #: src/tauon/t_modules/t_generator.py:310
-#, fuzzy
 msgid "from playlist"
-msgstr "Hämta spellista"
+msgstr "från spellistan"
 
 #: src/tauon/t_modules/t_generator.py:311
-#, fuzzy
 msgid "from this playlist"
-msgstr "Inga artister i spellistan"
+msgstr "från den här spellistan"
 
 #: src/tauon/t_modules/t_generator.py:311
 #: src/tauon/t_modules/t_generator.py:567
-#, fuzzy
 msgid "This playlist"
-msgstr "Hämta spellista"
+msgstr "Den här spellistan"
 
 #: src/tauon/t_modules/t_generator.py:312
-#, fuzzy
 msgid "Sources"
-msgstr "Källa"
+msgstr "Källor"
 
 #: src/tauon/t_modules/t_generator.py:312
-#, fuzzy
 msgid "clear the sources"
-msgstr "Källor för omslagsbilder."
+msgstr "rensa källorna"
 
 #: src/tauon/t_modules/t_generator.py:312 src/tauon/t_modules/t_main.py:35056
 #: src/tauon/t_modules/t_main.py:37737 src/tauon/t_modules/t_main.py:64952
@@ -1075,40 +1013,34 @@ msgid "Clear"
 msgstr "Rensa"
 
 #: src/tauon/t_modules/t_generator.py:315
-#, fuzzy
 msgid "take all tracks"
-msgstr "Lägg till alla spår"
+msgstr "hämta alla spår"
 
 #: src/tauon/t_modules/t_generator.py:315
 #: src/tauon/t_modules/t_generator.py:571
 #: src/tauon/t_modules/t_generator_ui.py:471
-#, fuzzy
 msgid "All tracks"
-msgstr "Lägg till alla spår"
+msgstr "Alla spår"
 
 #: src/tauon/t_modules/t_generator.py:316
-#, fuzzy
 msgid "take tracks by"
-msgstr "Gör spårlistan mörkare"
+msgstr "hämta spår av"
 
 #: src/tauon/t_modules/t_generator.py:319
-#, fuzzy
 msgid "Genre (exact)"
-msgstr "Genre: "
+msgstr "Genre (exakt)"
 
 #: src/tauon/t_modules/t_generator.py:319
-#, fuzzy
 msgid "Genre (multi)"
-msgstr "Genre: "
+msgstr "Genre (flera)"
 
 #: src/tauon/t_modules/t_generator.py:320
 msgid "take tracks in genre"
-msgstr ""
+msgstr "hämta spår i genren"
 
 #: src/tauon/t_modules/t_generator.py:321
-#, fuzzy
 msgid "take tracks matching"
-msgstr "Spårbetyg"
+msgstr "hämta matchande spår"
 
 #: src/tauon/t_modules/t_generator.py:321 src/tauon/t_modules/t_main.py:45970
 #: src/tauon/t_modules/t_main.py:48083 src/tauon/t_modules/t_main.py:53308
@@ -1116,19 +1048,16 @@ msgid "Search"
 msgstr "Sök"
 
 #: src/tauon/t_modules/t_generator.py:322
-#, fuzzy
 msgid "Folder"
-msgstr "Ny mapp"
+msgstr "Mapp"
 
 #: src/tauon/t_modules/t_generator.py:322
-#, fuzzy
 msgid "take the folder matching"
-msgstr "Ta bort andra mappar i målmappen"
+msgstr "hämta matchande mapp"
 
 #: src/tauon/t_modules/t_generator.py:324
-#, fuzzy
 msgid "Label (exact)"
-msgstr "Skivbolag: "
+msgstr "Etikett (exakt)"
 
 #: src/tauon/t_modules/t_generator.py:324 src/tauon/t_modules/t_main.py:15627
 #: src/tauon/t_modules/t_main.py:31829 src/tauon/t_modules/t_tagedit_ui.py:1912
@@ -1136,223 +1065,195 @@ msgid "Label"
 msgstr "Skivbolag"
 
 #: src/tauon/t_modules/t_generator.py:325
-#, fuzzy
 msgid "take tracks on label"
-msgstr "Förhindra storleksändring av panelgruppen"
+msgstr "hämta spår med etiketten"
 
 #: src/tauon/t_modules/t_generator.py:326
-#, fuzzy
 msgid "File type"
-msgstr "Filen har tagits bort"
+msgstr "Filtyp"
 
 #: src/tauon/t_modules/t_generator.py:326
-#, fuzzy
 msgid "take files of type"
-msgstr "Värde/typ"
+msgstr "hämta filer av typen"
 
 #: src/tauon/t_modules/t_generator.py:329
 msgid "take the Plex library"
-msgstr ""
+msgstr "hämta Plex-biblioteket"
 
 #: src/tauon/t_modules/t_generator.py:330
-#, fuzzy
 msgid "take Plex library"
-msgstr "Musikbibliotek i nätverket."
+msgstr "hämta Plex-bibliotek"
 
 #: src/tauon/t_modules/t_generator.py:330
 #: src/tauon/t_modules/t_generator.py:586
-#, fuzzy
 msgid "Plex library"
-msgstr "Musikbibliotek i nätverket."
+msgstr "Plex-bibliotek"
 
 #: src/tauon/t_modules/t_generator.py:331
-#, fuzzy
 msgid "Plex playlist"
-msgstr "Nästa spellista"
+msgstr "Plex-spellista"
 
 #: src/tauon/t_modules/t_generator.py:331
-#, fuzzy
 msgid "take Plex playlist"
-msgstr "Spela nästa spelningslista"
+msgstr "hämta Plex-spellista"
 
 #: src/tauon/t_modules/t_generator.py:332
 msgid "take the Jellyfin library"
-msgstr ""
+msgstr "hämta Jellyfin-biblioteket"
 
 #: src/tauon/t_modules/t_generator.py:333
-#, fuzzy
 msgid "Jellyfin playlist"
-msgstr "Hämta spellista"
+msgstr "Jellyfin-spellista"
 
 #: src/tauon/t_modules/t_generator.py:333
-#, fuzzy
 msgid "take Jellyfin playlist"
-msgstr "Spår i spelningslistan"
+msgstr "hämta Jellyfin-spellista"
 
 #: src/tauon/t_modules/t_generator.py:334
 msgid "take Jellyfin library"
-msgstr ""
+msgstr "hämta Jellyfin-bibliotek"
 
 #: src/tauon/t_modules/t_generator.py:334
 #: src/tauon/t_modules/t_generator.py:587
-#, fuzzy
 msgid "Jellyfin library"
-msgstr "Autentiseringsfel i Jellyfin"
+msgstr "Jellyfin-bibliotek"
 
 #: src/tauon/t_modules/t_generator.py:336
-#, fuzzy
 msgid "Jellyfin favourite tracks"
-msgstr "Autentiseringsfel i Jellyfin"
+msgstr "Jellyfin-favoritespår"
 
 #: src/tauon/t_modules/t_generator.py:337
 msgid "take Jellyfin favourite tracks"
-msgstr ""
+msgstr "hämta Jellyfin-favoritespår"
 
 #: src/tauon/t_modules/t_generator.py:339
 msgid "Jellyfin favourite albums"
-msgstr ""
+msgstr "Jellyfin-favoritalbum"
 
 #: src/tauon/t_modules/t_generator.py:340
 msgid "take Jellyfin favourite albums"
-msgstr ""
+msgstr "hämta Jellyfin-favoritalbum"
 
 #: src/tauon/t_modules/t_generator.py:341
-#, fuzzy
 msgid "take the Satellite playlist"
-msgstr "Hämta spellistan med det angivna namnet."
+msgstr "hämta Satellite-spellistan"
 
 #: src/tauon/t_modules/t_generator.py:342
-#, fuzzy
 msgid "Satellite playlist"
-msgstr "Vald spelningslista:"
+msgstr "Satellite-spellista"
 
 #: src/tauon/t_modules/t_generator.py:342
-#, fuzzy
 msgid "take Satellite playlist"
-msgstr "Vald spelningslista:"
+msgstr "hämta Satellite-spellista"
 
 #: src/tauon/t_modules/t_generator.py:343
-#, fuzzy
 msgid "take the Subsonic library"
-msgstr "Subsonic-bibliotek."
+msgstr "hämta Subsonic-biblioteket"
 
 #: src/tauon/t_modules/t_generator.py:344
-#, fuzzy
 msgid "Subsonic playlist"
-msgstr "Subsonic-bibliotek."
+msgstr "Subsonic-spellista"
 
 #: src/tauon/t_modules/t_generator.py:344
-#, fuzzy
 msgid "take Subsonic playlist"
-msgstr "Ange som spellista för synkronisering"
+msgstr "hämta Subsonic-spellista"
 
 #: src/tauon/t_modules/t_generator.py:345
-#, fuzzy
 msgid "take Subsonic library"
-msgstr "Subsonic-bibliotek."
+msgstr "hämta Subsonic-bibliotek"
 
 #: src/tauon/t_modules/t_generator.py:345
 #: src/tauon/t_modules/t_generator.py:589
-#, fuzzy
 msgid "Subsonic library"
-msgstr "Subsonic-bibliotek."
+msgstr "Subsonic-bibliotek"
 
 #: src/tauon/t_modules/t_generator.py:347
 msgid "Subsonic favourite tracks"
-msgstr ""
+msgstr "Subsonic-favoritespår"
 
 #: src/tauon/t_modules/t_generator.py:348
 msgid "take Subsonic favourite tracks"
-msgstr ""
+msgstr "hämta Subsonic-favoritespår"
 
 #: src/tauon/t_modules/t_generator.py:350
 msgid "Subsonic favourite albums"
-msgstr ""
+msgstr "Subsonic-favoritalbum"
 
 #: src/tauon/t_modules/t_generator.py:351
 msgid "take Subsonic favourite albums"
-msgstr ""
+msgstr "hämta Subsonic-favoritalbum"
 
 #: src/tauon/t_modules/t_generator.py:352
-#, fuzzy
 msgid "Tidal playlist"
-msgstr "Målspellista"
+msgstr "Tidal-spellista"
 
 #: src/tauon/t_modules/t_generator.py:352
-#, fuzzy
 msgid "take Tidal playlist"
-msgstr "Spår i spelningslistan"
+msgstr "hämta Tidal-spellista"
 
 #: src/tauon/t_modules/t_generator.py:353
-#, fuzzy
 msgid "Tidal albums"
-msgstr "Sammanlagt antal album"
+msgstr "Tidal-album"
 
 #: src/tauon/t_modules/t_generator.py:353
 msgid "take Tidal favourite albums"
-msgstr ""
+msgstr "hämta Tidal-favoritalbum"
 
 #: src/tauon/t_modules/t_generator.py:354
-#, fuzzy
 msgid "Tidal tracks"
-msgstr "Lägg till alla spår"
+msgstr "Tidal-spår"
 
 #: src/tauon/t_modules/t_generator.py:354
 msgid "take Tidal favourite tracks"
-msgstr ""
+msgstr "hämta Tidal-favoritespår"
 
 #: src/tauon/t_modules/t_generator.py:355
-#, fuzzy
 msgid "Tidal artist"
-msgstr "Ursprunglig artist"
+msgstr "Tidal-artist"
 
 #: src/tauon/t_modules/t_generator.py:355
-#, fuzzy
 msgid "take Tidal artist"
-msgstr "Ursprunglig artist"
+msgstr "hämta Tidal-artist"
 
 #: src/tauon/t_modules/t_generator.py:356
 msgid "Tidal mix"
-msgstr ""
+msgstr "Tidal-mix"
 
 #: src/tauon/t_modules/t_generator.py:356
 msgid "take Tidal mix"
-msgstr ""
+msgstr "hämta Tidal-mix"
 
 #: src/tauon/t_modules/t_generator.py:359
-#, fuzzy
 msgid "Not in"
-msgstr "Inte än"
+msgstr "Inte i"
 
 #: src/tauon/t_modules/t_generator.py:359
 msgid "minus anything in"
-msgstr ""
+msgstr "ta bort allt i"
 
 #: src/tauon/t_modules/t_generator.py:360
 msgid "Keep matching"
-msgstr ""
+msgstr "Behåll matchande"
 
 #: src/tauon/t_modules/t_generator.py:360
 msgid "keep only matches for"
-msgstr ""
+msgstr "behåll endast de som matchar"
 
 #: src/tauon/t_modules/t_generator.py:361
-#, fuzzy
 msgid "Exclude matching"
-msgstr "Utjämning av ljudstyrka vid uppspelning."
+msgstr "Uteslut matchande"
 
 #: src/tauon/t_modules/t_generator.py:361
 msgid "drop matches for"
-msgstr ""
+msgstr "ta bort de som matchar"
 
 #: src/tauon/t_modules/t_generator.py:362
-#, fuzzy
 msgid "Comment has"
-msgstr "Kommentar"
+msgstr "Kommentaren innehåller"
 
 #: src/tauon/t_modules/t_generator.py:362
 msgid "keep comments containing"
-msgstr ""
+msgstr "behåll kommentarer som innehåller"
 
 #: src/tauon/t_modules/t_generator.py:363
 #: src/tauon/t_modules/t_generator.py:366
@@ -1363,7 +1264,7 @@ msgstr "År"
 
 #: src/tauon/t_modules/t_generator.py:367
 msgid "date contains"
-msgstr ""
+msgstr "datum innehåller"
 
 #: src/tauon/t_modules/t_generator.py:370
 #: src/tauon/t_modules/t_generator.py:411
@@ -1373,7 +1274,6 @@ msgstr "Betyg"
 
 #: src/tauon/t_modules/t_generator.py:371
 #: src/tauon/t_modules/t_generator.py:632
-#, fuzzy
 msgid "Album rating"
 msgstr "Albumbetyg"
 
@@ -1382,9 +1282,8 @@ msgid "Play count"
 msgstr "Antal spelningar"
 
 #: src/tauon/t_modules/t_generator.py:374
-#, fuzzy
 msgid "{N} s"
-msgstr "{N} album"
+msgstr "{N} s"
 
 #: src/tauon/t_modules/t_generator.py:374
 #: src/tauon/t_modules/t_generator.py:415
@@ -1394,53 +1293,50 @@ msgstr "Lyssningstid"
 
 #: src/tauon/t_modules/t_generator.py:375
 msgid "seconds"
-msgstr ""
+msgstr "sekunder"
 
 #: src/tauon/t_modules/t_generator.py:376
 #: src/tauon/t_modules/t_generator.py:377
 #: src/tauon/t_modules/t_generator.py:441
 msgid "minutes"
-msgstr ""
+msgstr "minuter"
 
 #: src/tauon/t_modules/t_generator.py:376
 #: src/tauon/t_modules/t_generator.py:417
 #: src/tauon/t_modules/t_generator.py:635
 msgid "Length"
-msgstr ""
+msgstr "Längd"
 
 #: src/tauon/t_modules/t_generator.py:377
 #: src/tauon/t_modules/t_generator.py:418
 #: src/tauon/t_modules/t_generator.py:636
-#, fuzzy
 msgid "Album length"
-msgstr "Omslagsbild"
+msgstr "Albumlängd"
 
 #: src/tauon/t_modules/t_generator.py:380
 #: src/tauon/t_modules/t_generator.py:391
 #: src/tauon/t_modules/t_generator.py:419
 #: src/tauon/t_modules/t_generator.py:637
-#, fuzzy
 msgid "Modified"
-msgstr "Filen ändrad"
+msgstr "Ändrad"
 
 #: src/tauon/t_modules/t_generator.py:381
 msgid "last {N} days"
-msgstr ""
+msgstr "senaste {N} dagarna"
 
 #: src/tauon/t_modules/t_generator.py:381
 #: src/tauon/t_modules/t_generator.py:384
 msgid "over {N} days ago"
-msgstr ""
+msgstr "för mer än {N} dagar sedan"
 
 #: src/tauon/t_modules/t_generator.py:383
 #: src/tauon/t_modules/t_generator.py:394
-#, fuzzy
 msgid "modified"
-msgstr "Filen ändrad"
+msgstr "ändrad"
 
 #: src/tauon/t_modules/t_generator.py:384
 msgid "in the last {N} days"
-msgstr ""
+msgstr "de senaste {N} dagarna"
 
 #: src/tauon/t_modules/t_generator.py:387 src/tauon/t_modules/t_main.py:6672
 msgid "days"
@@ -1448,27 +1344,25 @@ msgstr "dagar"
 
 #: src/tauon/t_modules/t_generator.py:392
 #: src/tauon/t_modules/t_generator.py:395
-#, fuzzy
 msgid "before {D}"
-msgstr "Före"
+msgstr "före {D}"
 
 #: src/tauon/t_modules/t_generator.py:392
 #: src/tauon/t_modules/t_generator.py:395
 msgid "since {D}"
-msgstr ""
+msgstr "sedan {D}"
 
 #: src/tauon/t_modules/t_generator.py:398
 msgid "YYYY-MM-DD"
-msgstr ""
+msgstr "YYYY-MM-DD"
 
 #: src/tauon/t_modules/t_generator.py:400
 msgid "Skips"
-msgstr ""
+msgstr "Överhoppningar"
 
 #: src/tauon/t_modules/t_generator.py:401
-#, fuzzy
 msgid "loved tracks"
-msgstr "Favoritmarkerade spår"
+msgstr "gillade spår"
 
 #: src/tauon/t_modules/t_generator.py:401
 #: src/tauon/t_modules/t_generator.py:613
@@ -1479,9 +1373,8 @@ msgid "Loved"
 msgstr "Favoritmarkerade"
 
 #: src/tauon/t_modules/t_generator.py:402
-#, fuzzy
 msgid "tracks with lyrics"
-msgstr "Spår med låttext"
+msgstr "spår med sångtexter"
 
 #: src/tauon/t_modules/t_generator.py:402
 #: src/tauon/t_modules/t_generator.py:614
@@ -1490,149 +1383,133 @@ msgstr "Har låttext"
 
 #: src/tauon/t_modules/t_generator.py:403
 msgid "tracks released on this day"
-msgstr ""
+msgstr "spår utgivna denna dag"
 
 #: src/tauon/t_modules/t_generator.py:403
 #: src/tauon/t_modules/t_generator.py:615
 #: src/tauon/t_modules/t_generator.py:669
 msgid "On this day"
-msgstr ""
+msgstr "Denna dag"
 
 #: src/tauon/t_modules/t_generator.py:404
-#, fuzzy
 msgid "rated tracks"
-msgstr "Favoritmarkerade spår"
+msgstr "betygsatta spår"
 
 #: src/tauon/t_modules/t_generator.py:404
 #: src/tauon/t_modules/t_generator.py:616
-#, fuzzy
 msgid "Rated"
-msgstr "Samplingsfrekvens"
+msgstr "Betygsatt"
 
 #: src/tauon/t_modules/t_generator.py:405
-#, fuzzy
 msgid "unrated tracks"
-msgstr "Vänd spårordningen"
+msgstr "obetygsatta spår"
 
 #: src/tauon/t_modules/t_generator.py:405
 #: src/tauon/t_modules/t_generator.py:617
-#, fuzzy
 msgid "Unrated"
-msgstr "Genererad:"
+msgstr "Utan betyg"
 
 #: src/tauon/t_modules/t_generator.py:406
-#, fuzzy
 msgid "CUE sheet tracks"
-msgstr "Välj spår"
+msgstr "Spår i CUE-fil"
 
 #: src/tauon/t_modules/t_generator.py:406
 #: src/tauon/t_modules/t_generator.py:619
-#, fuzzy
 msgid "CUE tracks"
-msgstr "{N} spår"
+msgstr "CUE-spår"
 
 #: src/tauon/t_modules/t_generator.py:407
 msgid "hi-res files"
-msgstr ""
+msgstr "högupplösta filer"
 
 #: src/tauon/t_modules/t_generator.py:407
 #: src/tauon/t_modules/t_generator.py:618
 msgid "Hi-res"
-msgstr ""
+msgstr "Högupplöst"
 
 #: src/tauon/t_modules/t_generator.py:410
 #: src/tauon/t_modules/t_generator.py:419
 #: src/tauon/t_modules/t_generator.py:420
 msgid "newest"
-msgstr ""
+msgstr "nyast"
 
 #: src/tauon/t_modules/t_generator.py:410
 #: src/tauon/t_modules/t_generator.py:419
 #: src/tauon/t_modules/t_generator.py:420
 msgid "oldest"
-msgstr ""
+msgstr "äldst"
 
 #: src/tauon/t_modules/t_generator.py:411
 msgid "highest"
-msgstr ""
+msgstr "högst"
 
 #: src/tauon/t_modules/t_generator.py:411
 msgid "lowest"
-msgstr ""
+msgstr "lägst"
 
 #: src/tauon/t_modules/t_generator.py:413
-#, fuzzy
 msgid "Album rating, highest first"
-msgstr "Albumbetyg"
+msgstr "Albumbetyg, högst först"
 
 #: src/tauon/t_modules/t_generator.py:414
 msgid "sort by album rating, highest first"
-msgstr ""
+msgstr "sortera efter albumbetyg, högst först"
 
 #: src/tauon/t_modules/t_generator.py:415
 #: src/tauon/t_modules/t_generator.py:416
 msgid "least"
-msgstr ""
+msgstr "minst"
 
 #: src/tauon/t_modules/t_generator.py:415
 #: src/tauon/t_modules/t_generator.py:416
 msgid "most"
-msgstr ""
+msgstr "mest"
 
 #: src/tauon/t_modules/t_generator.py:416
 #: src/tauon/t_modules/t_generator.py:634
-#, fuzzy
 msgid "Album play time"
-msgstr "Albumets lyssningstid: >, <"
+msgstr "Albumets speltid"
 
 #: src/tauon/t_modules/t_generator.py:417
 #: src/tauon/t_modules/t_generator.py:418
 msgid "longest"
-msgstr ""
+msgstr "längst"
 
 #: src/tauon/t_modules/t_generator.py:417
 #: src/tauon/t_modules/t_generator.py:418
-#, fuzzy
 msgid "shortest"
-msgstr "Sortering"
+msgstr "kortast"
 
 #: src/tauon/t_modules/t_generator.py:420
 #: src/tauon/t_modules/t_generator.py:638 src/tauon/t_modules/t_main.py:47774
-#, fuzzy
 msgid "Imported"
-msgstr "Import"
+msgstr "Importerad"
 
 #: src/tauon/t_modules/t_generator.py:421
 #: src/tauon/t_modules/t_generator.py:640
-#, fuzzy
 msgid "Artist | Album"
-msgstr "Kopiera ”Artist - Album”"
+msgstr "Artist | Album"
 
 #: src/tauon/t_modules/t_generator.py:422
 #: src/tauon/t_modules/t_generator.py:641
-#, fuzzy
 msgid "Album artist | Album"
-msgstr "Albumartist"
+msgstr "Albumartist | Album"
 
 #: src/tauon/t_modules/t_generator.py:427
-#, fuzzy
 msgid "sort by column"
-msgstr "Sortera efter kolumnnamn: >, <"
+msgstr "sortera efter kolumn"
 
 #: src/tauon/t_modules/t_generator.py:429
-#, fuzzy
 msgid "Ascending"
-msgstr "Omkodning"
+msgstr "Stigande"
 
 #: src/tauon/t_modules/t_generator.py:429
-#, fuzzy
 msgid "Descending"
-msgstr "Ändringar väntar"
+msgstr "Fallande"
 
 #: src/tauon/t_modules/t_generator.py:431
-#, fuzzy
 msgid "shuffle tracks"
-msgstr "Blanda spår"
+msgstr "blanda spår"
 
 #: src/tauon/t_modules/t_generator.py:431
 #: src/tauon/t_modules/t_generator.py:433 src/tauon/t_modules/t_main.py:33122
@@ -1642,9 +1519,8 @@ msgid "Tracks"
 msgstr "Spår"
 
 #: src/tauon/t_modules/t_generator.py:432
-#, fuzzy
 msgid "shuffle albums"
-msgstr "Blanda album"
+msgstr "blanda album"
 
 #: src/tauon/t_modules/t_generator.py:432
 #: src/tauon/t_modules/t_generator.py:434 src/tauon/t_modules/t_main.py:37469
@@ -1652,47 +1528,39 @@ msgid "Albums"
 msgstr "Album"
 
 #: src/tauon/t_modules/t_generator.py:433
-#, fuzzy
 msgid "reverse the order"
-msgstr "Ta bort kantlinje"
+msgstr "vänd ordningen"
 
 #: src/tauon/t_modules/t_generator.py:433
 #: src/tauon/t_modules/t_generator.py:434
-#, fuzzy
 msgid "Reverse"
-msgstr "Omvänd ordning"
+msgstr "Omvänd"
 
 #: src/tauon/t_modules/t_generator.py:434
-#, fuzzy
 msgid "reverse album order"
-msgstr "Omvänd albumordning"
+msgstr "vänd albumordningen"
 
 #: src/tauon/t_modules/t_generator.py:435
-#, fuzzy
 msgid "sort by file path"
-msgstr "Sortera efter filsökväg"
+msgstr "sortera efter filsökväg"
 
 #: src/tauon/t_modules/t_generator.py:435
 #: src/tauon/t_modules/t_generator.py:643
-#, fuzzy
 msgid "File path"
 msgstr "Filsökväg"
 
 #: src/tauon/t_modules/t_generator.py:436
-#, fuzzy
 msgid "sort by track number"
-msgstr "Sortera efter spårnummer"
+msgstr "sortera efter spårnummer"
 
 #: src/tauon/t_modules/t_generator.py:436
 #: src/tauon/t_modules/t_generator.py:642
-#, fuzzy
 msgid "Track number"
 msgstr "Spårnummer"
 
 #: src/tauon/t_modules/t_generator.py:437
-#, fuzzy
 msgid "sort by year per artist"
-msgstr "Sortera efter år inom varje artist"
+msgstr "sortera efter år per artist"
 
 #: src/tauon/t_modules/t_generator.py:437
 #: src/tauon/t_modules/t_generator.py:644
@@ -1701,241 +1569,213 @@ msgstr "År per artist"
 
 #: src/tauon/t_modules/t_generator.py:440
 msgid "keep the first {N} tracks"
-msgstr ""
+msgstr "behåll de första {N} spåren"
 
 #: src/tauon/t_modules/t_generator.py:440
 #: src/tauon/t_modules/t_generator.py:441
 #: src/tauon/t_modules/t_generator.py:649
 msgid "Limit"
-msgstr ""
+msgstr "Begränsa"
 
 #: src/tauon/t_modules/t_generator.py:440
 #: src/tauon/t_modules/t_generator.py:443
-#, fuzzy
 msgid "tracks"
-msgstr "Spår"
+msgstr "spår"
 
 #: src/tauon/t_modules/t_generator.py:441
 msgid "stop at {N} minutes"
-msgstr ""
+msgstr "stanna vid {N} minuter"
 
 #: src/tauon/t_modules/t_generator.py:443
-#, fuzzy
 msgid "Max per artist"
-msgstr "År per artist"
+msgstr "Max per artist"
 
 #: src/tauon/t_modules/t_generator.py:444
-#, fuzzy
 msgid "at most {N} per artist"
-msgstr "År per artist"
+msgstr "högst {N} per artist"
 
 #: src/tauon/t_modules/t_generator.py:449
-#, fuzzy
 msgid "Option"
 msgstr "Alternativ"
 
 #: src/tauon/t_modules/t_generator.py:449
 #: src/tauon/t_modules/t_generator_ui.py:1073
-#, fuzzy
 msgid "Auto update"
-msgstr "Automatisk skalning"
+msgstr "Uppdatera automatiskt"
 
 #: src/tauon/t_modules/t_generator.py:506
-#, fuzzy
 msgid "all playlists"
-msgstr "Hämta spellista"
+msgstr "alla spellistor"
 
 #: src/tauon/t_modules/t_generator.py:506
 msgid "from"
-msgstr ""
+msgstr "från"
 
 #: src/tauon/t_modules/t_generator.py:519
-#, fuzzy
 msgid "Unknown code: {C}"
-msgstr "Okänt spår"
+msgstr "Okänd kod: {C}"
 
 #: src/tauon/t_modules/t_generator.py:522
 msgid "Enter a value for {K}"
-msgstr ""
+msgstr "Ange ett värde för {K}"
 
 #: src/tauon/t_modules/t_generator.py:526
 msgid ""
 "Nothing is taken yet. Choose all tracks, an artist, a genre or a search."
 msgstr ""
+"Inga spår har hämtats ännu. Välj alla spår, en artist, en genre eller en "
+"sökning."
 
 #: src/tauon/t_modules/t_generator.py:530
 msgid "A step runs before any tracks are taken, so it does nothing."
-msgstr ""
+msgstr "Ett steg körs innan några spår hämtats och gör därför ingenting."
 
 #: src/tauon/t_modules/t_generator.py:566
-#, fuzzy
 msgid "Playlist…"
-msgstr "Ny spelningslista"
+msgstr "Spellista…"
 
 #: src/tauon/t_modules/t_generator.py:572
-#, fuzzy
 msgid "Artist…"
-msgstr "Artist"
+msgstr "Artist…"
 
 #: src/tauon/t_modules/t_generator.py:573
-#, fuzzy
 msgid "Genre…"
-msgstr "Genre"
+msgstr "Genre…"
 
 #: src/tauon/t_modules/t_generator.py:574 src/tauon/t_modules/t_main.py:65167
 #: src/tauon/t_modules/t_main.py:65211 src/tauon/t_modules/t_main.py:65300
-#, fuzzy
 msgid "Search…"
-msgstr "Söker…"
+msgstr "Sök…"
 
 #: src/tauon/t_modules/t_generator.py:575
-#, fuzzy
 msgid "Folder…"
-msgstr "Ändra mapp…"
+msgstr "Mapp…"
 
 #: src/tauon/t_modules/t_generator.py:576
-#, fuzzy
 msgid "Label…"
-msgstr "Skivbolag"
+msgstr "Etikett…"
 
 #: src/tauon/t_modules/t_generator.py:577
-#, fuzzy
 msgid "File type…"
-msgstr "Filkopiering pågår…"
+msgstr "Filtyp…"
 
 #: src/tauon/t_modules/t_generator.py:579
-#, fuzzy
 msgid "Exact match"
-msgstr "Packa upp arkiv"
+msgstr "Exakt matchning"
 
 #: src/tauon/t_modules/t_generator.py:580
 msgid "Genre (exact)…"
-msgstr ""
+msgstr "Genre (exakt)…"
 
 #: src/tauon/t_modules/t_generator.py:581
 msgid "Genre (multi-value)…"
-msgstr ""
+msgstr "Genre (flera värden)…"
 
 #: src/tauon/t_modules/t_generator.py:582
 msgid "Label (exact)…"
-msgstr ""
+msgstr "Etikett (exakt)…"
 
 #: src/tauon/t_modules/t_generator.py:583
-#, fuzzy
 msgid "Search (exact text)…"
-msgstr "Söktext…"
+msgstr "Sökning (exakt text)…"
 
 #: src/tauon/t_modules/t_generator.py:585 src/tauon/t_modules/t_main.py:36023
 msgid "Services"
 msgstr "Tjänster"
 
 #: src/tauon/t_modules/t_generator.py:588
-#, fuzzy
 msgid "Jellyfin playlist…"
-msgstr "Ny spelningslista"
+msgstr "Jellyfin-spellista…"
 
 #: src/tauon/t_modules/t_generator.py:590
-#, fuzzy
 msgid "Subsonic playlist…"
-msgstr "Subsonic-bibliotek."
+msgstr "Subsonic-spellista…"
 
 #: src/tauon/t_modules/t_generator.py:591
-#, fuzzy
 msgid "Tauon Satellite playlist"
-msgstr "Målspellista"
+msgstr "Tauon Satellite-spellista"
 
 #: src/tauon/t_modules/t_generator.py:592
-#, fuzzy
 msgid "Tidal playlist…"
-msgstr "Ny spelningslista"
+msgstr "Tidal-spellista…"
 
 #: src/tauon/t_modules/t_generator.py:593
 msgid "Tidal favourite albums"
-msgstr ""
+msgstr "Tidal-favoritalbum"
 
 #: src/tauon/t_modules/t_generator.py:594
 msgid "Tidal favourite tracks"
-msgstr ""
+msgstr "Tidal-favoritespår"
 
 #: src/tauon/t_modules/t_generator.py:595
-#, fuzzy
 msgid "Tidal artist…"
-msgstr "Ursprunglig artist"
+msgstr "Tidal-artist…"
 
 #: src/tauon/t_modules/t_generator.py:596
 msgid "Tidal mix…"
-msgstr ""
+msgstr "Tidal-mix…"
 
 #: src/tauon/t_modules/t_generator.py:601 src/tauon/t_modules/t_main.py:47716
-#, fuzzy
 msgid "Filter"
 msgstr "Filter"
 
 #: src/tauon/t_modules/t_generator.py:602
-#, fuzzy
 msgid "Year…"
-msgstr "År"
+msgstr "År…"
 
 #: src/tauon/t_modules/t_generator.py:603 src/tauon/t_modules/t_main.py:65148
 #: src/tauon/t_modules/t_main.py:65193 src/tauon/t_modules/t_main.py:65240
 #: src/tauon/t_modules/t_main.py:65283
-#, fuzzy
 msgid "Rating…"
-msgstr "Betyg"
+msgstr "Betyg…"
 
 #: src/tauon/t_modules/t_generator.py:604
-#, fuzzy
 msgid "Album rating…"
-msgstr "Albumbetyg"
+msgstr "Albumbetyg…"
 
 #: src/tauon/t_modules/t_generator.py:605
-#, fuzzy
 msgid "Play count…"
-msgstr "Antal spelningar"
+msgstr "Antal spelningar…"
 
 #: src/tauon/t_modules/t_generator.py:606
 msgid "Length…"
-msgstr ""
+msgstr "Längd…"
 
 #: src/tauon/t_modules/t_generator.py:607
 msgid "Album length…"
-msgstr ""
+msgstr "Albumlängd…"
 
 #: src/tauon/t_modules/t_generator.py:608
-#, fuzzy
 msgid "Play time…"
-msgstr "Lyssningstid"
+msgstr "Speltid…"
 
 #: src/tauon/t_modules/t_generator.py:609
 msgid "Recently modified…"
-msgstr ""
+msgstr "Nyligen ändrad…"
 
 #: src/tauon/t_modules/t_generator.py:610
 msgid "Modified since date…"
-msgstr ""
+msgstr "Ändrad sedan datum…"
 
 #: src/tauon/t_modules/t_generator.py:611
 msgid "Skips…"
-msgstr ""
+msgstr "Överhoppningar…"
 
 #: src/tauon/t_modules/t_generator.py:621
-#, fuzzy
 msgid "Keep matching…"
-msgstr "Söker…"
+msgstr "Behåll matchande…"
 
 #: src/tauon/t_modules/t_generator.py:622
-#, fuzzy
 msgid "Exclude matching…"
-msgstr "Söker…"
+msgstr "Uteslut matchande…"
 
 #: src/tauon/t_modules/t_generator.py:623
 msgid "Comment contains…"
-msgstr ""
+msgstr "Kommentaren innehåller…"
 
 #: src/tauon/t_modules/t_generator.py:624
-#, fuzzy
 msgid "Not in playlist…"
-msgstr "Inga artister i spellistan"
+msgstr "Inte i spellistan…"
 
 #: src/tauon/t_modules/t_generator.py:627
 msgid "Shuffle tracks"
@@ -1946,72 +1786,60 @@ msgid "Shuffle albums"
 msgstr "Blanda album"
 
 #: src/tauon/t_modules/t_generator.py:645
-#, fuzzy
 msgid "Column…"
-msgstr "Kolumner"
+msgstr "Kolumn…"
 
 #: src/tauon/t_modules/t_generator.py:646
-#, fuzzy
 msgid "Reverse tracks"
-msgstr "Omvänd spårordning"
+msgstr "Vänd spåren"
 
 #: src/tauon/t_modules/t_generator.py:647
-#, fuzzy
 msgid "Reverse albums"
-msgstr "Omvänd albumordning"
+msgstr "Vänd albumen"
 
 #: src/tauon/t_modules/t_generator.py:650
-#, fuzzy
 msgid "Number of tracks…"
-msgstr "Begränsa antal spår"
+msgstr "Antal spår…"
 
 #: src/tauon/t_modules/t_generator.py:651
-#, fuzzy
 msgid "Total time…"
-msgstr "Sammanlagd lyssningstid:"
+msgstr "Total tid…"
 
 #: src/tauon/t_modules/t_generator.py:652
-#, fuzzy
 msgid "Max per artist…"
-msgstr "År per artist"
+msgstr "Max per artist…"
 
 #: src/tauon/t_modules/t_generator.py:668
-#, fuzzy
 msgid "Unplayed"
-msgstr "Spelas inte"
+msgstr "Ospelade"
 
 #: src/tauon/t_modules/t_generator.py:670
 msgid "Recently added"
-msgstr ""
+msgstr "Nyligen tillagda"
 
 #: src/tauon/t_modules/t_generator.py:673
-#, fuzzy
 msgid "Top rated albums"
 msgstr "Högst betygsatta album"
 
 #: src/tauon/t_modules/t_generator.py:674
-#, fuzzy
 msgid "Most played"
-msgstr "Spelas inte"
+msgstr "Mest spelade"
 
 #: src/tauon/t_modules/t_generator.py:676
 msgid "One-hour mix"
-msgstr ""
+msgstr "Entimmesmix"
 
 #: src/tauon/t_modules/t_generator.py:677
-#, fuzzy
 msgid "Album roulette"
-msgstr "Omslagsbild"
+msgstr "Albumroulette"
 
 #: src/tauon/t_modules/t_generator.py:678
-#, fuzzy
 msgid "Hi-res only"
-msgstr "Endast spår"
+msgstr "Endast högupplöst"
 
 #: src/tauon/t_modules/t_generator.py:680
-#, fuzzy
 msgid "Auto-sorting"
-msgstr "Automatisk export"
+msgstr "Automatisk sortering"
 
 #: src/tauon/t_modules/t_generator_ui.py:276
 #: src/tauon/t_modules/t_main.py:14764 src/tauon/t_modules/t_main.py:18648
@@ -2024,69 +1852,60 @@ msgstr "Ny spellista"
 
 #: src/tauon/t_modules/t_generator_ui.py:465
 #: src/tauon/t_modules/t_generator_ui.py:466
-#, fuzzy
 msgid "+ Add step"
-msgstr "+ Lägg till station"
+msgstr "+ Lägg till steg"
 
 #: src/tauon/t_modules/t_generator_ui.py:470
-#, fuzzy
 msgid "All playlists"
-msgstr "Hämta spellista"
+msgstr "Alla spellistor"
 
 #: src/tauon/t_modules/t_generator_ui.py:470
 msgid "From"
-msgstr ""
+msgstr "Från"
 
 #: src/tauon/t_modules/t_generator_ui.py:471
 msgid "Take"
-msgstr ""
+msgstr "Hämta"
 
 #: src/tauon/t_modules/t_generator_ui.py:472
 msgid "+ Filter, sort or limit"
-msgstr ""
+msgstr "+ Filtrera, sortera eller begränsa"
 
 #: src/tauon/t_modules/t_generator_ui.py:472
 msgid "Then"
-msgstr ""
+msgstr "Sedan"
 
 #: src/tauon/t_modules/t_generator_ui.py:491
-#, fuzzy
 msgid "Close the quotation mark…"
-msgstr "Avslutande citattecken saknas…"
+msgstr "Avsluta citattecknet…"
 
 #: src/tauon/t_modules/t_generator_ui.py:497
-#, fuzzy
 msgid "Disabled. This is a normal playlist."
-msgstr "Okej, nu är det en vanlig spellista."
+msgstr "Inaktiverat. Det här är en vanlig spellista."
 
 #: src/tauon/t_modules/t_generator_ui.py:500
 msgid "Playlist not found"
 msgstr "Spellistan hittades inte"
 
 #: src/tauon/t_modules/t_generator_ui.py:502
-#, fuzzy
 msgid "No tracks match"
-msgstr "{N} spår har importerats"
+msgstr "Inga spår matchar"
 
 #: src/tauon/t_modules/t_generator_ui.py:504
-#, fuzzy
 msgid "Some codes could not run"
-msgstr "Vissa spår kunde inte skannas om"
+msgstr "Vissa koder kunde inte köras"
 
 #: src/tauon/t_modules/t_generator_ui.py:506
-#, fuzzy
 msgid "Ready. {N} track in playlist"
-msgstr "Spår i spelningslistan"
+msgstr "Klar. {N} spår i spellistan"
 
 #: src/tauon/t_modules/t_generator_ui.py:506
-#, fuzzy
 msgid "Ready. {N} tracks in playlist"
-msgstr "Spår i spelningslistan"
+msgstr "Klar. {N} spår i spellistan"
 
 #: src/tauon/t_modules/t_generator_ui.py:511
-#, fuzzy
 msgid "No tracks"
-msgstr "{N} spår"
+msgstr "Inga spår"
 
 #: src/tauon/t_modules/t_generator_ui.py:518
 #: src/tauon/t_modules/t_main.py:49341 src/tauon/t_modules/t_main.py:49482
@@ -2100,45 +1919,44 @@ msgstr "{N} spår"
 
 #: src/tauon/t_modules/t_generator_ui.py:519
 msgid "{H} h {M} m"
-msgstr ""
+msgstr "{H} tim {M} min"
 
 #: src/tauon/t_modules/t_generator_ui.py:676
-#, fuzzy
 msgid "Unknown code"
-msgstr "Okänd"
+msgstr "Okänd kod"
 
 #: src/tauon/t_modules/t_generator_ui.py:686
 msgid "Kept as written. Fix it here or remove it."
-msgstr ""
+msgstr "Behålls som skrivet. Rätta det här eller ta bort det."
 
 #: src/tauon/t_modules/t_generator_ui.py:712
 msgid "Renaming that playlist updates this."
-msgstr ""
+msgstr "Om spellistan byter namn uppdateras även detta."
 
 #: src/tauon/t_modules/t_generator_ui.py:737
 msgid "No settings. Drag the step to move it."
-msgstr ""
+msgstr "Inga inställningar. Dra steget för att flytta det."
 
 #: src/tauon/t_modules/t_generator_ui.py:822
 msgid "Regenerates on playlist entry and after importing music."
-msgstr ""
+msgstr "Genereras på nytt när spellistan öppnas och efter musikimport."
 
 #: src/tauon/t_modules/t_generator_ui.py:824
 msgid "Off. Use Regenerate to update it."
-msgstr ""
+msgstr "Av. Använd Generera på nytt för att uppdatera den."
 
 #: src/tauon/t_modules/t_generator_ui.py:826
 msgid "Off. Shuffled playlists don't update unless this is ticked."
-msgstr ""
+msgstr "Av. Blandade spellistor uppdateras inte om detta inte är markerat."
 
 #: src/tauon/t_modules/t_generator_ui.py:827
 msgid "Following the global setting: updates on entry and after imports."
 msgstr ""
+"Följer den globala inställningen: uppdateras när den öppnas och efter import."
 
 #: src/tauon/t_modules/t_generator_ui.py:964
-#, fuzzy
 msgid "Smart playlist"
-msgstr "Målspellista"
+msgstr "Smart spellista"
 
 #: src/tauon/t_modules/t_generator_ui.py:970
 msgid "Playlist name"
@@ -2153,16 +1971,15 @@ msgstr "Förinställningar"
 
 #: src/tauon/t_modules/t_generator_ui.py:986
 msgid "Click a step to edit it. Drag to reorder."
-msgstr ""
+msgstr "Klicka på ett steg för att redigera det. Dra för att ändra ordningen."
 
 #: src/tauon/t_modules/t_generator_ui.py:988
 msgid "This generator has several stages, so it's shown as one list."
-msgstr ""
+msgstr "Den här generatorn har flera steg och visas därför som en enda lista."
 
 #: src/tauon/t_modules/t_generator_ui.py:1066
-#, fuzzy
 msgid "Generator code"
-msgstr "Generera"
+msgstr "Generatorkod"
 
 #: src/tauon/t_modules/t_generator_ui.py:1083
 #: src/tauon/t_modules/t_generator_ui.py:1087
@@ -2182,13 +1999,12 @@ msgid "Cancel"
 msgstr "Avbryt"
 
 #: src/tauon/t_modules/t_generator_ui.py:1099
-#, fuzzy
 msgid "Convert to normal playlist"
-msgstr "Spela nästa spelningslista"
+msgstr "Konvertera till vanlig spellista"
 
 #: src/tauon/t_modules/t_generator_ui.py:1105
 msgid "Keep the current tracks and remove the generator"
-msgstr ""
+msgstr "Behåll nuvarande spår och ta bort generatorn"
 
 #: src/tauon/t_modules/t_guitar_chords.py:93
 msgid "Insufficient metadata to search"
@@ -2232,23 +2048,20 @@ msgid "Check username and password."
 msgstr "Kontrollera användarnamn och lösenord."
 
 #: src/tauon/t_modules/t_jellyfin.py:201
-#, fuzzy
 msgid "Couldn't sign in to Jellyfin"
-msgstr "Det gick inte att ansluta till Jellyfin"
+msgstr "Kunde inte logga in på Jellyfin"
 
 #: src/tauon/t_modules/t_jellyfin.py:596 src/tauon/t_modules/t_main.py:22066
 #: src/tauon/t_modules/t_main.py:22076
 #: src/tauon/t_modules/t_remote_playlists.py:91
 #: src/tauon/t_modules/t_remote_playlists.py:95
 #: src/tauon/t_modules/t_subsonic.py:465
-#, fuzzy
 msgid "Could not connect to the server"
-msgstr "Det gick inte att ansluta till servern."
+msgstr "Kunde inte ansluta till servern"
 
 #: src/tauon/t_modules/t_jellyfin.py:639
-#, fuzzy
 msgid "Error fetching Jellyfin playlist"
-msgstr "Kan inte skapa Spotify-lista"
+msgstr "Fel vid hämtning av Jellyfin-spellistan"
 
 #: src/tauon/t_modules/t_jellyfin.py:827
 msgid "Error connecting to Jellyfin"
@@ -2267,29 +2080,28 @@ msgid "Jellyfin Collection"
 msgstr "Jellyfin-samling"
 
 #: src/tauon/t_modules/t_main.py:1495
-#, fuzzy
 msgid "Couldn't write rating to file"
-msgstr "Det gick inte att skriva låttexten till filen"
+msgstr "Kunde inte skriva betyget till filen"
 
 #: src/tauon/t_modules/t_main.py:1518
-#, fuzzy
 msgid "Also write ratings into your music file tags on disk?"
-msgstr "Spara även låttexter i filer på disken"
+msgstr "Skriv även betyg till musikfilernas taggar på disken?"
 
 #: src/tauon/t_modules/t_main.py:1519
 msgid ""
 "Ratings are kept in Tauon either way. Change this later in Settings › "
 "Library › Ratings."
 msgstr ""
+"Betygen sparas i Tauon oavsett vilket. Ändra detta senare under "
+"Inställningar › Bibliotek › Betyg."
 
 #: src/tauon/t_modules/t_main.py:1744
 msgid "Mouse back"
-msgstr ""
+msgstr "Mus: bakåt"
 
 #: src/tauon/t_modules/t_main.py:1746
-#, fuzzy
 msgid "Mouse forward"
-msgstr "Framåt"
+msgstr "Mus: framåt"
 
 #: src/tauon/t_modules/t_main.py:3075
 msgid "Rescanning folders…"
@@ -2336,28 +2148,24 @@ msgid "Logout will complete on app restart."
 msgstr "Utloggningen slutförs när appen startas om."
 
 #: src/tauon/t_modules/t_main.py:5642
-#, fuzzy
 msgid "Already connected to {service}"
-msgstr "Redan ansluten till Last.fm"
+msgstr "Redan ansluten till {service}"
 
 #: src/tauon/t_modules/t_main.py:5646
 msgid "Authorise an account in settings"
 msgstr "Auktorisera ett konto i inställningarna"
 
 #: src/tauon/t_modules/t_main.py:5646
-#, fuzzy
 msgid "No {service} account registered"
-msgstr "Inget Last.fm-konto har registrerats"
+msgstr "Inget {service}-konto registrerat"
 
 #: src/tauon/t_modules/t_main.py:5657
-#, fuzzy
 msgid "Connection to {service} was successful."
-msgstr "Anslutningen till Maloja-servern lyckades."
+msgstr "Anslutningen till {service} lyckades."
 
 #: src/tauon/t_modules/t_main.py:5665
-#, fuzzy
 msgid "Error connecting to {service} network"
-msgstr "Det gick inte att ansluta till Last.fm"
+msgstr "Fel vid anslutning till nätverket för {service}"
 
 #: src/tauon/t_modules/t_main.py:5684 src/tauon/t_modules/t_main.py:5697
 msgid "Error communicating with Last.fm network"
@@ -2369,9 +2177,8 @@ msgstr "Fel: Ingen anslutning till last.fm"
 
 #: src/tauon/t_modules/t_main.py:5724 src/tauon/t_modules/t_main.py:5730
 #: src/tauon/t_modules/t_main.py:21944
-#, fuzzy
 msgid "Scrobble scan cancelled"
-msgstr "Skrobblingar och favoritmarkeringar."
+msgstr "Skrobblingsskanningen avbröts"
 
 #: src/tauon/t_modules/t_main.py:5740
 msgid "Scanning failed. Try again?"
@@ -2390,31 +2197,28 @@ msgid "There was an error, try re-log in"
 msgstr "Ett fel uppstod. Försök att logga in igen"
 
 #: src/tauon/t_modules/t_main.py:6151
-#, fuzzy
 msgid "Friend loves scan cancelled"
-msgstr "Hämtningen av förinställningar avbröts"
+msgstr "Skanningen av vänners gillade spår avbröts"
 
 #: src/tauon/t_modules/t_main.py:6168
 msgid "There was an error getting friends loves"
 msgstr "Det gick inte att hämta vännernas favoritmarkerade spår"
 
 #: src/tauon/t_modules/t_main.py:6177
-#, fuzzy
 msgid "Friend loves scan complete"
-msgstr "Mappen har flyttats."
+msgstr "Skanningen av vänners gillade spår är klar"
 
 #: src/tauon/t_modules/t_main.py:6178
 msgid "{N} tracks in your library are loved by friends"
-msgstr ""
+msgstr "Dina vänner gillar {N} spår i ditt bibliotek"
 
 #: src/tauon/t_modules/t_main.py:6191
 msgid "No username found"
 msgstr "Inget användarnamn hittades"
 
 #: src/tauon/t_modules/t_main.py:6199
-#, fuzzy
 msgid "Loved tracks scan cancelled"
-msgstr "{N} spår har skannats"
+msgstr "Skanningen av gillade spår avbröts"
 
 #: src/tauon/t_modules/t_main.py:6202
 msgid "User has no loved tracks."
@@ -2718,7 +2522,7 @@ msgstr "Inga källor för låttexter är aktiverade."
 
 #: src/tauon/t_modules/t_main.py:11616
 msgid "Turn one on in Settings › Library › Lyrics."
-msgstr ""
+msgstr "Aktivera ett under Inställningar › Bibliotek › Sångtexter."
 
 #: src/tauon/t_modules/t_main.py:11625
 msgid "Let's be polite and try later."
@@ -2744,50 +2548,42 @@ msgid "Insufficient metadata to get lyrics"
 msgstr "För lite metadata för att hämta låttext"
 
 #: src/tauon/t_modules/t_main.py:11797
-#, fuzzy
 msgid "Cleared lyrics in Tauon only"
-msgstr "Synkroniserade låttexter har bara rensats i Tauon"
+msgstr "Sångtexterna rensades bara i Tauon"
 
 #: src/tauon/t_modules/t_main.py:11798
-#, fuzzy
 msgid "The .txt file was kept because \"Save lyrics edits to tags\" is off."
 msgstr ""
-".lrc-filen behölls eftersom ”Spara synkroniserade låttexter i .lrc” är "
+".txt-filen behölls eftersom ”Spara ändringar av sångtexter i taggar” är "
 "avstängt."
 
 #: src/tauon/t_modules/t_main.py:11806
-#, fuzzy
 msgid "Could not delete lyrics file"
-msgstr "Det gick inte att skriva låttexten till filen"
+msgstr "Kunde inte ta bort sångtextfilen"
 
 #: src/tauon/t_modules/t_main.py:11806
-#, fuzzy
 msgid "The .txt file could not be deleted."
-msgstr ".lrc-filen kunde inte tas bort."
+msgstr ".txt-filen kunde inte tas bort."
 
 #: src/tauon/t_modules/t_main.py:11808
-#, fuzzy
 msgid "Deleted lyrics file"
-msgstr "Ta bort spårfil"
+msgstr "Sångtextfilen har tagits bort"
 
 #: src/tauon/t_modules/t_main.py:11854
-#, fuzzy
 msgid "Could not delete synced lyrics file"
-msgstr "Det gick inte att rensa synkroniserade låttexter"
+msgstr "Kunde inte ta bort filen med synkroniserad sångtext"
 
 #: src/tauon/t_modules/t_main.py:11855
 msgid "The .lrc file could not be deleted."
 msgstr ".lrc-filen kunde inte tas bort."
 
 #: src/tauon/t_modules/t_main.py:11864
-#, fuzzy
 msgid "Also removed from tags"
-msgstr "Borttaget från taggar"
+msgstr "Även borttaget från taggarna"
 
 #: src/tauon/t_modules/t_main.py:11864 src/tauon/t_modules/t_main.py:11866
-#, fuzzy
 msgid "Deleted synced lyrics file"
-msgstr "Synkroniserade låttexter har rensats"
+msgstr "Filen med synkroniserad sångtext har tagits bort"
 
 #: src/tauon/t_modules/t_main.py:11868
 msgid "Cleared synced lyrics"
@@ -2812,14 +2608,12 @@ msgid "No synced lyrics were cleared"
 msgstr "Inga synkroniserade låttexter rensades"
 
 #: src/tauon/t_modules/t_main.py:11900
-#, fuzzy
 msgid "Delete Lyrics File"
-msgstr "Ta bort spårfil"
+msgstr "Ta bort sångtextfil"
 
 #: src/tauon/t_modules/t_main.py:11904
-#, fuzzy
 msgid "Delete Synced Lyrics File"
-msgstr "Rensa synkroniserad låttext"
+msgstr "Ta bort fil med synkroniserad sångtext"
 
 #: src/tauon/t_modules/t_main.py:11961 src/tauon/t_modules/t_main.py:11979
 msgid "Could not write lyrics to file"
@@ -2972,18 +2766,16 @@ msgid "Folder not found"
 msgstr "Mappen hittades inte"
 
 #: src/tauon/t_modules/t_main.py:12635
-#, fuzzy
 msgid "Add Music Folder"
-msgstr "Importera musikmapp"
+msgstr "Lägg till musikmapp"
 
 #: src/tauon/t_modules/t_main.py:12635 src/tauon/t_modules/t_tagedit_ui.py:2167
 msgid "Add"
 msgstr "Lägg till"
 
 #: src/tauon/t_modules/t_main.py:12639 src/tauon/t_modules/t_main.py:12648
-#, fuzzy
 msgid "Could not open a folder picker"
-msgstr "Det gick inte att läsa {file}"
+msgstr "Kunde inte öppna mappväljaren"
 
 #: src/tauon/t_modules/t_main.py:12660 src/tauon/t_modules/t_main.py:24595
 msgid "Could not access! Possible insufficient Flatpak permissions."
@@ -3007,19 +2799,16 @@ msgstr ""
 "information."
 
 #: src/tauon/t_modules/t_main.py:12686
-#, fuzzy
 msgid "No music found"
-msgstr "Inga träffar"
+msgstr "Ingen musik hittades"
 
 #: src/tauon/t_modules/t_main.py:12688
-#, fuzzy
 msgid "Imported 1 track"
-msgstr "Importera spår"
+msgstr "Importerade 1 spår"
 
 #: src/tauon/t_modules/t_main.py:12690
-#, fuzzy
 msgid "Imported {N} tracks"
-msgstr "Importera spår"
+msgstr "Importerade {N} spår"
 
 #: src/tauon/t_modules/t_main.py:12713
 msgid "This includes the conversion of a lossy codec to a lossless one!"
@@ -3088,9 +2877,8 @@ msgid "Top Genres"
 msgstr "Toppgenrer"
 
 #: src/tauon/t_modules/t_main.py:13147
-#, fuzzy
 msgid "Sync with Server"
-msgstr "Synkronisera till enhet"
+msgstr "Synkronisera med servern"
 
 #: src/tauon/t_modules/t_main.py:13151
 msgid "Cannot sync when in transcode inplace mode"
@@ -3332,12 +3120,11 @@ msgstr "Indatafilen saknas"
 
 #: src/tauon/t_modules/t_main.py:14245
 msgid "Custom layouts failed to load; see the log."
-msgstr ""
+msgstr "Anpassade layouter kunde inte läsas in. Se loggen."
 
 #: src/tauon/t_modules/t_main.py:14245
-#, fuzzy
 msgid "Layouts folder unavailable"
-msgstr "Ingen layout tillgänglig."
+msgstr "Layoutmappen är inte tillgänglig"
 
 #: src/tauon/t_modules/t_main.py:14275
 msgid "Transcoding tracks from network locations is not supported"
@@ -3388,14 +3175,12 @@ msgstr ""
 "Det gick inte att hitta en mapp med artistens namn för att matcha mappnivån."
 
 #: src/tauon/t_modules/t_main.py:14651
-#, fuzzy
 msgid "Moved 1 file to trash"
-msgstr "Flyttar mappen till systemets papperskorg"
+msgstr "Flyttade 1 fil till papperskorgen"
 
 #: src/tauon/t_modules/t_main.py:14653
-#, fuzzy
 msgid "Moved {N} files to trash"
-msgstr "Flyttar mappen till systemets papperskorg"
+msgstr "Flyttade {N} filer till papperskorgen"
 
 #: src/tauon/t_modules/t_main.py:14670
 msgid "Error deleting file"
@@ -3406,69 +3191,57 @@ msgid "Error deleting one or more files"
 msgstr "Det gick inte att ta bort en eller flera filer"
 
 #: src/tauon/t_modules/t_main.py:14674
-#, fuzzy
 msgid "Deleted {N} of {T} files"
-msgstr "Filer: {N}/{T}"
+msgstr "Tog bort {N} av {T} filer"
 
 #: src/tauon/t_modules/t_main.py:14676
-#, fuzzy
 msgid "Deleted 1 file"
-msgstr "Ta bort filen."
+msgstr "Tog bort 1 fil"
 
 #: src/tauon/t_modules/t_main.py:14678
-#, fuzzy
 msgid "Deleted {N} files"
-msgstr "Ta bort filer"
+msgstr "Tog bort {N} filer"
 
 #: src/tauon/t_modules/t_main.py:14732
-#, fuzzy
 msgid "Un-Ban Track"
-msgstr "Okänt spår"
+msgstr "Tillåt spår"
 
 #: src/tauon/t_modules/t_main.py:14733 src/tauon/t_modules/t_main.py:65149
-#, fuzzy
 msgid "Ban Track"
-msgstr "Slumpmässigt spår"
+msgstr "Blockera spår"
 
 #: src/tauon/t_modules/t_main.py:14748
-#, fuzzy
 msgid "Un-Ban Folder"
-msgstr "Skanna om mappen"
+msgstr "Tillåt mapp"
 
 #: src/tauon/t_modules/t_main.py:14749 src/tauon/t_modules/t_main.py:65194
 #: src/tauon/t_modules/t_main.py:65284
-#, fuzzy
 msgid "Ban Folder"
-msgstr "Skanna om mappen"
+msgstr "Blockera mapp"
 
 #: src/tauon/t_modules/t_main.py:14787
-#, fuzzy
 msgid "Added to {name}"
-msgstr "Namnet har ändrats till: {name}"
+msgstr "Lades till i {name}"
 
 #: src/tauon/t_modules/t_main.py:14844
-#, fuzzy
 msgid "Love Tracks"
-msgstr "Favoritmarkera spår"
+msgstr "Gilla spår"
 
 #: src/tauon/t_modules/t_main.py:14844
-#, fuzzy
 msgid "Un-Love Tracks"
-msgstr "Ta bort favoritmarkering"
+msgstr "Sluta gilla spår"
 
 #: src/tauon/t_modules/t_main.py:14866
-#, fuzzy
 msgid "Un-Ban Tracks"
-msgstr "Okänt spår"
+msgstr "Tillåt spår"
 
 #: src/tauon/t_modules/t_main.py:14866 src/tauon/t_modules/t_main.py:65241
-#, fuzzy
 msgid "Ban Tracks"
-msgstr "Spår"
+msgstr "Blockera spår"
 
 #: src/tauon/t_modules/t_main.py:14988
 msgid "A selected CUE track shares its file with unselected tracks"
-msgstr ""
+msgstr "Ett markerat CUE-spår delar fil med omarkerade spår"
 
 #: src/tauon/t_modules/t_main.py:14996 src/tauon/t_modules/t_main.py:15019
 msgid "Cannot delete a network track"
@@ -3476,12 +3249,11 @@ msgstr "Det går inte att ta bort ett nätverksspår"
 
 #: src/tauon/t_modules/t_main.py:15009
 msgid "The playlist changed, nothing was deleted"
-msgstr ""
+msgstr "Spellistan ändrades, inget togs bort"
 
 #: src/tauon/t_modules/t_main.py:15022
-#, fuzzy
 msgid "This CUE track shares its file with other tracks"
-msgstr "Det här är ett nätverksspår."
+msgstr "Det här CUE-spåret delar fil med andra spår"
 
 #: src/tauon/t_modules/t_main.py:15040
 msgid "Cannot physically delete"
@@ -3713,9 +3485,8 @@ msgid "Hide bar"
 msgstr "Dölj fält"
 
 #: src/tauon/t_modules/t_main.py:15639 src/tauon/t_modules/t_main.py:65008
-#, fuzzy
 msgid "Restore Sorting"
-msgstr "Stoppar..."
+msgstr "Återställ sorteringen"
 
 #: src/tauon/t_modules/t_main.py:15643
 msgid "Enable Magnet Mode"
@@ -3744,53 +3515,48 @@ msgid "Play History"
 msgstr "Uppspelningshistorik"
 
 #: src/tauon/t_modules/t_main.py:16094
-#, fuzzy
 msgid "Ratings are already being written"
-msgstr "Stationen finns redan i: "
+msgstr "Betygen håller redan på att skrivas"
 
 #: src/tauon/t_modules/t_main.py:16133
-#, fuzzy
 msgid "Wrote {N} ratings to files"
-msgstr "{N} aktiva filer"
+msgstr "Skrev {N} betyg till filer"
 
 #: src/tauon/t_modules/t_main.py:16135
-#, fuzzy
 msgid "Stopped."
-msgstr "Stoppa"
+msgstr "Stoppad."
 
 #: src/tauon/t_modules/t_main.py:16137
 msgid "{N} files couldn't be processed. See the log for details."
-msgstr ""
+msgstr "{N} filer kunde inte bearbetas. Se loggen för detaljer."
 
 #: src/tauon/t_modules/t_main.py:16146
-#, fuzzy
 msgid "Clear all track ratings?"
-msgstr "Spårbetyg"
+msgstr "Rensa alla spårbetyg?"
 
 #: src/tauon/t_modules/t_main.py:16147
 msgid ""
 "This removes them from Tauon's database. Ratings saved in your music files "
 "are not changed."
 msgstr ""
+"Dessa tas bort från Tauons databas. Betyg som sparats i musikfilerna ändras "
+"inte."
 
 #: src/tauon/t_modules/t_main.py:16154
-#, fuzzy
 msgid "Track ratings cleared"
-msgstr "Spårbetyg"
+msgstr "Spårbetygen har rensats"
 
 #: src/tauon/t_modules/t_main.py:16160
-#, fuzzy
 msgid "Clear all album ratings?"
-msgstr "Albumbetyg"
+msgstr "Rensa alla albumbetyg?"
 
 #: src/tauon/t_modules/t_main.py:16160
 msgid "This can't be undone."
-msgstr ""
+msgstr "Detta kan inte ångras."
 
 #: src/tauon/t_modules/t_main.py:16165
-#, fuzzy
 msgid "Album ratings cleared"
-msgstr "Albumbetyg"
+msgstr "Albumbetygen har rensats"
 
 #: src/tauon/t_modules/t_main.py:16173
 msgid "Stop Cast"
@@ -3909,27 +3675,24 @@ msgid "This playlist has no generator"
 msgstr "Den här spellistan har ingen generator"
 
 #: src/tauon/t_modules/t_main.py:19502
-#, fuzzy
 msgid "Error fetching Subsonic playlist"
-msgstr "Kan inte skapa Spotify-lista"
+msgstr "Fel vid hämtning av Subsonic-spellistan"
 
 #: src/tauon/t_modules/t_main.py:20184
 msgid "OK. This playlist will automatically sort on import from now on"
 msgstr "OK. Den här spellistan sorteras automatiskt vid import från och med nu"
 
 #: src/tauon/t_modules/t_main.py:20185
-#, fuzzy
 msgid ""
 "You can remove or edit this behavior with \"Smart Playlist…\" in the "
 "playlist tab menu"
 msgstr ""
-"Du kan ta bort eller ändra detta beteende via ”Diverse…” > ”Redigera "
-"generator…”"
+"Du kan ta bort eller redigera detta beteende med ”Smart spellista…” i "
+"spellisteflikens meny"
 
 #: src/tauon/t_modules/t_main.py:20192
-#, fuzzy
 msgid "Upload to {service}"
-msgstr "Ladda upp till catbox.moe"
+msgstr "Ladda upp till {service}"
 
 #: src/tauon/t_modules/t_main.py:20212
 msgid "A regen is already in progress…"
@@ -4059,38 +3822,32 @@ msgid "Encoding warning: Missing one or more files"
 msgstr "Varning vid kodning: En eller flera filer saknas"
 
 #: src/tauon/t_modules/t_main.py:21129
-#, fuzzy
 msgid "Encoding warning: A file with the output name already exists"
-msgstr "Det finns redan en mapp med det namnet"
+msgstr "Kodningsvarning: En fil med utdatans namn finns redan"
 
 #: src/tauon/t_modules/t_main.py:21141
-#, fuzzy
 msgid "Encoding warning: Could not write transcoded file"
-msgstr "Varning vid kodning: En eller flera filer saknas"
+msgstr "Kodningsvarning: Kunde inte skriva den omkodade filen"
 
 #: src/tauon/t_modules/t_main.py:21161
-#, fuzzy
 msgid "Encoding warning: Could not remove original file"
-msgstr "Varning vid kodning: En eller flera filer saknas"
+msgstr "Kodningsvarning: Kunde inte ta bort originalfilen"
 
 #: src/tauon/t_modules/t_main.py:21421
-#, fuzzy
 msgid "Error setting rating"
-msgstr "Kan inte starta Spotify"
+msgstr "Fel när betyget skulle anges"
 
 #: src/tauon/t_modules/t_main.py:21421
-#, fuzzy
 msgid "{count} track(s) failed"
-msgstr "{N} spår har skannats"
+msgstr "{count} spår misslyckades"
 
 #: src/tauon/t_modules/t_main.py:21426
 msgid "Rated {stars}/5"
-msgstr ""
+msgstr "Betyg: {stars}/5"
 
 #: src/tauon/t_modules/t_main.py:21426
-#, fuzzy
 msgid "Rating cleared"
-msgstr "Betyg"
+msgstr "Betyget har rensats"
 
 #: src/tauon/t_modules/t_main.py:21479
 msgid "No exact matching artist could be found in this playlist"
@@ -4133,40 +3890,38 @@ msgid "Enter two-factor code"
 msgstr "Ange tvåfaktorskoden"
 
 #: src/tauon/t_modules/t_main.py:22066
-#, fuzzy
 msgid "Check the server URL, username and password."
-msgstr "Kontrollera användarnamn och lösenord."
+msgstr "Kontrollera serverns URL, användarnamnet och lösenordet."
 
 #: src/tauon/t_modules/t_main.py:22073
 msgid "Connected to the other Tauon"
-msgstr ""
+msgstr "Ansluten till den andra Tauon-instansen"
 
 #: src/tauon/t_modules/t_main.py:22077
 msgid "Check the IP, and that the other Tauon has its web server on."
 msgstr ""
+"Kontrollera IP-adressen och att den andra Tauon-instansens webbserver är "
+"igång."
 
 #: src/tauon/t_modules/t_main.py:22425
 msgid "End of playlist"
 msgstr "Slut på spellistan"
 
 #: src/tauon/t_modules/t_main.py:22532
-#, fuzzy
 msgid "Failed updating ListenBrainz love status"
-msgstr "Kunde inte uppdatera favoritmarkeringen på last.fm"
+msgstr "Kunde inte uppdatera gillandestatus i ListenBrainz"
 
 #: src/tauon/t_modules/t_main.py:22593
-#, fuzzy
 msgid "Error updating love to {service}!"
-msgstr "Fel när favoritmarkeringen skulle uppdateras på last.fm!"
+msgstr "Fel vid uppdatering av gillande till {service}!"
 
 #: src/tauon/t_modules/t_main.py:22594
 msgid "Maybe check your internet connection and try again?"
 msgstr "Kontrollera internetanslutningen och försök igen."
 
 #: src/tauon/t_modules/t_main.py:22612
-#, fuzzy
 msgid "Failed updating {service} love status"
-msgstr "Kunde inte uppdatera favoritmarkeringen på last.fm"
+msgstr "Kunde inte uppdatera gillandestatus i {service}"
 
 #: src/tauon/t_modules/t_main.py:23328 src/tauon/t_modules/t_main.py:72701
 msgid "Permission error encountered while writing database"
@@ -4276,12 +4031,11 @@ msgstr "Kontrollera inloggningsuppgifterna och att servern är tillgänglig."
 
 #: src/tauon/t_modules/t_main.py:25203
 msgid "No music library found on the server"
-msgstr ""
+msgstr "Inget musikbibliotek hittades på servern"
 
 #: src/tauon/t_modules/t_main.py:25496
-#, fuzzy
 msgid "Error importing PLEX library"
-msgstr "Det gick inte att importera XSPF-spellistan."
+msgstr "Fel vid import av PLEX-biblioteket"
 
 #: src/tauon/t_modules/t_main.py:25561
 msgid "PLEX Collection"
@@ -4301,7 +4055,7 @@ msgstr "Spellistan hittades inte på målet"
 
 #: src/tauon/t_modules/t_main.py:26663
 msgid "Plain"
-msgstr ""
+msgstr "Oformaterad"
 
 #: src/tauon/t_modules/t_main.py:26663 src/tauon/t_modules/t_main.py:59590
 #: src/tauon/t_modules/t_main.py:59596
@@ -4309,9 +4063,8 @@ msgid "Synced"
 msgstr "Synkroniserad"
 
 #: src/tauon/t_modules/t_main.py:27043
-#, fuzzy
 msgid "No lyrics"
-msgstr "Har låttext"
+msgstr "Ingen sångtext"
 
 #: src/tauon/t_modules/t_main.py:28545
 msgid "Automatic"
@@ -4406,88 +4159,76 @@ msgid "Playlist exported"
 msgstr "Spellistan har exporterats"
 
 #: src/tauon/t_modules/t_main.py:30806
-#, fuzzy
 msgid "Merged {N} duplicate tracks"
-msgstr "Den här åtgärden skulle lägga till {N} dubbletter av spår."
+msgstr "Slog ihop {N} dubblettspår"
 
 #: src/tauon/t_modules/t_main.py:30807
-#, fuzzy
 msgid "Relocated {N} tracks"
-msgstr "{N} spår"
+msgstr "Flyttade {N} spår"
 
 #: src/tauon/t_modules/t_main.py:30842
-#, fuzzy
 msgid "Searching… {N} files"
-msgstr "Söker…"
+msgstr "Söker… {N} filer"
 
 #: src/tauon/t_modules/t_main.py:30843 src/tauon/t_modules/t_main.py:47607
-#, fuzzy
 msgid "Checking…"
-msgstr "Ansluter…"
+msgstr "Kontrollerar…"
 
 #: src/tauon/t_modules/t_main.py:30845
-#, fuzzy
 msgid "That path doesn't exist"
-msgstr "Säkerhetskopian finns inte"
+msgstr "Sökvägen finns inte"
 
 #: src/tauon/t_modules/t_main.py:30847
-#, fuzzy
 msgid "Something went wrong checking that path"
-msgstr "Något gick fel"
+msgstr "Något gick fel när sökvägen kontrollerades"
 
 #: src/tauon/t_modules/t_main.py:30849
-#, fuzzy
 msgid "No missing tracks found there"
-msgstr "Markera saknade spår som hittade"
+msgstr "Inga saknade spår hittades där"
 
 #: src/tauon/t_modules/t_main.py:30852
-#, fuzzy
 msgid "{N} still missing"
-msgstr "Indatafilen saknas"
+msgstr "{N} saknas fortfarande"
 
 #: src/tauon/t_modules/t_main.py:30854
 msgid "{N} re-imported copies merged"
-msgstr ""
+msgstr "{N} återimporterade kopior slogs ihop"
 
 #: src/tauon/t_modules/t_main.py:30856
-#, fuzzy
 msgid "Search stopped early"
-msgstr "Sök efter artisten på Wikipedia"
+msgstr "Sökningen stoppades i förtid"
 
 #: src/tauon/t_modules/t_main.py:30857
-#, fuzzy
 msgid "{N} tracks will be relocated"
-msgstr "{N} spår har importerats"
+msgstr "{N} spår kommer att flyttas"
 
 #: src/tauon/t_modules/t_main.py:30920
-#, fuzzy
 msgid "Relocate Music Folder"
-msgstr "Importera musikmapp"
+msgstr "Flytta musikmapp"
 
 #: src/tauon/t_modules/t_main.py:30935
 msgid "Drop your music folder, an album, or a track here"
-msgstr ""
+msgstr "Släpp din musikmapp, ett album eller ett spår här"
 
 #: src/tauon/t_modules/t_main.py:30946
 msgid "or type the path below"
-msgstr ""
+msgstr "eller skriv sökvägen nedan"
 
 #: src/tauon/t_modules/t_main.py:30951
 msgid "Missing"
-msgstr ""
+msgstr "Saknas"
 
 #: src/tauon/t_modules/t_main.py:30971
 msgid "New location of the track, its album, or your music folder"
-msgstr ""
+msgstr "Ny plats för spåret, dess album eller din musikmapp"
 
 #: src/tauon/t_modules/t_main.py:31003
-#, fuzzy
 msgid "Matched by file name and size"
-msgstr "Filtrera efter filnamn eller titel"
+msgstr "Matchade efter filnamn och storlek"
 
 #: src/tauon/t_modules/t_main.py:31027
 msgid "Relocate"
-msgstr ""
+msgstr "Flytta"
 
 #: src/tauon/t_modules/t_main.py:31130
 msgid "Year: "
@@ -4574,38 +4315,32 @@ msgid "Skip duplicates"
 msgstr "Hoppa över dubbletter"
 
 #: src/tauon/t_modules/t_main.py:32453
-#, fuzzy
 msgid "Could not move 1 file to the trash"
-msgstr "Det gick inte att flytta arkivet till papperskorgen"
+msgstr "Kunde inte flytta 1 fil till papperskorgen"
 
 #: src/tauon/t_modules/t_main.py:32454
-#, fuzzy
 msgid "Could not move {N} files to the trash"
-msgstr "Det gick inte att flytta arkivet till papperskorgen"
+msgstr "Kunde inte flytta {N} filer till papperskorgen"
 
 #: src/tauon/t_modules/t_main.py:32455
 msgid "Delete permanently? This can't be undone."
-msgstr ""
+msgstr "Ta bort permanent? Detta kan inte ångras."
 
 #: src/tauon/t_modules/t_main.py:32456
-#, fuzzy
 msgid "Delete Permanently"
-msgstr "Temat har tagits bort"
+msgstr "Ta bort permanent"
 
 #: src/tauon/t_modules/t_main.py:32459
-#, fuzzy
 msgid "Move 1 file to the trash?"
-msgstr "Flyttar mappen till systemets papperskorg"
+msgstr "Flytta 1 fil till papperskorgen?"
 
 #: src/tauon/t_modules/t_main.py:32460
-#, fuzzy
 msgid "Move {N} files to the trash?"
-msgstr "Flyttar mappen till systemets papperskorg"
+msgstr "Flytta {N} filer till papperskorgen?"
 
 #: src/tauon/t_modules/t_main.py:32462
-#, fuzzy
 msgid "Move to Trash"
-msgstr "Filen har flyttats till papperskorgen"
+msgstr "Flytta till papperskorgen"
 
 #: src/tauon/t_modules/t_main.py:32598 src/tauon/t_modules/t_main.py:32641
 msgid "Cancelling…"
@@ -4640,14 +4375,12 @@ msgid "Open GPL license"
 msgstr "Öppna GPL-licensen"
 
 #: src/tauon/t_modules/t_main.py:33016
-#, fuzzy
 msgid "Copied"
-msgstr "Färgen har kopierats"
+msgstr "Kopierad"
 
 #: src/tauon/t_modules/t_main.py:33034
-#, fuzzy
 msgid "Copy version"
-msgstr "Dynamikkomprimering"
+msgstr "Kopiera version"
 
 #: src/tauon/t_modules/t_main.py:33046
 msgid "This program comes with absolutely no warranty."
@@ -4963,7 +4696,7 @@ msgstr "Åtgärder"
 #: src/tauon/t_modules/t_main.py:35201 src/tauon/t_modules/t_main.py:35485
 #: src/tauon/t_modules/t_main.py:35524
 msgid "Add music from this server, or check the connection."
-msgstr ""
+msgstr "Lägg till musik från den här servern eller kontrollera anslutningen."
 
 #: src/tauon/t_modules/t_main.py:35208
 msgid "Continue"
@@ -4973,7 +4706,7 @@ msgstr "Fortsätt"
 #: src/tauon/t_modules/t_main.py:35491 src/tauon/t_modules/t_main.py:35530
 #: src/tauon/t_modules/t_main.py:35564
 msgid "Add music…"
-msgstr ""
+msgstr "Lägg till musik…"
 
 #: src/tauon/t_modules/t_main.py:35218 src/tauon/t_modules/t_main.py:35312
 #: src/tauon/t_modules/t_main.py:35416 src/tauon/t_modules/t_main.py:35492
@@ -5082,9 +4815,8 @@ msgid "Disable if Jellyfin scrobbles on its own."
 msgstr "Inaktivera om Jellyfin skrobblar på egen hand."
 
 #: src/tauon/t_modules/t_main.py:35509
-#, fuzzy
 msgid "Stream playlists from another Tauon instance."
-msgstr "Hämta en spellista från en annan instans av Tauon."
+msgstr "Strömma spellistor från en annan Tauon-instans."
 
 #: src/tauon/t_modules/t_main.py:35514
 msgid "IP"
@@ -5104,7 +4836,7 @@ msgstr "Väntar på omdirigering."
 
 #: src/tauon/t_modules/t_main.py:35555
 msgid "Sign in to TIDAL."
-msgstr ""
+msgstr "Logga in på TIDAL."
 
 #: src/tauon/t_modules/t_main.py:35558
 msgid "Status"
@@ -5189,9 +4921,8 @@ msgid "Output"
 msgstr "Utgång"
 
 #: src/tauon/t_modules/t_main.py:35999 src/tauon/t_modules/t_main.py:48051
-#, fuzzy
 msgid "Playback"
-msgstr "Uppspelningsmeny"
+msgstr "Uppspelning"
 
 #: src/tauon/t_modules/t_main.py:36000
 msgid "ReplayGain"
@@ -5202,13 +4933,12 @@ msgid "Equalizer"
 msgstr "Equalizer"
 
 #: src/tauon/t_modules/t_main.py:36002
-#, fuzzy
 msgid "Cache"
-msgstr "Cachestorlek"
+msgstr "Cache"
 
 #: src/tauon/t_modules/t_main.py:36004
 msgid "Appearance"
-msgstr ""
+msgstr "Utseende"
 
 #: src/tauon/t_modules/t_main.py:36005 src/tauon/t_modules/t_main.py:37018
 msgid "Theme"
@@ -5227,32 +4957,28 @@ msgid "Layouts"
 msgstr "Layouter"
 
 #: src/tauon/t_modules/t_main.py:36009
-#, fuzzy
 msgid "In context menus"
-msgstr "Snabbmeny: bakgrund"
+msgstr "I snabbmenyer"
 
 #: src/tauon/t_modules/t_main.py:36011
 msgid "Library"
 msgstr "Bibliotek"
 
 #: src/tauon/t_modules/t_main.py:36012 src/tauon/t_modules/t_main.py:47877
-#, fuzzy
 msgid "Playlists"
-msgstr "Spellista:"
+msgstr "Spellistor"
 
 #: src/tauon/t_modules/t_main.py:36013
 msgid "Imports"
 msgstr "Import"
 
 #: src/tauon/t_modules/t_main.py:36014 src/tauon/t_modules/t_main.py:46794
-#, fuzzy
 msgid "Ratings"
 msgstr "Betyg"
 
 #: src/tauon/t_modules/t_main.py:36015
-#, fuzzy
 msgid "Multiple artists"
-msgstr "Dölj artister med få spår"
+msgstr "Flera artister"
 
 #: src/tauon/t_modules/t_main.py:36016
 msgid "Transcode"
@@ -5272,28 +4998,24 @@ msgid "Stats"
 msgstr "Statistik"
 
 #: src/tauon/t_modules/t_main.py:36020
-#, fuzzy
 msgid "Album chart"
-msgstr "Albumkarta med {N} album"
+msgstr "Albumdiagram"
 
 #: src/tauon/t_modules/t_main.py:36022
-#, fuzzy
 msgid "Connect"
-msgstr "Anslutningar"
+msgstr "Anslut"
 
 #: src/tauon/t_modules/t_main.py:36024
-#, fuzzy
 msgid "Account"
-msgstr "Konton"
+msgstr "Konto"
 
 #: src/tauon/t_modules/t_main.py:36028
 msgid "Sharing"
-msgstr ""
+msgstr "Delning"
 
 #: src/tauon/t_modules/t_main.py:36030
-#, fuzzy
 msgid "System"
-msgstr "Systemfel!"
+msgstr "System"
 
 #: src/tauon/t_modules/t_main.py:36031
 msgid "Files"
@@ -5301,17 +5023,16 @@ msgstr "Filer"
 
 #: src/tauon/t_modules/t_main.py:36032
 msgid "Input and export"
-msgstr ""
+msgstr "Inmatning och export"
 
 #: src/tauon/t_modules/t_main.py:36033
 msgid "Diagnostics"
-msgstr ""
+msgstr "Diagnostik"
 
 #: src/tauon/t_modules/t_main.py:36042 src/tauon/t_modules/t_main.py:36681
 #: src/tauon/t_modules/t_main.py:36682
-#, fuzzy
 msgid "Output device"
-msgstr "Ljudutgångsenhet"
+msgstr "Utmatningsenhet"
 
 #: src/tauon/t_modules/t_main.py:36043 src/tauon/t_modules/t_main.py:36722
 msgid "Audio stack"
@@ -5327,12 +5048,11 @@ msgstr "Tvinga stereoutmatning"
 
 #: src/tauon/t_modules/t_main.py:36046 src/tauon/t_modules/t_main.py:36764
 msgid "Custom device buffer"
-msgstr ""
+msgstr "Anpassad enhetsbuffert"
 
 #: src/tauon/t_modules/t_main.py:36047 src/tauon/t_modules/t_main.py:36768
-#, fuzzy
 msgid "Device buffer"
-msgstr "Enhetens högtalare"
+msgstr "Enhetsbuffert"
 
 #: src/tauon/t_modules/t_main.py:36048 src/tauon/t_modules/t_main.py:36789
 msgid "Direct DSD output"
@@ -5372,11 +5092,11 @@ msgstr "Återuppta vid omstart"
 
 #: src/tauon/t_modules/t_main.py:36057 src/tauon/t_modules/t_main.py:36851
 msgid "Skip bans in shuffle"
-msgstr ""
+msgstr "Hoppa över blockerade spår vid blandning"
 
 #: src/tauon/t_modules/t_main.py:36058 src/tauon/t_modules/t_main.py:36852
 msgid "Skip bans in normal playback"
-msgstr ""
+msgstr "Hoppa över blockerade spår vid normal uppspelning"
 
 #: src/tauon/t_modules/t_main.py:36059 src/tauon/t_modules/t_main.py:36862
 msgid "Resume from suspend"
@@ -5402,12 +5122,11 @@ msgstr "Aktivera EQ"
 
 #: src/tauon/t_modules/t_main.py:36064 src/tauon/t_modules/t_main.py:36799
 msgid "Headphone crossfeed (bs2b)"
-msgstr ""
+msgstr "Korsmatning för hörlurar (bs2b)"
 
 #: src/tauon/t_modules/t_main.py:36065 src/tauon/t_modules/t_main.py:36811
-#, fuzzy
 msgid "Crossfeed preset"
-msgstr "Välj förinställning"
+msgstr "Förinställning för korsmatning"
 
 #: src/tauon/t_modules/t_main.py:36066 src/tauon/t_modules/t_main.py:36964
 msgid "Cache local files"
@@ -5427,62 +5146,55 @@ msgstr "Cachestorlek"
 
 #: src/tauon/t_modules/t_main.py:36070 src/tauon/t_modules/t_main.py:37289
 msgid "Read ratings on tag scan"
-msgstr ""
+msgstr "Läs betyg vid taggskanning"
 
 #: src/tauon/t_modules/t_main.py:36071 src/tauon/t_modules/t_main.py:37296
-#, fuzzy
 msgid "Write ratings to tags"
-msgstr "Skriver taggar…"
+msgstr "Skriv betyg till taggar"
 
 #: src/tauon/t_modules/t_main.py:36072 src/tauon/t_modules/t_main.py:37300
-#, fuzzy
 msgid "Write all ratings"
-msgstr "Spårbetyg"
+msgstr "Skriv alla betyg"
 
 #: src/tauon/t_modules/t_main.py:36073 src/tauon/t_modules/t_main.py:37303
-#, fuzzy
 msgid "Clear track ratings"
-msgstr "Spårbetyg"
+msgstr "Rensa spårbetyg"
 
 #: src/tauon/t_modules/t_main.py:36074 src/tauon/t_modules/t_main.py:37306
-#, fuzzy
 msgid "Clear album ratings"
-msgstr "Albumbetyg"
+msgstr "Rensa albumbetyg"
 
 #: src/tauon/t_modules/t_main.py:36076 src/tauon/t_modules/t_main.py:37723
 msgid "Keep scrobbles while offline"
-msgstr ""
+msgstr "Behåll skrobblingar vid frånkoppling"
 
 #: src/tauon/t_modules/t_main.py:36077 src/tauon/t_modules/t_main.py:37737
-#, fuzzy
 msgid "Discard waiting scrobbles"
-msgstr "Skannar skrobblingar…"
+msgstr "Kasta väntande skrobblingar"
 
 #: src/tauon/t_modules/t_main.py:36079 src/tauon/t_modules/t_main.py:36993
 msgid "Skin"
-msgstr ""
+msgstr "Utseendetema"
 
 #: src/tauon/t_modules/t_main.py:36080 src/tauon/t_modules/t_main.py:37094
-#, fuzzy
 msgid "Background style"
 msgstr "Bakgrundsstil"
 
 #: src/tauon/t_modules/t_main.py:36081 src/tauon/t_modules/t_main.py:37009
 msgid "Ambient motion"
-msgstr ""
+msgstr "Omgivande rörelse"
 
 #: src/tauon/t_modules/t_main.py:36082 src/tauon/t_modules/t_main.py:37012
 msgid "Side panel spectrum"
-msgstr ""
+msgstr "Spektrum i sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:36083 src/tauon/t_modules/t_main.py:37108
 msgid "Glass mode"
 msgstr "Glasläge"
 
 #: src/tauon/t_modules/t_main.py:36084 src/tauon/t_modules/t_main.py:37112
-#, fuzzy
 msgid "Glass intensity"
-msgstr "Justera intensitet"
+msgstr "Glasintensitet"
 
 #: src/tauon/t_modules/t_main.py:36085 src/tauon/t_modules/t_main.py:37118
 msgid "Darken tracklist"
@@ -5551,40 +5263,35 @@ msgstr "Enfärgad ikon i systemfältet"
 
 #: src/tauon/t_modules/t_main.py:36101 src/tauon/t_modules/t_main.py:37244
 msgid "Layout cycling order"
-msgstr ""
+msgstr "Ordning för layoutväxling"
 
 #: src/tauon/t_modules/t_main.py:36102 src/tauon/t_modules/t_main.py:37246
-#, fuzzy
 msgid "Layout files"
-msgstr "Layouter"
+msgstr "Layoutfiler"
 
 #: src/tauon/t_modules/t_main.py:36103 src/tauon/t_modules/t_main.py:37250
 msgid "Gallery thumbnail size and titles"
-msgstr ""
+msgstr "Galleriets miniatyrstorlek och titlar"
 
 #: src/tauon/t_modules/t_main.py:36104 src/tauon/t_modules/t_main.py:37251
 msgid "Tracklist columns, font size and row height"
-msgstr ""
+msgstr "Spårlistans kolumner, teckenstorlek och radhöjd"
 
 #: src/tauon/t_modules/t_main.py:36105 src/tauon/t_modules/t_main.py:37252
-#, fuzzy
 msgid "Track menu search links"
-msgstr "Spår tillagda i gillade spår"
+msgstr "Söklänkar i spårmenyn"
 
 #: src/tauon/t_modules/t_main.py:36106 src/tauon/t_modules/t_main.py:37253
-#, fuzzy
 msgid "Tabs and top-panel visualiser"
-msgstr "Toppanelvisualisering"
+msgstr "Flikar och visualisering i övre panelen"
 
 #: src/tauon/t_modules/t_main.py:36107 src/tauon/t_modules/t_main.py:37254
-#, fuzzy
 msgid "Centred side panel and art zoom"
-msgstr "Metadata sidopanel"
+msgstr "Centrerad sidopanel och bildzoom"
 
 #: src/tauon/t_modules/t_main.py:36108 src/tauon/t_modules/t_main.py:37255
-#, fuzzy
 msgid "Showcase visualiser and wide mode"
-msgstr "Visa visualisering i presentationsvyn"
+msgstr "Skyltvisningens visualisering och bredläge"
 
 #: src/tauon/t_modules/t_main.py:36110 src/tauon/t_modules/t_main.py:37261
 msgid "Auto fetch artist data"
@@ -5596,7 +5303,7 @@ msgstr "Läs om spellistor automatiskt"
 
 #: src/tauon/t_modules/t_main.py:36112 src/tauon/t_modules/t_main.py:37265
 msgid "Ignore leading \"The\" when sorting artists"
-msgstr ""
+msgstr "Ignorera inledande ”The” vid artistsortering"
 
 #: src/tauon/t_modules/t_main.py:36113 src/tauon/t_modules/t_main.py:37269
 msgid "Extract archives"
@@ -5611,9 +5318,8 @@ msgid "Trash archive after extraction"
 msgstr "Flytta arkivet till papperskorgen efter uppackning"
 
 #: src/tauon/t_modules/t_main.py:36116 src/tauon/t_modules/t_main.py:37276
-#, fuzzy
 msgid "Sort tracks on import"
-msgstr "{N} spår har importerats"
+msgstr "Sortera spår vid import"
 
 #: src/tauon/t_modules/t_main.py:36117 src/tauon/t_modules/t_main.py:37273
 msgid "Always extract to Music folder"
@@ -5625,38 +5331,35 @@ msgstr "Spela in radio"
 
 #: src/tauon/t_modules/t_main.py:36119 src/tauon/t_modules/t_main.py:37321
 msgid "Display separator"
-msgstr ""
+msgstr "Visningsavgränsare"
 
 #: src/tauon/t_modules/t_main.py:36120 src/tauon/t_modules/t_main.py:37334
 msgid "Split on semicolon"
-msgstr ""
+msgstr "Dela vid semikolon"
 
 #: src/tauon/t_modules/t_main.py:36121 src/tauon/t_modules/t_main.py:37336
 msgid "Split on middle dot"
-msgstr ""
+msgstr "Dela vid mittpunkt"
 
 #: src/tauon/t_modules/t_main.py:36122 src/tauon/t_modules/t_main.py:37338
 msgid "Split on bullet"
-msgstr ""
+msgstr "Dela vid punkt"
 
 #: src/tauon/t_modules/t_main.py:36124 src/tauon/t_modules/t_main.py:37354
 msgid "Save opus as .ogg"
 msgstr "Spara Opus som .ogg"
 
 #: src/tauon/t_modules/t_main.py:36126 src/tauon/t_modules/t_main.py:37359
-#, fuzzy
 msgid "Embed album art"
-msgstr "Inbäddat albumomslag"
+msgstr "Bädda in albumbild"
 
 #: src/tauon/t_modules/t_main.py:36127 src/tauon/t_modules/t_main.py:37360
-#, fuzzy
 msgid "Copy album art"
-msgstr "Kopiera album-URL"
+msgstr "Kopiera albumbild"
 
 #: src/tauon/t_modules/t_main.py:36128 src/tauon/t_modules/t_main.py:37361
-#, fuzzy
 msgid "Output folder"
-msgstr "Öppna utdatamappen"
+msgstr "Utdatamapp"
 
 #: src/tauon/t_modules/t_main.py:36129 src/tauon/t_modules/t_main.py:37362
 msgid "Save to output folder"
@@ -5671,9 +5374,8 @@ msgid "Target folder"
 msgstr "Målmapp"
 
 #: src/tauon/t_modules/t_main.py:36132 src/tauon/t_modules/t_main.py:37388
-#, fuzzy
 msgid "Mounted device"
-msgstr "Synkronisera till enhet"
+msgstr "Monterad enhet"
 
 #: src/tauon/t_modules/t_main.py:36133 src/tauon/t_modules/t_main.py:37389
 msgid "Delete other folders in target"
@@ -5716,14 +5418,12 @@ msgid "Enable Discord Rich Presence"
 msgstr "Aktivera Discord Rich Presence"
 
 #: src/tauon/t_modules/t_main.py:36146 src/tauon/t_modules/t_main.py:37794
-#, fuzzy
 msgid "Discord card order"
-msgstr "Ordning på kortet"
+msgstr "Ordning för Discord-kort"
 
 #: src/tauon/t_modules/t_main.py:36147 src/tauon/t_modules/t_main.py:37801
-#, fuzzy
 msgid "Member list shows"
-msgstr "Medlemslistan visar:"
+msgstr "Medlemslistan visar"
 
 #: src/tauon/t_modules/t_main.py:36148 src/tauon/t_modules/t_main.py:37807
 msgid "Clean title (Removes .feat etc)"
@@ -5750,9 +5450,8 @@ msgid "Auto-search lyrics"
 msgstr "Sök automatiskt efter låttexter"
 
 #: src/tauon/t_modules/t_main.py:36154 src/tauon/t_modules/t_main.py:37816
-#, fuzzy
 msgid "Search within lyrics"
-msgstr "Spår med låttext"
+msgstr "Sök i sångtexter"
 
 #: src/tauon/t_modules/t_main.py:36165 src/tauon/t_modules/t_main.py:37841
 msgid "Open config file"
@@ -5776,14 +5475,12 @@ msgid "Enable gamepad input"
 msgstr "Aktivera styrning med handkontroll"
 
 #: src/tauon/t_modules/t_main.py:36170 src/tauon/t_modules/t_main.py:37866
-#, fuzzy
 msgid "Export playlists to"
-msgstr "Importera spellistor"
+msgstr "Exportera spellistor till"
 
 #: src/tauon/t_modules/t_main.py:36171 src/tauon/t_modules/t_main.py:37879
-#, fuzzy
 msgid "Export folder"
-msgstr "Sorteringsordning"
+msgstr "Exportmapp"
 
 #: src/tauon/t_modules/t_main.py:36172 src/tauon/t_modules/t_main.py:37888
 msgid "Auto-import playlists from this folder"
@@ -5806,67 +5503,64 @@ msgid "Toggle Console"
 msgstr "Visa/dölj konsolen"
 
 #: src/tauon/t_modules/t_main.py:36181 src/tauon/t_modules/t_main.py:37558
-#, fuzzy
 msgid "Level {N}"
-msgstr "Nivå 1"
+msgstr "Nivå {N}"
 
 #: src/tauon/t_modules/t_main.py:36265
 msgid "restart"
-msgstr ""
+msgstr "starta om"
 
 #: src/tauon/t_modules/t_main.py:36329
-#, fuzzy
 msgid "Original plays files as they are."
-msgstr "Ursprungligt år/datum"
+msgstr "Original spelar upp filerna som de är."
 
 #: src/tauon/t_modules/t_main.py:36329
-#, fuzzy
 msgid "Stream format"
-msgstr "Filformat"
+msgstr "Strömningsformat"
 
 #: src/tauon/t_modules/t_main.py:36336
 msgid "Kbps, converted by the server."
-msgstr ""
+msgstr "Kbit/s, konverterat av servern."
 
 #: src/tauon/t_modules/t_main.py:36336
-#, fuzzy
 msgid "Stream bitrate"
-msgstr "Samplingsfrekvens"
+msgstr "Strömningens bithastighet"
 
 #: src/tauon/t_modules/t_main.py:36557
 msgid "Copy login link"
-msgstr ""
+msgstr "Kopiera inloggningslänk"
 
 #: src/tauon/t_modules/t_main.py:36574
-#, fuzzy
 msgid "Copied link to clipboard"
-msgstr "Texten har kopierats till urklipp"
+msgstr "Länken har kopierats till urklipp"
 
 #: src/tauon/t_modules/t_main.py:36675
 msgid "Audio controls are only available with the PHAzOR backend."
 msgstr "Ljudkontrollerna är endast tillgängliga med ljudmotorn PHAzOR."
 
 #: src/tauon/t_modules/t_main.py:36685
-#, fuzzy
 msgid "No output devices detected. Try refreshing audio or restarting Tauon."
-msgstr "Försök att uppdatera ljudet eller starta om Tauon."
+msgstr ""
+"Inga utmatningsenheter hittades. Försök uppdatera ljudet eller starta om "
+"Tauon."
 
 #: src/tauon/t_modules/t_main.py:36732
 msgid "Target bit-perfect"
-msgstr ""
+msgstr "Sikta på bitperfekt ljud"
 
 #: src/tauon/t_modules/t_main.py:36733
 msgid "Overrides volume, ReplayGain, EQ, crossfeed, speed and crossfades."
 msgstr ""
+"Åsidosätter volym, ReplayGain, EQ, korsmatning, hastighet och tonövergångar."
 
 #: src/tauon/t_modules/t_main.py:36741
-#, fuzzy
 msgid "Disable volume control"
-msgstr "Inaktivera kolumner"
+msgstr "Inaktivera volymkontroll"
 
 #: src/tauon/t_modules/t_main.py:36765
 msgid "Raise it if playback crackles under load. Adds latency."
 msgstr ""
+"Höj värdet om uppspelningen sprakar under belastning. Ökar fördröjningen."
 
 #: src/tauon/t_modules/t_main.py:36779
 msgid "Bypasses volume, EQ and ReplayGain."
@@ -5886,11 +5580,11 @@ msgstr "Stöds inte på den här plattformen."
 
 #: src/tauon/t_modules/t_main.py:36795
 msgid "Inactive in Direct DSD mode."
-msgstr ""
+msgstr "Inaktivt i direkt DSD-läge."
 
 #: src/tauon/t_modules/t_main.py:36797
 msgid "Reduces stereo fatigue on headphones."
-msgstr ""
+msgstr "Minskar stereolyssningströtthet i hörlurar."
 
 #: src/tauon/t_modules/t_main.py:36813 src/tauon/t_modules/t_main.py:71208
 #: src/tauon/t_modules/t_tagedit_ui.py:2402
@@ -5941,7 +5635,7 @@ msgstr "Inaktiv"
 
 #: src/tauon/t_modules/t_main.py:36892
 msgid "Applied to this track"
-msgstr ""
+msgstr "Tillämpat på det här spåret"
 
 #: src/tauon/t_modules/t_main.py:36895
 msgid "Active"
@@ -5964,13 +5658,12 @@ msgid "Tauon"
 msgstr "Tauon"
 
 #: src/tauon/t_modules/t_main.py:36996
-#, fuzzy
 msgid "Candy Factory"
-msgstr "Dirigent"
+msgstr "Godisfabrik"
 
 #: src/tauon/t_modules/t_main.py:37013
 msgid "Glass bars under the art in the side panel"
-msgstr ""
+msgstr "Glasstaplar under bilden i sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:37026
 msgid "Edit"
@@ -6023,43 +5716,40 @@ msgid "New Empty Slot"
 msgstr "Ny tom plats"
 
 #: src/tauon/t_modules/t_main.py:37246
-#, fuzzy
 msgid "Open Layouts Folder"
-msgstr "Öppna utdatamappen"
+msgstr "Öppna layoutmappen"
 
 #: src/tauon/t_modules/t_main.py:37247
 msgid "Share a layout by copying its .tlayout file"
-msgstr ""
+msgstr "Dela en layout genom att kopiera dess .tlayout-fil"
 
 #: src/tauon/t_modules/t_main.py:37250
 msgid "Right-click the gallery"
-msgstr ""
+msgstr "Högerklicka i galleriet"
 
 #: src/tauon/t_modules/t_main.py:37251 src/tauon/t_modules/t_main.py:37252
 msgid "Right-click a track › Layout…"
-msgstr ""
+msgstr "Högerklicka på ett spår › Layout…"
 
 #: src/tauon/t_modules/t_main.py:37253 src/tauon/t_modules/t_main.py:37992
-#, fuzzy
 msgid "Right-click the top panel"
-msgstr "Aktivera flikar i toppanelen"
+msgstr "Högerklicka på övre panelen"
 
 #: src/tauon/t_modules/t_main.py:37254
 msgid "Right-click the side-panel art"
-msgstr ""
+msgstr "Högerklicka på bilden i sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:37255
 msgid "Right-click the showcase view"
-msgstr ""
+msgstr "Högerklicka i skyltvyn"
 
 #: src/tauon/t_modules/t_main.py:37261
 msgid "Fetch artist data while the panel is open."
 msgstr "Hämta artistdata medan panelen är öppen."
 
 #: src/tauon/t_modules/t_main.py:37263
-#, fuzzy
 msgid "Regenerate smart playlists when you return to them."
-msgstr "Sök igenom spellistor på nytt när du återvänder till dem."
+msgstr "Generera smarta spellistor på nytt när du återgår till dem."
 
 #: src/tauon/t_modules/t_main.py:37269
 msgid "Extract supported archives on drag and drop."
@@ -6082,15 +5772,16 @@ msgstr "Spåren sparas i spellistan ”Saved Radio Tracks”."
 
 #: src/tauon/t_modules/t_main.py:37290
 msgid "Unrated tracks take the rating saved in their file."
-msgstr ""
+msgstr "Spår utan betyg får betyget som sparats i filen."
 
 #: src/tauon/t_modules/t_main.py:37293
 msgid "Not set yet. You'll be asked the first time you rate a track."
 msgstr ""
+"Inte inställt ännu. Du får frågan första gången du betygsätter ett spår."
 
 #: src/tauon/t_modules/t_main.py:37295
 msgid "Saves FMPS_RATING, plus POPM in MP3s."
-msgstr ""
+msgstr "Sparar FMPS_RATING samt POPM i MP3-filer."
 
 #: src/tauon/t_modules/t_main.py:37300
 msgid "Write"
@@ -6098,78 +5789,73 @@ msgstr "Skriv"
 
 #: src/tauon/t_modules/t_main.py:37301
 msgid "Save every rated track's rating into its file."
-msgstr ""
+msgstr "Spara varje betygsatt spårs betyg i dess fil."
 
 #: src/tauon/t_modules/t_main.py:37303 src/tauon/t_modules/t_main.py:37306
-#, fuzzy
 msgid "Clear…"
-msgstr "Rensa"
+msgstr "Rensa…"
 
 #: src/tauon/t_modules/t_main.py:37304
 msgid "Only Tauon's database. Files are not changed."
-msgstr ""
+msgstr "Bara Tauons databas. Filerna ändras inte."
 
 #: src/tauon/t_modules/t_main.py:37324
-#, fuzzy
 msgid "Custom"
-msgstr "Eget tema"
+msgstr "Anpassad"
 
 #: src/tauon/t_modules/t_main.py:37326
 msgid "Joins multi-value artist tags"
-msgstr ""
+msgstr "Slår ihop artisttaggar med flera värden"
 
 #: src/tauon/t_modules/t_main.py:37329
-#, fuzzy
 msgid "Custom separator"
-msgstr "Anpassad layout"
+msgstr "Anpassad avgränsare"
 
 #: src/tauon/t_modules/t_main.py:37332
-#, fuzzy
 msgid "Artist A"
-msgstr "Artist: "
+msgstr "Artist A"
 
 #: src/tauon/t_modules/t_main.py:37332
-#, fuzzy
 msgid "Artist B"
-msgstr "Artist: "
+msgstr "Artist B"
 
 #: src/tauon/t_modules/t_main.py:37332
 msgid "Preview: {example}"
-msgstr ""
+msgstr "Förhandsvisning: {example}"
 
 #: src/tauon/t_modules/t_main.py:37334
 msgid "Splits single-value tags like \"A; B\""
-msgstr ""
+msgstr "Delar taggar med ett värde som \"A; B\""
 
 #: src/tauon/t_modules/t_main.py:37336
 msgid "Splits single-value tags like \"A · B\""
-msgstr ""
+msgstr "Delar taggar med ett värde som \"A · B\""
 
 #: src/tauon/t_modules/t_main.py:37338
 msgid "Splits single-value tags like \"A • B\""
-msgstr ""
+msgstr "Delar taggar med ett värde som \"A • B\""
 
 #: src/tauon/t_modules/t_main.py:37339
 msgid "ARTISTS tags are used when present. Changes apply after Rescan Tags."
 msgstr ""
+"ARTISTS-taggar används när de finns. Ändringarna gäller efter en ny "
+"taggskanning."
 
 #: src/tauon/t_modules/t_main.py:37360
 msgid "Save the album cover as cover.jpg in the output folder."
-msgstr ""
+msgstr "Spara albumomslaget som cover.jpg i utdatamappen."
 
 #: src/tauon/t_modules/t_main.py:37361 src/tauon/t_modules/t_main.py:37764
 msgid "Open"
-msgstr ""
+msgstr "Öppna"
 
 #: src/tauon/t_modules/t_main.py:37374 src/tauon/t_modules/t_main.py:37376
-#, fuzzy
 msgid "Source playlist"
 msgstr "Källspellista"
 
 #: src/tauon/t_modules/t_main.py:37376
-#, fuzzy
 msgid "None selected"
-msgstr "Ingen enhet vald"
+msgstr "Ingen vald"
 
 #: src/tauon/t_modules/t_main.py:37377 src/tauon/t_modules/t_main.py:37397
 msgid "Right click tab > Misc… > Set as sync playlist"
@@ -6190,7 +5876,7 @@ msgstr "Kontrollera att enheten är monterad och att sökvägen är åtkomlig."
 
 #: src/tauon/t_modules/t_main.py:37388
 msgid "Detect"
-msgstr ""
+msgstr "Upptäck"
 
 #: src/tauon/t_modules/t_main.py:37397
 msgid "Select a source playlist"
@@ -6209,19 +5895,16 @@ msgid "Current playlist"
 msgstr "Aktuell spellista"
 
 #: src/tauon/t_modules/t_main.py:37471
-#, fuzzy
 msgid "Library tracks"
-msgstr "Försök läsa in spåren igen"
+msgstr "Bibliotekets spår"
 
 #: src/tauon/t_modules/t_main.py:37472
-#, fuzzy
 msgid "Library albums"
-msgstr "Biblioteksnamn"
+msgstr "Bibliotekets album"
 
 #: src/tauon/t_modules/t_main.py:37473
-#, fuzzy
 msgid "Total playtime"
-msgstr "Sammanlagd lyssningstid:"
+msgstr "Total speltid"
 
 #: src/tauon/t_modules/t_main.py:37479
 msgid "File formats"
@@ -6236,9 +5919,8 @@ msgid "No font set in config"
 msgstr "Inget typsnitt har angetts i konfigurationen"
 
 #: src/tauon/t_modules/t_main.py:37547
-#, fuzzy
 msgid "From playlist"
-msgstr "Hämta spellista"
+msgstr "Från spellistan"
 
 #: src/tauon/t_modules/t_main.py:37551
 msgid "Grid"
@@ -6249,14 +5931,12 @@ msgid "Cascade"
 msgstr "Kaskad"
 
 #: src/tauon/t_modules/t_main.py:37561
-#, fuzzy
 msgid "{N} across"
-msgstr "{N} spår"
+msgstr "{N} totalt"
 
 #: src/tauon/t_modules/t_main.py:37562
-#, fuzzy
 msgid "{N} rows"
-msgstr "{N} spår"
+msgstr "{N} rader"
 
 #: src/tauon/t_modules/t_main.py:37575
 msgid "Background"
@@ -6272,14 +5952,12 @@ msgid "{N} albums"
 msgstr "{N} album"
 
 #: src/tauon/t_modules/t_main.py:37595
-#, fuzzy
 msgid "only {N} in the playlist"
-msgstr "Spela nästa spelningslista"
+msgstr "bara {N} i spellistan"
 
 #: src/tauon/t_modules/t_main.py:37597
-#, fuzzy
 msgid "Chart size"
-msgstr "Cachestorlek"
+msgstr "Diagramstorlek"
 
 #: src/tauon/t_modules/t_main.py:37599
 msgid "Generating…"
@@ -6293,71 +5971,61 @@ msgstr "Generera"
 #: src/tauon/t_modules/t_main.py:37636 src/tauon/t_modules/t_main.py:37639
 #: src/tauon/t_modules/t_main.py:37642 src/tauon/t_modules/t_main.py:37644
 #: src/tauon/t_modules/t_main.py:37646
-#, fuzzy
 msgid "Not connected"
-msgstr "Inte ansluten."
+msgstr "Inte ansluten"
 
 #: src/tauon/t_modules/t_main.py:37629 src/tauon/t_modules/t_main.py:37642
-#, fuzzy
 msgid "Signed in"
-msgstr "Inloggad."
+msgstr "Inloggad"
 
 #: src/tauon/t_modules/t_main.py:37633
-#, fuzzy
 msgid "Token saved"
-msgstr "Token sparad."
+msgstr "Token sparad"
 
 #: src/tauon/t_modules/t_main.py:37637 src/tauon/t_modules/t_main.py:37639
 #: src/tauon/t_modules/t_main.py:37644 src/tauon/t_modules/t_main.py:37646
-#, fuzzy
 msgid "Configured"
-msgstr "Konfigurationen har lästs in på nytt"
+msgstr "Konfigurerad"
 
 #: src/tauon/t_modules/t_main.py:37649
-#, fuzzy
 msgid "Artwork on"
-msgstr "Omslagsbilden har ändrats"
+msgstr "Omslagsbilder på"
 
 #: src/tauon/t_modules/t_main.py:37650
-#, fuzzy
 msgid "Playlist sync"
-msgstr "Spellistans namn"
+msgstr "Spellistesynkronisering"
 
 #: src/tauon/t_modules/t_main.py:37724
 msgid "Send them when the service is back, even after a restart."
-msgstr ""
+msgstr "Skicka dem när tjänsten är igång igen, även efter en omstart."
 
 #: src/tauon/t_modules/t_main.py:37727
-#, fuzzy
 msgid "No scrobbles waiting"
-msgstr "Skrobblar"
+msgstr "Inga skrobblingar väntar"
 
 #: src/tauon/t_modules/t_main.py:37729
-#, fuzzy
 msgid "1 scrobble waiting"
-msgstr "Skrobblar"
+msgstr "1 skrobbling väntar"
 
 #: src/tauon/t_modules/t_main.py:37731
-#, fuzzy
 msgid "{N} scrobbles waiting"
-msgstr "{N} mappar återstår"
+msgstr "{N} skrobblingar väntar"
 
 #: src/tauon/t_modules/t_main.py:37744
 msgid "Discard 1 waiting scrobble?"
-msgstr ""
+msgstr "Kasta 1 väntande skrobbling?"
 
 #: src/tauon/t_modules/t_main.py:37744
 msgid "Discard {N} waiting scrobbles?"
-msgstr ""
+msgstr "Kasta {N} väntande skrobblingar?"
 
 #: src/tauon/t_modules/t_main.py:37745
-#, fuzzy
 msgid "They will not be sent."
-msgstr "FFmpeg kommer inte att installeras."
+msgstr "De kommer inte att skickas."
 
 #: src/tauon/t_modules/t_main.py:37753
 msgid "Trusted networks only: port 7814 is not hardened."
-msgstr ""
+msgstr "Endast betrodda nätverk: port 7814 är inte säkerhetshärdad."
 
 #: src/tauon/t_modules/t_main.py:37757
 msgid "Notice: This API is not security hardened."
@@ -6375,9 +6043,8 @@ msgid "Start the web server for remote playback."
 msgstr "Starta webbservern för fjärruppspelning."
 
 #: src/tauon/t_modules/t_main.py:37764
-#, fuzzy
 msgid "Listen Along page"
-msgstr "Öppna sidan Lyssna tillsammans"
+msgstr "Sidan Lyssna tillsammans"
 
 #: src/tauon/t_modules/t_main.py:37767
 msgid "Disabled"
@@ -6409,7 +6076,7 @@ msgstr "Låt"
 
 #: src/tauon/t_modules/t_main.py:37816
 msgid "Global search also matches lyrics text"
-msgstr ""
+msgstr "Global sökning matchar även sångtext"
 
 #: src/tauon/t_modules/t_main.py:37825
 msgid "API source"
@@ -6420,218 +6087,204 @@ msgid "Scraping source"
 msgstr "Källa för webbskrapning"
 
 #: src/tauon/t_modules/t_main.py:37868
-#, fuzzy
 msgid "Same folder"
-msgstr "Målmapp"
+msgstr "Samma mapp"
 
 #: src/tauon/t_modules/t_main.py:37869
-#, fuzzy
 msgid "Chosen folder"
-msgstr "Aktuell mapp"
+msgstr "Vald mapp"
 
 #: src/tauon/t_modules/t_main.py:37886
-#, fuzzy
 msgid "This folder doesn't exist."
-msgstr "Källmappen finns inte."
+msgstr "Den här mappen finns inte."
 
 #: src/tauon/t_modules/t_main.py:37889
-#, fuzzy
 msgid "Runs during Database… › \"Reload All Folders\" only."
-msgstr "Körs endast vid ”Läs in alla mappar på nytt”."
+msgstr "Körs bara under Databas… › ”Läs in alla mappar på nytt”."
 
 #: src/tauon/t_modules/t_main.py:37991
-#, fuzzy
 msgid "Main menu"
-msgstr "Allmänt"
+msgstr "Huvudmeny"
 
 #: src/tauon/t_modules/t_main.py:37993
 msgid "Top panel › Side panel button"
-msgstr ""
+msgstr "Övre panelen › Knappen för sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:37994
 msgid "Top panel › Layout button"
-msgstr ""
+msgstr "Övre panelen › Layoutknappen"
 
 #: src/tauon/t_modules/t_main.py:37995
 msgid "Right-click a playlist tab"
-msgstr ""
+msgstr "Högerklicka på en spellisteflik"
 
 #: src/tauon/t_modules/t_main.py:37996
 msgid "Right-click a folder tab"
-msgstr ""
+msgstr "Högerklicka på en mappflik"
 
 #: src/tauon/t_modules/t_main.py:37997
 msgid "Right-click a playlist folder"
-msgstr ""
+msgstr "Högerklicka på en spellistemapp"
 
 #: src/tauon/t_modules/t_main.py:37998
 msgid "Right-click empty space in the playlist list"
-msgstr ""
+msgstr "Högerklicka på en tom yta i spellistlistan"
 
 #: src/tauon/t_modules/t_main.py:37999
 msgid "Right-click a track"
-msgstr ""
+msgstr "Högerklicka på ett spår"
 
 #: src/tauon/t_modules/t_main.py:38000
 msgid "Right-click a selection of tracks"
-msgstr ""
+msgstr "Högerklicka på markerade spår"
 
 #: src/tauon/t_modules/t_main.py:38001
 msgid "Right-click an album heading in the tracklist"
-msgstr ""
+msgstr "Högerklicka på en albumrubrik i spårlistan"
 
 #: src/tauon/t_modules/t_main.py:38002
 msgid "Right-click empty space in the tracklist"
-msgstr ""
+msgstr "Högerklicka på en tom yta i spårlistan"
 
 #: src/tauon/t_modules/t_main.py:38003
 msgid "Right-click a tracklist column heading"
-msgstr ""
+msgstr "Högerklicka på en kolumnrubrik i spårlistan"
 
 #: src/tauon/t_modules/t_main.py:38004
 msgid "Right-click the top edge of the tracklist"
-msgstr ""
+msgstr "Högerklicka på spårlistans överkant"
 
 #: src/tauon/t_modules/t_main.py:38005
 msgid "Right-click a tag in the tracklist tag strip"
-msgstr ""
+msgstr "Högerklicka på en tagg i spårlistans taggrad"
 
 #: src/tauon/t_modules/t_main.py:38006
 msgid "Right-click an album in the gallery"
-msgstr ""
+msgstr "Högerklicka på ett album i galleriet"
 
 #: src/tauon/t_modules/t_main.py:38007
 msgid "Right-click empty space in the gallery"
-msgstr ""
+msgstr "Högerklicka på en tom yta i galleriet"
 
 #: src/tauon/t_modules/t_main.py:38008
 msgid "Right-click the side-panel album art"
-msgstr ""
+msgstr "Högerklicka på albumomslaget i sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:38009
-#, fuzzy
 msgid "Right-click the MilkDrop visualiser"
-msgstr "Toppanelvisualisering"
+msgstr "Högerklicka på MilkDrop-visualiseringen"
 
 #: src/tauon/t_modules/t_main.py:38010
 msgid "Right-click the track info in the side panel"
-msgstr ""
+msgstr "Högerklicka på spårinformationen i sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:38011
-#, fuzzy
 msgid "Right-click the lyrics"
-msgstr "Spår med låttext"
+msgstr "Högerklicka på sångtexten"
 
 #: src/tauon/t_modules/t_main.py:38012
 msgid "Right-click empty space in the showcase view"
-msgstr ""
+msgstr "Högerklicka på en tom yta i skyltvyn"
 
 #: src/tauon/t_modules/t_main.py:38013
 msgid "Right-click a queued track"
-msgstr ""
+msgstr "Högerklicka på ett köat spår"
 
 #: src/tauon/t_modules/t_main.py:38014
-#, fuzzy
 msgid "Right-click the artist info panel"
-msgstr "Inga artister i spelningslistan"
+msgstr "Högerklicka på panelen med artistinformation"
 
 #: src/tauon/t_modules/t_main.py:38015
 msgid "Right-click an artist in the artist list"
-msgstr ""
+msgstr "Högerklicka på en artist i artistlistan"
 
 #: src/tauon/t_modules/t_main.py:38016
 msgid "Right-click a track in the folder navigator"
-msgstr ""
+msgstr "Högerklicka på ett spår i mappbläddraren"
 
 #: src/tauon/t_modules/t_main.py:38017
 msgid "Right-click a folder in the folder navigator"
-msgstr ""
+msgstr "Högerklicka på en mapp i mappbläddraren"
 
 #: src/tauon/t_modules/t_main.py:38018
 msgid "Right-click a radio station"
-msgstr ""
+msgstr "Högerklicka på en radiostation"
 
 #: src/tauon/t_modules/t_main.py:38019
 msgid "Radio list › Station options button"
-msgstr ""
+msgstr "Radiolista › Knappen för stationsalternativ"
 
 #: src/tauon/t_modules/t_main.py:38020
 msgid "Right-click a radio tab"
-msgstr ""
+msgstr "Högerklicka på en radioflik"
 
 #: src/tauon/t_modules/t_main.py:38021
 msgid "Right-click the bottom panel"
-msgstr ""
+msgstr "Högerklicka på den nedre panelen"
 
 #: src/tauon/t_modules/t_main.py:38022
-#, fuzzy
 msgid "Bottom panel › Extras button"
-msgstr "Bottenpanel: text"
+msgstr "Nedre panelen › Knappen Extra"
 
 #: src/tauon/t_modules/t_main.py:38023
 msgid "Right-click the stop button"
-msgstr ""
+msgstr "Högerklicka på stoppknappen"
 
 #: src/tauon/t_modules/t_main.py:38024
 msgid "Right-click the shuffle button"
-msgstr ""
+msgstr "Högerklicka på blandningsknappen"
 
 #: src/tauon/t_modules/t_main.py:38025
 msgid "Right-click the repeat button"
-msgstr ""
+msgstr "Högerklicka på upprepningsknappen"
 
 #: src/tauon/t_modules/t_main.py:38026
 msgid "Right-click the spectrogram widget"
-msgstr ""
+msgstr "Högerklicka på spektrogramwidgeten"
 
 #: src/tauon/t_modules/t_main.py:38027
 msgid "Right-click the album flow widget"
-msgstr ""
+msgstr "Högerklicka på albumflödeswidgeten"
 
 #: src/tauon/t_modules/t_main.py:38028
 msgid "Right-click the compact gallery widget"
-msgstr ""
+msgstr "Högerklicka på det kompakta galleriets widget"
 
 #: src/tauon/t_modules/t_main.py:38033
 msgid "Custom layout edit mode › Right-click a widget"
-msgstr ""
+msgstr "Redigering av anpassad layout › Högerklicka på en widget"
 
 #: src/tauon/t_modules/t_main.py:38034
 msgid "Custom layout edit mode › Right-click a tab"
-msgstr ""
+msgstr "Redigering av anpassad layout › Högerklicka på en flik"
 
 #: src/tauon/t_modules/t_main.py:38056
-#, fuzzy
 msgid "Menus"
-msgstr "Meny"
+msgstr "Menyer"
 
 #: src/tauon/t_modules/t_main.py:38119
-#, fuzzy
 msgid "1 match"
-msgstr "Utan matchning"
+msgstr "1 träff"
 
 #: src/tauon/t_modules/t_main.py:38119
-#, fuzzy
 msgid "{N} matches"
-msgstr "{N}/{T} matchar"
+msgstr "{N} träffar"
 
 #: src/tauon/t_modules/t_main.py:38121 src/tauon/t_modules/t_main.py:47736
-#, fuzzy
 msgid "No matches"
-msgstr "Inga matchande förinställningar"
+msgstr "Inga träffar"
 
 #: src/tauon/t_modules/t_main.py:38125
 msgid "Try \"fade\", \"scale\" or \"scrobble\"."
-msgstr ""
+msgstr "Prova ”fade”, ”scale” eller ”scrobble”."
 
 #: src/tauon/t_modules/t_main.py:38147
 msgid "Go to"
-msgstr ""
+msgstr "Gå till"
 
 #: src/tauon/t_modules/t_main.py:38259
-#, fuzzy
 msgid "Search settings"
-msgstr "Söker efter stationer…"
+msgstr "Sök i inställningar"
 
 #: src/tauon/t_modules/t_main.py:38757
 msgid "Tauon SHUFFLE!"
@@ -6647,7 +6300,7 @@ msgstr "Meny"
 
 #: src/tauon/t_modules/t_main.py:38893
 msgid "Side panel, Right-click: Choose panel"
-msgstr ""
+msgstr "Sidopanel, högerklicka: Välj panel"
 
 #: src/tauon/t_modules/t_main.py:39562
 msgid "It looks like something is being downloaded…"
@@ -6658,23 +6311,20 @@ msgid "Let's check back later…"
 msgstr "Vi kan titta igen senare…"
 
 #: src/tauon/t_modules/t_main.py:40289 src/tauon/t_modules/t_main.py:40857
-#, fuzzy
 msgid "Play, Right-click: Go to playing"
-msgstr "Spela, högerklick: Gå till det som spelas"
+msgstr "Spela, högerklicka: Gå till det som spelas"
 
 #: src/tauon/t_modules/t_main.py:40429
-#, fuzzy
 msgid "Back, Right-click: Toggle repeat, Middle-click: Revert"
-msgstr "Tillbaka, högerklick: Växla upprepning, mittklick: Återställ"
+msgstr "Bakåt, högerklicka: Växla upprepning, mittenklicka: Återställ"
 
 #: src/tauon/t_modules/t_main.py:40452
 msgid "Playback menu"
 msgstr "Uppspelningsmeny"
 
 #: src/tauon/t_modules/t_main.py:42615
-#, fuzzy
 msgid "Disc {N}"
-msgstr "Skiva"
+msgstr "Skiva {N}"
 
 #: src/tauon/t_modules/t_main.py:43473
 msgid "Playlist is empty"
@@ -6729,23 +6379,20 @@ msgid "Couldn't reach the station directory. Try again in a moment."
 msgstr "Det gick inte att nå stationskatalogen. Försök igen om en stund."
 
 #: src/tauon/t_modules/t_main.py:45721 src/tauon/t_modules/t_phazor.py:2040
-#, fuzzy
 msgid "Check the address and your connection."
-msgstr "Det finns %d inkommande anslutningar."
+msgstr "Kontrollera adressen och anslutningen."
 
 #: src/tauon/t_modules/t_main.py:45721 src/tauon/t_modules/t_phazor.py:2040
-#, fuzzy
 msgid "Couldn't play the station"
-msgstr "Det gick inte att spara stationsbilden"
+msgstr "Kunde inte spela upp stationen"
 
 #: src/tauon/t_modules/t_main.py:45756
 msgid "Recording only works with HTTP streams."
-msgstr ""
+msgstr "Inspelning fungerar bara med HTTP-strömmar."
 
 #: src/tauon/t_modules/t_main.py:45756
-#, fuzzy
 msgid "This station can't be recorded"
-msgstr "Spår kommer nu att spelas in."
+msgstr "Den här stationen kan inte spelas in"
 
 #: src/tauon/t_modules/t_main.py:45961
 msgid "Search text…"
@@ -6820,12 +6467,12 @@ msgid "Enter a stream URL"
 msgstr "Ange en ström-URL"
 
 #: src/tauon/t_modules/t_main.py:46372
-#, fuzzy
 msgid ""
 "Could not validate URL. Must start with http://, https://, rtsp://, rtmp:// "
 "or mms://"
 msgstr ""
-"Det gick inte att validera URL:en. Den måste börja med https:// eller http://"
+"Kunde inte validera URL. Den måste börja med http://, https://, rtsp://, "
+"rtmp:// eller mms://"
 
 #: src/tauon/t_modules/t_main.py:46533 src/tauon/t_modules/t_main.py:46539
 #: src/tauon/t_modules/t_main.py:46546
@@ -6865,9 +6512,8 @@ msgid "Row height"
 msgstr "Radhöjd"
 
 #: src/tauon/t_modules/t_main.py:46770
-#, fuzzy
 msgid "Baseline"
-msgstr "Baslinjeförskjutning"
+msgstr "Baslinje"
 
 #: src/tauon/t_modules/t_main.py:46782
 msgid "Loves"
@@ -6878,23 +6524,20 @@ msgid "Playcount lines"
 msgstr "Lyssningsindikatorer"
 
 #: src/tauon/t_modules/t_main.py:46787
-#, fuzzy
 msgid "Hide artist"
-msgstr "Dölj fält"
+msgstr "Dölj artist"
 
 #: src/tauon/t_modules/t_main.py:46790
-#, fuzzy
 msgid "Only current album"
-msgstr "Aktuellt album"
+msgstr "Endast aktuellt album"
 
 #: src/tauon/t_modules/t_main.py:46791
 msgid "Dim brackets"
-msgstr ""
+msgstr "Dämpa parenteser"
 
 #: src/tauon/t_modules/t_main.py:46793
-#, fuzzy
 msgid "Track rows"
-msgstr "Spår"
+msgstr "Spårrader"
 
 #: src/tauon/t_modules/t_main.py:46795
 msgid "Track ratings"
@@ -6909,28 +6552,24 @@ msgid "Star hints"
 msgstr "Stjärnor utifrån lyssningstid"
 
 #: src/tauon/t_modules/t_main.py:46798
-#, fuzzy
 msgid "Whole stars only"
-msgstr "Endast demonstration"
+msgstr "Endast hela stjärnor"
 
 #: src/tauon/t_modules/t_main.py:46800
-#, fuzzy
 msgid "Album titles"
-msgstr "Albumartist"
+msgstr "Albumtitlar"
 
 #: src/tauon/t_modules/t_main.py:46804
 msgid "Left align"
 msgstr "Vänsterjustera"
 
 #: src/tauon/t_modules/t_main.py:46807
-#, fuzzy
 msgid "Header bar"
-msgstr "Dölj fält"
+msgstr "Huvudfält"
 
 #: src/tauon/t_modules/t_main.py:46808
-#, fuzzy
 msgid "Full album art"
-msgstr "Visa hela albumomslaget"
+msgstr "Hela albumomslaget"
 
 #: src/tauon/t_modules/t_main.py:46810 src/tauon/t_modules/t_main.py:59906
 msgid "Scroll bar"
@@ -6938,12 +6577,11 @@ msgstr "Rullningslist"
 
 #: src/tauon/t_modules/t_main.py:46811 src/tauon/t_modules/t_main.py:64405
 msgid "Left"
-msgstr ""
+msgstr "Vänster"
 
 #: src/tauon/t_modules/t_main.py:46812 src/tauon/t_modules/t_main.py:64405
-#, fuzzy
 msgid "Right"
-msgstr "Radhöjd"
+msgstr "Höger"
 
 #: src/tauon/t_modules/t_main.py:47070 src/tauon/t_modules/t_main.py:48114
 msgid "View"
@@ -6951,117 +6589,103 @@ msgstr "Visning"
 
 #: src/tauon/t_modules/t_main.py:47078
 msgid "Density"
-msgstr ""
+msgstr "Täthet"
 
 #: src/tauon/t_modules/t_main.py:47081
 msgid "Thin"
-msgstr ""
+msgstr "Tunn"
 
 #: src/tauon/t_modules/t_main.py:47084
 msgid "Thick"
-msgstr ""
+msgstr "Tjock"
 
 #: src/tauon/t_modules/t_main.py:47089
-#, fuzzy
 msgid "Album title style"
-msgstr "Albumartist"
+msgstr "Albumtitelstil"
 
 #: src/tauon/t_modules/t_main.py:47092
-#, fuzzy
 msgid "Compact"
-msgstr "Komponent"
+msgstr "Kompakt"
 
 #: src/tauon/t_modules/t_main.py:47094
 msgid "Full"
-msgstr ""
+msgstr "Fullständig"
 
 #: src/tauon/t_modules/t_main.py:47098
 msgid "Text"
-msgstr ""
+msgstr "Text"
 
 #: src/tauon/t_modules/t_main.py:47111
 msgid "Columns view only"
-msgstr ""
+msgstr "Endast kolumnvyn"
 
 #: src/tauon/t_modules/t_main.py:47111
-#, fuzzy
 msgid "Standard view only"
-msgstr "Standard"
+msgstr "Endast standardvyn"
 
 #: src/tauon/t_modules/t_main.py:47216
 msgid "Fill in the server details first"
-msgstr ""
+msgstr "Fyll först i serveruppgifterna"
 
 #: src/tauon/t_modules/t_main.py:47269
-#, fuzzy
 msgid "Import {path}"
-msgstr "Importera spellistor"
+msgstr "Importera {path}"
 
 #: src/tauon/t_modules/t_main.py:47273
-#, fuzzy
 msgid "Pick folder…"
-msgstr "Tar bort mappar…"
+msgstr "Välj mapp…"
 
 #: src/tauon/t_modules/t_main.py:47276 src/tauon/t_modules/t_main.py:47873
-#, fuzzy
 msgid "Remote server"
-msgstr "Ta bort kantlinje"
+msgstr "Fjärrserver"
 
 #: src/tauon/t_modules/t_main.py:47287
 msgid "Music"
 msgstr "Musik"
 
 #: src/tauon/t_modules/t_main.py:47296
-#, fuzzy
 msgid "Favourite albums"
-msgstr "Importera album"
+msgstr "Favoritalbum"
 
 #: src/tauon/t_modules/t_main.py:47296
-#, fuzzy
 msgid "Favourite tracks"
-msgstr "Importera spår"
+msgstr "Favoritespår"
 
 #: src/tauon/t_modules/t_main.py:47380
 msgid "Everything"
-msgstr ""
+msgstr "Allt"
 
 #: src/tauon/t_modules/t_main.py:47384
-#, fuzzy
 msgid "Pick library…"
-msgstr "Subsonic-bibliotek."
+msgstr "Välj bibliotek…"
 
 #: src/tauon/t_modules/t_main.py:47386
-#, fuzzy
 msgid "Pick playlist…"
-msgstr "Ny spelningslista"
+msgstr "Välj spellista…"
 
 #: src/tauon/t_modules/t_main.py:47605
-#, fuzzy
 msgid "● Connected"
-msgstr "Inte ansluten."
+msgstr "● Ansluten"
 
 #: src/tauon/t_modules/t_main.py:47609
 msgid "Not reachable · Set up…"
-msgstr ""
+msgstr "Kan inte nås · Konfigurera…"
 
 #: src/tauon/t_modules/t_main.py:47610
 msgid "Set up…"
-msgstr ""
+msgstr "Konfigurera…"
 
 #: src/tauon/t_modules/t_main.py:47677
-#, fuzzy
 msgid "Loading libraries…"
-msgstr "Läser in spår…"
+msgstr "Läser in bibliotek…"
 
 #: src/tauon/t_modules/t_main.py:47677
-#, fuzzy
 msgid "Loading playlists…"
-msgstr "Importerar spellistor automatiskt…"
+msgstr "Läser in spellistor…"
 
 #: src/tauon/t_modules/t_main.py:47682
-#, fuzzy
 msgid "Couldn't connect to the server"
-msgstr "Det gick inte att ansluta till servern."
+msgstr "Kunde inte ansluta till servern"
 
 #: src/tauon/t_modules/t_main.py:47684 src/tauon/t_modules/t_main.py:53511
 msgid "Retry"
@@ -7069,221 +6693,197 @@ msgstr "Försök igen"
 
 #: src/tauon/t_modules/t_main.py:47700
 msgid "No libraries on this server"
-msgstr ""
+msgstr "Inga bibliotek på den här servern"
 
 #: src/tauon/t_modules/t_main.py:47700
-#, fuzzy
 msgid "No playlists on this server"
-msgstr "Spellistan saknar namn"
+msgstr "Inga spellistor på den här servern"
 
 #: src/tauon/t_modules/t_main.py:47775
 msgid "Smart"
-msgstr ""
+msgstr "Smart"
 
 #: src/tauon/t_modules/t_main.py:47867
-#, fuzzy
 msgid "Add music"
-msgstr "Lägg till dubbletter"
+msgstr "Lägg till musik"
 
 #: src/tauon/t_modules/t_main.py:47867
 msgid "Welcome to Tauon"
-msgstr ""
+msgstr "Välkommen till Tauon"
 
 #: src/tauon/t_modules/t_main.py:47870
-#, fuzzy
 msgid "Add a folder to import contents to current playlist"
-msgstr "Lägg till i den aktuella spellistan:"
+msgstr "Lägg till en mapp för att importera innehållet till aktuell spellista"
 
 #: src/tauon/t_modules/t_main.py:47877
-#, fuzzy
 msgid "Libraries"
 msgstr "Bibliotek"
 
 #: src/tauon/t_modules/t_main.py:47899
-#, fuzzy
 msgid "Or drag files and folders into this window"
-msgstr "Öppna filerna och mapparna som Tauon använder."
+msgstr "Eller dra filer och mappar till det här fönstret"
 
 #: src/tauon/t_modules/t_main.py:48007
 msgid "Shortcuts reset to defaults. The old file is input.txt.bak"
 msgstr ""
+"Kortkommandona har återställts till standardvärdena. Den gamla filen är "
+"input.txt.bak"
 
 #: src/tauon/t_modules/t_main.py:48009
-#, fuzzy
 msgid "Couldn't reset the shortcuts"
-msgstr "Det gick inte att spara stationsbilden"
+msgstr "Kunde inte återställa kortkommandona"
 
 #: src/tauon/t_modules/t_main.py:48019
-#, fuzzy
 msgid "Search the library"
-msgstr "Sök på GuitarParty"
+msgstr "Sök i biblioteket"
 
 #: src/tauon/t_modules/t_main.py:48019
-#, fuzzy
 msgid "Start typing"
-msgstr "Starta synkronisering"
+msgstr "Börja skriva"
 
 #: src/tauon/t_modules/t_main.py:48021
 msgid "Double-click it"
-msgstr ""
+msgstr "Dubbelklicka på det"
 
 #: src/tauon/t_modules/t_main.py:48021
-#, fuzzy
 msgid "Play a track"
-msgstr "Ljudmotor"
+msgstr "Spela ett spår"
 
 #: src/tauon/t_modules/t_main.py:48022
-#, fuzzy
 msgid "Middle-click a track or album"
-msgstr "mittenklicka (spår eller album)."
+msgstr "Mittenklicka på ett spår eller album"
 
 #: src/tauon/t_modules/t_main.py:48022 src/tauon/t_modules/t_main.py:48102
 msgid "Add to queue"
 msgstr "Lägg till i kön"
 
 #: src/tauon/t_modules/t_main.py:48023
-#, fuzzy
 msgid "More menu items"
-msgstr "Snabbmeny: text"
+msgstr "Fler menyalternativ"
 
 #: src/tauon/t_modules/t_main.py:48023
 msgid "Shift + right-click"
-msgstr ""
+msgstr "Skift + högerklick"
 
 #: src/tauon/t_modules/t_main.py:48024
-#, fuzzy
 msgid "Delete a playlist"
-msgstr "Vald spelningslista:"
+msgstr "Ta bort en spellista"
 
 #: src/tauon/t_modules/t_main.py:48024
-#, fuzzy
 msgid "Middle-click its tab"
-msgstr "mittenklicka (spår eller album)."
+msgstr "Mittenklicka på dess flik"
 
 #: src/tauon/t_modules/t_main.py:48025
 msgid "Scroll over the tabs"
-msgstr ""
+msgstr "Rulla över flikarna"
 
 #: src/tauon/t_modules/t_main.py:48025
-#, fuzzy
 msgid "Switch playlists"
-msgstr "Hämta spellista"
+msgstr "Växla spellista"
 
 #: src/tauon/t_modules/t_main.py:48026
-#, fuzzy
 msgid "Merge playlists"
-msgstr "Målspellista"
+msgstr "Slå ihop spellistor"
 
 #: src/tauon/t_modules/t_main.py:48026
 msgid "Shift-drag a tab onto another"
-msgstr ""
+msgstr "Skift-dra en flik till en annan"
 
 #: src/tauon/t_modules/t_main.py:48027
 msgid "Middle-click the side-panel button"
-msgstr ""
+msgstr "Mittenklicka på knappen för sidopanelen"
 
 #: src/tauon/t_modules/t_main.py:48027 src/tauon/t_modules/t_main.py:48121
-#, fuzzy
 msgid "Last left panel"
-msgstr "Spårlista"
+msgstr "Senaste vänsterpanelen"
 
 #: src/tauon/t_modules/t_main.py:48028
-#, fuzzy
 msgid "Jump to a position"
-msgstr "Växla omslagets placering"
+msgstr "Hoppa till en position"
 
 #: src/tauon/t_modules/t_main.py:48028
 msgid "Right-click the scroll bar"
-msgstr ""
+msgstr "Högerklicka på rullningslisten"
 
 #: src/tauon/t_modules/t_main.py:48029
 msgid "Shift-drag the side-panel edge"
-msgstr ""
+msgstr "Skift-dra sidopanelens kant"
 
 #: src/tauon/t_modules/t_main.py:48029
 msgid "Widen past the art"
-msgstr ""
+msgstr "Bredda förbi omslaget"
 
 #: src/tauon/t_modules/t_main.py:48030
 msgid "Scroll over the seek bar"
-msgstr ""
+msgstr "Rulla över sökfältet för uppspelning"
 
 #: src/tauon/t_modules/t_main.py:48030
 msgid "Seek"
-msgstr ""
+msgstr "Sökposition"
 
 #: src/tauon/t_modules/t_main.py:48031
 msgid "Right-click Back"
-msgstr ""
+msgstr "Högerklicka på Bakåt"
 
 #: src/tauon/t_modules/t_main.py:48031 src/tauon/t_modules/t_main.py:48062
-#, fuzzy
 msgid "Toggle repeat"
-msgstr "Albumavgränsning på/av"
+msgstr "Växla upprepning"
 
 #: src/tauon/t_modules/t_main.py:48032
 msgid "Right-click Forward"
-msgstr ""
+msgstr "Högerklicka på Framåt"
 
 #: src/tauon/t_modules/t_main.py:48032 src/tauon/t_modules/t_main.py:48061
-#, fuzzy
 msgid "Toggle shuffle"
-msgstr "Visa/dölj konsolen"
+msgstr "Växla blandning"
 
 #: src/tauon/t_modules/t_main.py:48033
-#, fuzzy
 msgid "Right-click Stop"
-msgstr "Enkelklicka för att spela upp"
+msgstr "Högerklicka på Stopp"
 
 #: src/tauon/t_modules/t_main.py:48033
-#, fuzzy
 msgid "Stop after track or album"
-msgstr "Stoppa efter spåret"
+msgstr "Stoppa efter spår eller album"
 
 #: src/tauon/t_modules/t_main.py:48034
 msgid "More shuffle and repeat modes"
-msgstr ""
+msgstr "Fler lägen för blandning och upprepning"
 
 #: src/tauon/t_modules/t_main.py:48034
 msgid "Right-click their buttons"
-msgstr ""
+msgstr "Högerklicka på deras knappar"
 
 #: src/tauon/t_modules/t_main.py:48039
-#, fuzzy
 msgid "Transfer play counts"
-msgstr "Antal spelningar"
+msgstr "Överför antal spelningar"
 
 #: src/tauon/t_modules/t_main.py:48040
-#, fuzzy
 msgid "Delete playlist even if locked"
-msgstr "Spellistan är låst"
+msgstr "Ta bort spellistan även om den är låst"
 
 #: src/tauon/t_modules/t_main.py:48043
 msgid "Right-click the seek bar"
-msgstr ""
+msgstr "Högerklicka på uppspelningslisten"
 
 #: src/tauon/t_modules/t_main.py:48046
 msgid "Middle-click the seek bar"
-msgstr ""
+msgstr "Mittenklicka på uppspelningslisten"
 
 #: src/tauon/t_modules/t_main.py:48046
 msgid "Time cursor"
-msgstr ""
+msgstr "Tidsmarkör"
 
 #: src/tauon/t_modules/t_main.py:48047
-#, fuzzy
 msgid "Middle-click Back"
-msgstr "mittenklicka (spår eller album)."
+msgstr "Mittenklicka på Bakåt"
 
 #: src/tauon/t_modules/t_main.py:48047 src/tauon/t_modules/t_main.py:48066
-#, fuzzy
 msgid "Back to the skipped track"
-msgstr "Spår tillagda i gillade spår"
+msgstr "Tillbaka till det överhoppade spåret"
 
 #: src/tauon/t_modules/t_main.py:48048
-#, fuzzy
 msgid "Middle-click Forward"
-msgstr "mittenklicka (spår eller album)."
+msgstr "Mittenklicka på Framåt"
 
 #: src/tauon/t_modules/t_main.py:48048 src/tauon/t_modules/t_main.py:48065
 #: src/tauon/t_modules/t_main.py:65493
@@ -7291,241 +6891,204 @@ msgid "Radio Random"
 msgstr "Slumpa spår och startposition"
 
 #: src/tauon/t_modules/t_main.py:48052
-#, fuzzy
 msgid "Play / pause"
-msgstr "Spela upp/pausa"
+msgstr "Spela / pausa"
 
 #: src/tauon/t_modules/t_main.py:48056
-#, fuzzy
 msgid "Play the selected track"
-msgstr "Stoppa alltid efter spåret"
+msgstr "Spela det markerade spåret"
 
 #: src/tauon/t_modules/t_main.py:48057
-#, fuzzy
 msgid "Seek back / forward"
-msgstr "Använd omslagsbild som bakgrund"
+msgstr "Sök bakåt / framåt"
 
 #: src/tauon/t_modules/t_main.py:48058
-#, fuzzy
 msgid "Previous track"
 msgstr "Föregående spår"
 
 #: src/tauon/t_modules/t_main.py:48059
-#, fuzzy
 msgid "Next track"
 msgstr "Nästa spår"
 
 #: src/tauon/t_modules/t_main.py:48060
-#, fuzzy
 msgid "Restart the track"
-msgstr "Upprepa spår"
+msgstr "Börja om spåret"
 
 #: src/tauon/t_modules/t_main.py:48063
-#, fuzzy
 msgid "Random track"
 msgstr "Slumpmässigt spår"
 
 #: src/tauon/t_modules/t_main.py:48064
-#, fuzzy
 msgid "Random album"
-msgstr "Slumpmässiga album"
+msgstr "Slumpmässigt album"
 
 #: src/tauon/t_modules/t_main.py:48067
 msgid "Volume down / up"
-msgstr ""
+msgstr "Sänk / höj volymen"
 
 #: src/tauon/t_modules/t_main.py:48068
 msgid "Mute"
-msgstr ""
+msgstr "Tysta"
 
 #: src/tauon/t_modules/t_main.py:48070
-#, fuzzy
 msgid "Navigation"
-msgstr "Mappnavigator"
+msgstr "Navigering"
 
 #: src/tauon/t_modules/t_main.py:48071
-#, fuzzy
 msgid "Switch playlist"
-msgstr "Hämta spellista"
+msgstr "Byt spellista"
 
 #: src/tauon/t_modules/t_main.py:48072
-#, fuzzy
 msgid "Go to playlist 1 to 9"
-msgstr "Hämta spellista"
+msgstr "Gå till spellista 1 till 9"
 
 #: src/tauon/t_modules/t_main.py:48073
-#, fuzzy
 msgid "Show the playing track"
-msgstr "Visa aktuellt spår i titelfältet"
+msgstr "Visa spåret som spelas"
 
 #: src/tauon/t_modules/t_main.py:48074
-#, fuzzy
 msgid "Show the previous track"
-msgstr "Föregående spår"
+msgstr "Visa föregående spår"
 
 #: src/tauon/t_modules/t_main.py:48075
 msgid "Move the selection"
-msgstr ""
+msgstr "Flytta markeringen"
 
 #: src/tauon/t_modules/t_main.py:48076
 msgid "Gallery left / right"
-msgstr ""
+msgstr "Galleri vänster / höger"
 
 #: src/tauon/t_modules/t_main.py:48077
-#, fuzzy
 msgid "Extend the selection"
-msgstr "Tillämpa ändringarna på hela markeringen"
+msgstr "Utöka markeringen"
 
 #: src/tauon/t_modules/t_main.py:48078
-#, fuzzy
 msgid "Playlist top / bottom"
-msgstr "Spellistan har exporterats"
+msgstr "Spellistans början / slut"
 
 #: src/tauon/t_modules/t_main.py:48079
 msgid "Page up / down"
-msgstr ""
+msgstr "Sida upp / ned"
 
 #: src/tauon/t_modules/t_main.py:48080
-#, fuzzy
 msgid "Find the playing artist"
-msgstr "Spelar"
+msgstr "Hitta artisten som spelas"
 
 #: src/tauon/t_modules/t_main.py:48081
-#, fuzzy
 msgid "Close / go back"
-msgstr "Minimera till systemfältet vid stängning"
+msgstr "Stäng / gå tillbaka"
 
 #: src/tauon/t_modules/t_main.py:48085
-#, fuzzy
 msgid "Global search"
 msgstr "Global sökning"
 
 #: src/tauon/t_modules/t_main.py:48086
-#, fuzzy
 msgid "Find in this playlist"
-msgstr "Slut på spellistan"
+msgstr "Hitta i den här spellistan"
 
 #: src/tauon/t_modules/t_main.py:48087
 msgid "Search lyrics for the selected track"
-msgstr ""
+msgstr "Sök sångtexter för det markerade spåret"
 
 #: src/tauon/t_modules/t_main.py:48088
-#, fuzzy
 msgid "Lyrics substitute search"
-msgstr "Alternativ sökning…"
+msgstr "Alternativ sökning efter sångtext"
 
 #: src/tauon/t_modules/t_main.py:48090
-#, fuzzy
 msgid "Tracks & playlists"
-msgstr "Spår i spelningslistan"
+msgstr "Spår och spellistor"
 
 #: src/tauon/t_modules/t_main.py:48091
-#, fuzzy
 msgid "Select all"
-msgstr "Vald spelningslista:"
+msgstr "Markera alla"
 
 #: src/tauon/t_modules/t_main.py:48092
 msgid "Copy / paste"
-msgstr ""
+msgstr "Kopiera / klistra in"
 
 #: src/tauon/t_modules/t_main.py:48093
 msgid "Cut"
 msgstr "Klipp ut"
 
 #: src/tauon/t_modules/t_main.py:48094
-#, fuzzy
 msgid "Remove from the playlist"
-msgstr "Borttaget från taggar"
+msgstr "Ta bort från spellistan"
 
 #: src/tauon/t_modules/t_main.py:48095
 msgid "Undo"
-msgstr ""
+msgstr "Ångra"
 
 #: src/tauon/t_modules/t_main.py:48096
-#, fuzzy
 msgid "Love the selected track"
-msgstr "Spåret har favoritmarkerats"
+msgstr "Gilla det markerade spåret"
 
 #: src/tauon/t_modules/t_main.py:48097
-#, fuzzy
 msgid "Love the playing track"
-msgstr "Fel vid inläsning av spåret"
+msgstr "Gilla spåret som spelas"
 
 #: src/tauon/t_modules/t_main.py:48098
 msgid "Rate the selected track 1 to 5"
-msgstr ""
+msgstr "Betygsätt markerat spår från 1 till 5"
 
 #: src/tauon/t_modules/t_main.py:48099
 msgid "Rate the playing track 1 to 5"
-msgstr ""
+msgstr "Betygsätt spåret som spelas från 1 till 5"
 
 #: src/tauon/t_modules/t_main.py:48100
 msgid "Clear the selected track's rating"
-msgstr ""
+msgstr "Rensa betyget för det markerade spåret"
 
 #: src/tauon/t_modules/t_main.py:48101
 msgid "Clear the playing track's rating"
-msgstr ""
+msgstr "Rensa betyget för spåret som spelas"
 
 #: src/tauon/t_modules/t_main.py:48103
-#, fuzzy
 msgid "Clear the queue"
-msgstr "Rensa kön"
+msgstr "Töm kön"
 
 #: src/tauon/t_modules/t_main.py:48104
-#, fuzzy
 msgid "Track info"
-msgstr "Spårförstärkning"
+msgstr "Spårinformation"
 
 #: src/tauon/t_modules/t_main.py:48105
-#, fuzzy
 msgid "Playing track info"
-msgstr "Speltid"
+msgstr "Information om spåret som spelas"
 
 #: src/tauon/t_modules/t_main.py:48106
-#, fuzzy
 msgid "New playlist"
 msgstr "Ny spellista"
 
 #: src/tauon/t_modules/t_main.py:48107
-#, fuzzy
 msgid "Rename playlist"
-msgstr "Repetera spelningslistan"
+msgstr "Byt namn på spellistan"
 
 #: src/tauon/t_modules/t_main.py:48108
-#, fuzzy
 msgid "Delete playlist"
-msgstr "Vald spelningslista:"
+msgstr "Ta bort spellista"
 
 #: src/tauon/t_modules/t_main.py:48109
-#, fuzzy
 msgid "New smart playlist"
-msgstr "Nästa spellista"
+msgstr "Ny smart spellista"
 
 #: src/tauon/t_modules/t_main.py:48110
-#, fuzzy
 msgid "Edit smart playlist"
-msgstr "Målspellista"
+msgstr "Redigera smart spellista"
 
 #: src/tauon/t_modules/t_main.py:48111
-#, fuzzy
 msgid "Regenerate playlist"
-msgstr "Repetera spelningslistan"
+msgstr "Generera spellistan på nytt"
 
 #: src/tauon/t_modules/t_main.py:48112
-#, fuzzy
 msgid "Toggle album headings"
-msgstr "Kolumner på/av"
+msgstr "Visa eller dölj albumrubriker"
 
 #: src/tauon/t_modules/t_main.py:48115
-#, fuzzy
 msgid "Next layout"
-msgstr "Nästa spellista"
+msgstr "Nästa layout"
 
 #: src/tauon/t_modules/t_main.py:48116
-#, fuzzy
 msgid "Previous layout"
-msgstr "Föregående"
+msgstr "Föregående layout"
 
 #: src/tauon/t_modules/t_main.py:48117 src/tauon/t_modules/t_main.py:56501
 #: src/tauon/t_modules/t_main.py:56504
@@ -7534,54 +7097,47 @@ msgstr "Galleri"
 
 #: src/tauon/t_modules/t_main.py:48118
 msgid "Gallery with keyboard control"
-msgstr ""
+msgstr "Galleri med tangentbordsstyrning"
 
 #: src/tauon/t_modules/t_main.py:48120
-#, fuzzy
 msgid "Left panel"
-msgstr "Vänsterjustera"
+msgstr "Vänsterpanel"
 
 #: src/tauon/t_modules/t_main.py:48122
-#, fuzzy
 msgid "Side panel"
-msgstr "Sångtext"
+msgstr "Sidopanel"
 
 #: src/tauon/t_modules/t_main.py:48123
 msgid "Side panel art"
-msgstr ""
+msgstr "Sidopanelens bild"
 
 #: src/tauon/t_modules/t_main.py:48125
-#, fuzzy
 msgid "Artist info"
-msgstr "Artist: "
+msgstr "Artistinformation"
 
 #: src/tauon/t_modules/t_main.py:48126
-#, fuzzy
 msgid "Mini mode"
 msgstr "Miniläge"
 
 #: src/tauon/t_modules/t_main.py:48127
 msgid "Full screen"
-msgstr ""
+msgstr "Helskärm"
 
 #: src/tauon/t_modules/t_main.py:48128
-#, fuzzy
 msgid "Next / previous theme"
-msgstr "Föregående tema"
+msgstr "Nästa / föregående tema"
 
 #: src/tauon/t_modules/t_main.py:48129
-#, fuzzy
 msgid "Auto theme from album art"
-msgstr "Generera tema från omslagsbild automatiskt"
+msgstr "Automatiskt tema från albumomslag"
 
 #: src/tauon/t_modules/t_main.py:48130
-#, fuzzy
 msgid "Reload theme"
-msgstr "Temat har tagits bort"
+msgstr "Läs in temat på nytt"
 
 #: src/tauon/t_modules/t_main.py:48131
 msgid "Window opacity up / down"
-msgstr ""
+msgstr "Höj / sänk fönstrets opacitet"
 
 #: src/tauon/t_modules/t_main.py:48133 src/tauon/t_modules/t_tagedit_ui.py:373
 msgid "Other"
@@ -7590,17 +7146,15 @@ msgstr "Annat"
 #: src/tauon/t_modules/t_main.py:48134 src/tauon/t_modules/t_main.py:48290
 #: src/tauon/t_modules/t_main.py:65534
 msgid "Keyboard Shortcuts"
-msgstr ""
+msgstr "Kortkommandon"
 
 #: src/tauon/t_modules/t_main.py:48135
-#, fuzzy
 msgid "Open the transcode folder"
-msgstr "Koda om mapp"
+msgstr "Öppna omkodningsmappen"
 
 #: src/tauon/t_modules/t_main.py:48136
-#, fuzzy
 msgid "Console"
-msgstr "Visa/dölj konsolen"
+msgstr "Konsol"
 
 #: src/tauon/t_modules/t_main.py:48139
 msgid "Advanced"
@@ -7608,7 +7162,7 @@ msgstr "Avancerat"
 
 #: src/tauon/t_modules/t_main.py:48140
 msgid "Mouse"
-msgstr ""
+msgstr "Mus"
 
 #: src/tauon/t_modules/t_main.py:48296
 msgid "Online Manual"
@@ -7616,20 +7170,19 @@ msgstr "Webbmanual"
 
 #: src/tauon/t_modules/t_main.py:48298
 msgid "Click again to reset"
-msgstr ""
+msgstr "Klicka igen för att återställa"
 
 #: src/tauon/t_modules/t_main.py:48298
-#, fuzzy
 msgid "Reset to defaults"
-msgstr "Speglingarna har återställts"
+msgstr "Återställ standardvärden"
 
 #: src/tauon/t_modules/t_main.py:48316
 msgid "Keys come from input.txt; edits apply after a restart."
-msgstr ""
+msgstr "Tangenterna hämtas från input.txt. Ändringar gäller efter omstart."
 
 #: src/tauon/t_modules/t_main.py:48317
 msgid "Esc to close"
-msgstr ""
+msgstr "Esc för att stänga"
 
 #: src/tauon/t_modules/t_main.py:49349 src/tauon/t_modules/t_main.py:49490
 msgid "{N} album"
@@ -7709,7 +7262,7 @@ msgstr "Köa automatiskt"
 
 #: src/tauon/t_modules/t_main.py:50527
 msgid "Override Repeat"
-msgstr ""
+msgstr "Åsidosätt upprepning"
 
 #: src/tauon/t_modules/t_main.py:50528 src/tauon/t_modules/t_main.py:65504
 msgid "Clear Queue"
@@ -7834,95 +7387,87 @@ msgstr "Kompressorn är redo"
 
 #: src/tauon/t_modules/t_main.py:52302
 msgid "Volume {percent}%"
-msgstr ""
+msgstr "Volym {percent}%"
 
 #: src/tauon/t_modules/t_main.py:52304
 msgid "EQ"
-msgstr ""
+msgstr "EQ"
 
 #: src/tauon/t_modules/t_main.py:52305
 msgid "Crossfeed"
-msgstr ""
+msgstr "Korsmatning"
 
 #: src/tauon/t_modules/t_main.py:52306 src/tauon/t_modules/t_main.py:65522
 msgid "Tempo"
-msgstr ""
+msgstr "Tempo"
 
 #: src/tauon/t_modules/t_main.py:52307
 msgid "Resampled"
-msgstr ""
+msgstr "Omsamplad"
 
 #: src/tauon/t_modules/t_main.py:52308
-#, fuzzy
 msgid "Device resamples"
-msgstr "Enhetens högtalare"
+msgstr "Enheten samplar om"
 
 #: src/tauon/t_modules/t_main.py:52309
-#, fuzzy
 msgid "Channels mixed"
-msgstr "Ändringar väntar"
+msgstr "Kanaler blandade"
 
 #: src/tauon/t_modules/t_main.py:52310
 msgid "Over 24 bit"
-msgstr ""
+msgstr "Över 24 bitar"
 
 #: src/tauon/t_modules/t_main.py:52311
-#, fuzzy
 msgid "Fading"
-msgstr "Inre marginal"
+msgstr "Tonövergång"
 
 #: src/tauon/t_modules/t_main.py:52312
-#, fuzzy
 msgid "PipeWire volume"
-msgstr "PipeWire"
+msgstr "PipeWire-volym"
 
 #: src/tauon/t_modules/t_main.py:52313
-#, fuzzy
 msgid "Other audio playing"
-msgstr "Inget spelas"
+msgstr "Annat ljud spelas"
 
 #: src/tauon/t_modules/t_main.py:52314
-#, fuzzy
 msgid "Through a filter"
-msgstr "Aktivera/inaktivera filter"
+msgstr "Genom ett filter"
 
 #: src/tauon/t_modules/t_main.py:52314
-#, fuzzy
 msgid "Through {name}"
-msgstr "Byt namn"
+msgstr "Genom {name}"
 
 #: src/tauon/t_modules/t_main.py:52315
 msgid "Device takes {bits} bit"
-msgstr ""
+msgstr "Enheten tar emot {bits} bitar"
 
 #: src/tauon/t_modules/t_main.py:52316
 msgid "Bluetooth codec"
-msgstr ""
+msgstr "Bluetooth-kodek"
 
 #: src/tauon/t_modules/t_main.py:52317
-#, fuzzy
 msgid "Dither"
-msgstr "Annat"
+msgstr "Dithering"
 
 #: src/tauon/t_modules/t_main.py:52318 src/tauon/t_modules/t_main.py:65519
 msgid "Speed"
-msgstr ""
+msgstr "Hastighet"
 
 #: src/tauon/t_modules/t_main.py:52348
 msgid "CHECKING"
-msgstr ""
+msgstr "KONTROLLERAR"
 
 #: src/tauon/t_modules/t_main.py:52351
 msgid "BIT-PERFECT"
-msgstr ""
+msgstr "BITPERFEKT"
 
 #: src/tauon/t_modules/t_main.py:52351
 msgid "UNALTERED"
-msgstr ""
+msgstr "OFÖRÄNDRAT"
 
 #: src/tauon/t_modules/t_main.py:52354
 msgid "ALTERED"
-msgstr ""
+msgstr "ÄNDRAT"
 
 #: src/tauon/t_modules/t_main.py:52358 src/tauon/t_modules/t_main.py:65453
 #: src/tauon/t_modules/t_main.py:65482
@@ -7930,48 +7475,44 @@ msgid "Signal"
 msgstr "Signal"
 
 #: src/tauon/t_modules/t_main.py:52368
-#, fuzzy
 msgid "Needs a newer build of PHAzOR"
-msgstr "Kanalstatus kräver en nyare version av PHAzOR"
+msgstr "Kräver en nyare version av PHAzOR"
 
 #: src/tauon/t_modules/t_main.py:52374
 msgid "Waiting for FFmpeg to report the source"
-msgstr ""
+msgstr "Väntar på att FFmpeg ska rapportera källan"
 
 #: src/tauon/t_modules/t_main.py:52378
 msgid "DSD sent as is"
-msgstr ""
+msgstr "DSD skickas som det är"
 
 #: src/tauon/t_modules/t_main.py:52381
 msgid "Rendered source, nothing added"
-msgstr ""
+msgstr "Renderad källa, inget tillagt"
 
 #: src/tauon/t_modules/t_main.py:52383
 msgid "DSD converted to PCM, nothing added"
-msgstr ""
+msgstr "DSD konverterat till PCM, inget tillagt"
 
 #: src/tauon/t_modules/t_main.py:52385
 msgid "Lossy source, nothing added"
-msgstr ""
+msgstr "Källa med förlustkomprimering, inget tillagt"
 
 #: src/tauon/t_modules/t_main.py:52387
-#, fuzzy
 msgid "straight to {device}"
-msgstr "Synkroniserar till enhet"
+msgstr "direkt till {device}"
 
 #: src/tauon/t_modules/t_main.py:52387 src/tauon/t_modules/t_main.py:52392
-#, fuzzy
 msgid "the device"
-msgstr "Synkronisera till enhet"
+msgstr "enheten"
 
 #: src/tauon/t_modules/t_main.py:52390
 msgid "Leaves PHAzOR as decoded; the sound server is not checked"
-msgstr ""
+msgstr "Lämnar PHAzOR avkodat. Ljudservern kontrolleras inte"
 
 #: src/tauon/t_modules/t_main.py:52392
-#, fuzzy
 msgid "Straight to {device}"
-msgstr "Synkroniserar till enhet"
+msgstr "Direkt till {device}"
 
 #: src/tauon/t_modules/t_main.py:52435
 msgid "No artist name found"
@@ -8854,38 +8395,35 @@ msgstr "Ersätt…"
 
 #: src/tauon/t_modules/t_main.py:64403
 msgid "Insert Cell…"
-msgstr ""
+msgstr "Infoga cell…"
 
 #: src/tauon/t_modules/t_main.py:64405
 msgid "Above"
-msgstr ""
+msgstr "Ovanför"
 
 #: src/tauon/t_modules/t_main.py:64405
 msgid "Below"
-msgstr ""
+msgstr "Nedanför"
 
 #: src/tauon/t_modules/t_main.py:64410
-#, fuzzy
 msgid "Split into Columns…"
-msgstr "Visa kolumner"
+msgstr "Dela i kolumner…"
 
 #: src/tauon/t_modules/t_main.py:64410
 msgid "Split into Rows…"
-msgstr ""
+msgstr "Dela i rader…"
 
 #: src/tauon/t_modules/t_main.py:64418
 msgid "Split into Tabs…"
-msgstr ""
+msgstr "Dela i flikar…"
 
 #: src/tauon/t_modules/t_main.py:64425
-#, fuzzy
 msgid "Remove Widget"
-msgstr "Ta bort bild"
+msgstr "Ta bort widget"
 
 #: src/tauon/t_modules/t_main.py:64429
-#, fuzzy
 msgid "Delete Cell"
-msgstr "Ta bort rad"
+msgstr "Ta bort cell"
 
 #: src/tauon/t_modules/t_main.py:64436 src/tauon/t_modules/t_main.py:65171
 #: src/tauon/t_modules/t_main.py:65215 src/tauon/t_modules/t_main.py:65259
@@ -8974,20 +8512,19 @@ msgstr "Återställ fliknamn"
 
 #: src/tauon/t_modules/t_main.py:64472
 msgid "Add Tab"
-msgstr ""
+msgstr "Lägg till flik"
 
 #: src/tauon/t_modules/t_main.py:64473
 msgid "Move Tab Left"
-msgstr ""
+msgstr "Flytta flik åt vänster"
 
 #: src/tauon/t_modules/t_main.py:64474
 msgid "Move Tab Right"
-msgstr ""
+msgstr "Flytta flik åt höger"
 
 #: src/tauon/t_modules/t_main.py:64475
-#, fuzzy
 msgid "Remove Tab"
-msgstr "Ta bort detta"
+msgstr "Ta bort flik"
 
 #: src/tauon/t_modules/t_main.py:64534
 msgid "Exit Edit Mode"
@@ -9042,9 +8579,8 @@ msgid "Center title text"
 msgstr "Centrera titeltext"
 
 #: src/tauon/t_modules/t_main.py:64689 src/tauon/t_modules/t_main.py:64714
-#, fuzzy
 msgid "Show release year"
-msgstr "Visa versionsinformation"
+msgstr "Visa utgivningsår"
 
 #: src/tauon/t_modules/t_main.py:64695 src/tauon/t_modules/t_main.py:64716
 msgid "Single click to play"
@@ -9123,35 +8659,32 @@ msgid "lock"
 msgstr "lås"
 
 #: src/tauon/t_modules/t_main.py:64774
-#, fuzzy
 msgid "Text Size"
-msgstr "Textens baslinje"
+msgstr "Textstorlek"
 
 #: src/tauon/t_modules/t_main.py:64776
-#, fuzzy
 msgid "Centre Lyrics"
-msgstr "Rensa låttext"
+msgstr "Centrera sångtexter"
 
 #: src/tauon/t_modules/t_main.py:64781
 msgid "Word Sync…"
-msgstr ""
+msgstr "Ordsynkronisering…"
 
 #: src/tauon/t_modules/t_main.py:64783
 msgid "By Line"
-msgstr ""
+msgstr "Per rad"
 
 #: src/tauon/t_modules/t_main.py:64783
 msgid "Word Step"
-msgstr ""
+msgstr "Ordvis"
 
 #: src/tauon/t_modules/t_main.py:64783
 msgid "Word Sweep"
-msgstr ""
+msgstr "Ordvis svepning"
 
 #: src/tauon/t_modules/t_main.py:64790
-#, fuzzy
 msgid "Estimate When Missing"
-msgstr "Filen med den egna bilden saknas"
+msgstr "Uppskatta när det saknas"
 
 #: src/tauon/t_modules/t_main.py:64797
 msgid "Search GuitarParty"
@@ -9256,7 +8789,7 @@ msgstr "Välj förinställning"
 
 #: src/tauon/t_modules/t_main.py:64916 src/tauon/t_modules/t_video.py:586
 msgid "Fullscreen"
-msgstr ""
+msgstr "Helskärm"
 
 #: src/tauon/t_modules/t_main.py:64925
 msgid "Open Preset Folder"
@@ -9317,17 +8850,16 @@ msgid "Delete Folder"
 msgstr "Ta bort mapp"
 
 #: src/tauon/t_modules/t_main.py:64984
-#, fuzzy
 msgid "Upload to Server"
-msgstr "Ladda upp till catbox.moe"
+msgstr "Ladda upp till servern"
 
 #: src/tauon/t_modules/t_main.py:64986
 msgid "Send Edits to Server"
-msgstr ""
+msgstr "Skicka ändringar till servern"
 
 #: src/tauon/t_modules/t_main.py:64988
 msgid "Refresh at Startup"
-msgstr ""
+msgstr "Uppdatera vid start"
 
 #: src/tauon/t_modules/t_main.py:64991
 msgid "Regenerate"
@@ -9335,12 +8867,11 @@ msgstr "Generera om"
 
 #: src/tauon/t_modules/t_main.py:64992
 msgid "Derive…"
-msgstr ""
+msgstr "Härled…"
 
 #: src/tauon/t_modules/t_main.py:64993
-#, fuzzy
 msgid "Smart Playlist…"
-msgstr "Ny spelningslista"
+msgstr "Smart spellista…"
 
 #: src/tauon/t_modules/t_main.py:64994
 msgid "Sort…"
@@ -9363,14 +8894,12 @@ msgid "Sort by Filepath"
 msgstr "Sortera efter filsökväg"
 
 #: src/tauon/t_modules/t_main.py:65003
-#, fuzzy
 msgid "Sort by Artist | Album A-Z"
-msgstr "Kopiera ”Artist - Album”"
+msgstr "Sortera efter artist | Album A–Ö"
 
 #: src/tauon/t_modules/t_main.py:65004
-#, fuzzy
 msgid "Sort by Album Artist | Album A-Z"
-msgstr "Kopiera ”Artist - Album”"
+msgstr "Sortera efter albumartist | Album A–Ö"
 
 #: src/tauon/t_modules/t_main.py:65005
 msgid "Sort Track Numbers"
@@ -9452,28 +8981,27 @@ msgstr "Har kommentar"
 
 #: src/tauon/t_modules/t_main.py:65136
 msgid "1 Star"
-msgstr ""
+msgstr "1 stjärna"
 
 #: src/tauon/t_modules/t_main.py:65136
 msgid "2 Stars"
-msgstr ""
+msgstr "2 stjärnor"
 
 #: src/tauon/t_modules/t_main.py:65136
 msgid "3 Stars"
-msgstr ""
+msgstr "3 stjärnor"
 
 #: src/tauon/t_modules/t_main.py:65136
 msgid "4 Stars"
-msgstr ""
+msgstr "4 stjärnor"
 
 #: src/tauon/t_modules/t_main.py:65136
 msgid "5 Stars"
-msgstr ""
+msgstr "5 stjärnor"
 
 #: src/tauon/t_modules/t_main.py:65136
-#, fuzzy
 msgid "Clear Rating"
-msgstr "Betyg"
+msgstr "Rensa betyg"
 
 #: src/tauon/t_modules/t_main.py:65146 src/tauon/t_modules/t_main.py:65192
 #: src/tauon/t_modules/t_main.py:65238 src/tauon/t_modules/t_main.py:65282
@@ -9487,15 +9015,13 @@ msgstr "Favoritmarkera"
 
 #: src/tauon/t_modules/t_main.py:65151 src/tauon/t_modules/t_main.py:65196
 #: src/tauon/t_modules/t_main.py:65243 src/tauon/t_modules/t_main.py:65286
-#, fuzzy
 msgid "Add to Playlist"
-msgstr "Slut på spellistan"
+msgstr "Lägg till i spellista"
 
 #: src/tauon/t_modules/t_main.py:65153 src/tauon/t_modules/t_main.py:65198
 #: src/tauon/t_modules/t_main.py:65245 src/tauon/t_modules/t_main.py:65288
-#, fuzzy
 msgid "Play Next"
-msgstr "Spela nu"
+msgstr "Spela härnäst"
 
 #: src/tauon/t_modules/t_main.py:65154 src/tauon/t_modules/t_main.py:65199
 msgid "Show in Gallery"
@@ -9542,9 +9068,8 @@ msgstr "Reparera felkodad text"
 
 #: src/tauon/t_modules/t_main.py:65182 src/tauon/t_modules/t_main.py:65227
 #: src/tauon/t_modules/t_main.py:65269 src/tauon/t_modules/t_main.py:65321
-#, fuzzy
 msgid "Locate Missing Files…"
-msgstr "Läser in länder…"
+msgstr "Hitta saknade filer…"
 
 #: src/tauon/t_modules/t_main.py:65183 src/tauon/t_modules/t_main.py:65228
 #: src/tauon/t_modules/t_main.py:65322
@@ -9563,9 +9088,8 @@ msgstr "Sök efter spåret på Genius"
 
 #: src/tauon/t_modules/t_main.py:65187 src/tauon/t_modules/t_main.py:65232
 #: src/tauon/t_modules/t_main.py:65326
-#, fuzzy
 msgid "Search Artist on RYM"
-msgstr "Sök efter artisten på Sonemic"
+msgstr "Sök efter artist på RYM"
 
 #: src/tauon/t_modules/t_main.py:65188 src/tauon/t_modules/t_main.py:65233
 #: src/tauon/t_modules/t_main.py:65327
@@ -9663,9 +9187,8 @@ msgid "Show bar"
 msgstr "Visa fält"
 
 #: src/tauon/t_modules/t_main.py:65397
-#, fuzzy
 msgid "Add Folder…"
-msgstr "Ändra mapp…"
+msgstr "Lägg till mapp…"
 
 #: src/tauon/t_modules/t_main.py:65409
 msgid "Settings"
@@ -9760,23 +9283,20 @@ msgid "Square Large"
 msgstr "Stor kvadrat"
 
 #: src/tauon/t_modules/t_main.py:65457 src/tauon/t_modules/t_main.py:65486
-#, fuzzy
 msgid "Lyrics Drawer"
-msgstr "Sångtext"
+msgstr "Panel för sångtexter"
 
 #: src/tauon/t_modules/t_main.py:65463
 msgid "Show Album Art"
 msgstr "Visa albumomslag"
 
 #: src/tauon/t_modules/t_main.py:65467
-#, fuzzy
 msgid "Show Waveform"
-msgstr "Visa fält"
+msgstr "Visa vågform"
 
 #: src/tauon/t_modules/t_main.py:65471
-#, fuzzy
 msgid "Smooth Progress"
-msgstr "Mjuk rullning"
+msgstr "Jämnt förlopp"
 
 #: src/tauon/t_modules/t_main.py:65476
 msgid "Copy Title to Clipboard"
@@ -9887,14 +9407,12 @@ msgid "Rescan folders complete."
 msgstr "Omskanningen av mappar är klar."
 
 #: src/tauon/t_modules/t_main.py:70523
-#, fuzzy
 msgid "Add files…"
-msgstr "Lägg till rad"
+msgstr "Lägg till filer…"
 
 #: src/tauon/t_modules/t_main.py:70547
-#, fuzzy
 msgid "Import in progress…"
-msgstr "Filkopiering pågår…"
+msgstr "Import pågår…"
 
 #: src/tauon/t_modules/t_main.py:70631
 msgid "Channel status needs a newer build of PHAzOR"
@@ -10022,39 +9540,36 @@ msgstr "Ingen ström"
 
 #: src/tauon/t_modules/t_phazor.py:1305
 msgid "The server no longer has this file."
-msgstr ""
+msgstr "Servern har inte längre den här filen."
 
 #: src/tauon/t_modules/t_phazor.py:1305 src/tauon/t_modules/t_phazor.py:1316
 #: src/tauon/t_modules/t_phazor.py:1322
-#, fuzzy
 msgid "Couldn't load the track"
-msgstr "Det gick inte att läsa in spår"
+msgstr "Kunde inte läsa in spåret"
 
 #: src/tauon/t_modules/t_phazor.py:1313
 msgid "The server could not transcode this track"
-msgstr ""
+msgstr "Servern kunde inte koda om det här spåret"
 
 #: src/tauon/t_modules/t_phazor.py:1314
 msgid "Try setting Stream format to Original in this server's settings."
-msgstr ""
+msgstr "Försök ställa in Strömningsformat på Original i serverns inställningar."
 
 #: src/tauon/t_modules/t_phazor.py:1461
 msgid "Multiple tracks could not be loaded"
 msgstr "Flera spår kunde inte läsas in"
 
 #: src/tauon/t_modules/t_phazor.py:1982
-#, fuzzy
 msgid "Lost the connection to the server"
-msgstr "Det gick inte att ansluta till servern."
+msgstr "Anslutningen till servern bröts"
 
 #: src/tauon/t_modules/t_phazor.py:2036
 msgid "The connection may have dropped. Press play to try again."
-msgstr ""
+msgstr "Anslutningen kan ha brutits. Tryck på Spela för att försöka igen."
 
 #: src/tauon/t_modules/t_phazor.py:2036
-#, fuzzy
 msgid "The station stopped streaming"
-msgstr "Välj en station för att börja lyssna"
+msgstr "Stationen slutade strömma"
 
 #: src/tauon/t_modules/t_phazor.py:2154
 msgid "This device does not accept direct DSD"
@@ -10072,93 +9587,83 @@ msgstr "Fel vid inläsning av spåret"
 
 #: src/tauon/t_modules/t_phazor.py:3079
 msgid "Press play to carry on from here."
-msgstr ""
+msgstr "Tryck på Spela för att fortsätta härifrån."
 
 #: src/tauon/t_modules/t_remote_playlists.py:151
-#, fuzzy
 msgid "Couldn't import some playlists"
-msgstr "Importera användarlista..."
+msgstr "Kunde inte importera vissa spellistor"
 
 #: src/tauon/t_modules/t_remote_playlists.py:155
-#, fuzzy
 msgid "Imported {count} playlists"
-msgstr "Importera spellistor"
+msgstr "Importerade {count} spellistor"
 
 #: src/tauon/t_modules/t_remote_playlists.py:157
-#, fuzzy
 msgid "Updated {count} playlists"
-msgstr "Uppdaterade Spotify-lista"
+msgstr "Uppdaterade {count} spellistor"
 
 #: src/tauon/t_modules/t_remote_playlists.py:159
 msgid "Imported {added} playlists, updated {updated}"
-msgstr ""
+msgstr "Importerade {added} spellistor, uppdaterade {updated}"
 
 #: src/tauon/t_modules/t_remote_playlists.py:165
 msgid "Wait for the music import to finish"
-msgstr ""
+msgstr "Vänta tills musikimporten är klar"
 
 #: src/tauon/t_modules/t_remote_playlists.py:184
-#, fuzzy
 msgid "Couldn't load playlists"
-msgstr "Läs om spellistor automatiskt"
+msgstr "Kunde inte läsa in spellistor"
 
 #: src/tauon/t_modules/t_remote_playlists.py:188
-#, fuzzy
 msgid "No playlists to import"
-msgstr "Spellistan saknar namn"
+msgstr "Inga spellistor att importera"
 
 #: src/tauon/t_modules/t_server_sync.py:433
-#, fuzzy
 msgid "This playlist was deleted on {service}"
-msgstr "Den här spellistan har ingen generator"
+msgstr "Den här spellistan togs bort på {service}"
 
 #: src/tauon/t_modules/t_server_sync.py:434
 msgid "It's kept here as an ordinary playlist."
-msgstr ""
+msgstr "Den behålls här som en vanlig spellista."
 
 #: src/tauon/t_modules/t_server_sync.py:440
-#, fuzzy
 msgid "Error fetching {service} playlist"
-msgstr "Kan inte skapa Spotify-lista"
+msgstr "Fel vid hämtning av {service}-spellistan"
 
 #: src/tauon/t_modules/t_server_sync.py:474
-#, fuzzy
 msgid "Couldn't update the playlist on {service}"
-msgstr "Det gick inte att kommunicera med Maloja-servern."
+msgstr "Kunde inte uppdatera spellistan på {service}"
 
 #: src/tauon/t_modules/t_server_sync.py:590
 msgid "None of these tracks are from a server"
-msgstr ""
+msgstr "Inget av dessa spår kommer från en server"
 
 #: src/tauon/t_modules/t_server_sync.py:601
-#, fuzzy
 msgid "Couldn't create the playlist on {service}"
-msgstr "Det gick inte att kommunicera med Maloja-servern."
+msgstr "Kunde inte skapa spellistan på {service}"
 
 #: src/tauon/t_modules/t_server_sync.py:603
 msgid "{N} tracks from elsewhere were left out"
-msgstr ""
+msgstr "{N} spår från andra källor utelämnades"
 
 #: src/tauon/t_modules/t_server_sync.py:606
 msgid "Uploaded a copy to {service}"
-msgstr ""
+msgstr "Laddade upp en kopia till {service}"
 
 #: src/tauon/t_modules/t_server_sync.py:607
 msgid "It's a smart playlist, so later changes stay here."
-msgstr ""
+msgstr "Det är en smart spellista, så senare ändringar stannar här."
 
 #: src/tauon/t_modules/t_server_sync.py:621
 msgid "Uploaded to {service}"
-msgstr ""
+msgstr "Uppladdat till {service}"
 
 #: src/tauon/t_modules/t_server_sync.py:622
 msgid "Edits made here are sent to the server."
-msgstr ""
+msgstr "Ändringar som görs här skickas till servern."
 
 #: src/tauon/t_modules/t_stream.py:364
-#, fuzzy
 msgid "Couldn't connect to the station"
-msgstr "Det gick inte att spara stationsbilden"
+msgstr "Kunde inte ansluta till stationen"
 
 #: src/tauon/t_modules/t_stream.py:874
 msgid "Data malformation detected. Stream aborted."
@@ -10172,35 +9677,31 @@ msgstr "Det gick inte att lista album från Subsonic-servern"
 
 #: src/tauon/t_modules/t_subsonic.py:842
 msgid "See the log for details."
-msgstr ""
+msgstr "Se loggen för detaljer."
 
 #: src/tauon/t_modules/t_subsonic.py:842
-#, fuzzy
 msgid "The Subsonic server reported an error"
-msgstr "Maloja-servern returnerade ett fel."
+msgstr "Subsonic-servern rapporterade ett fel"
 
 #: src/tauon/t_modules/t_subsonic.py:1092
 #: src/tauon/t_modules/t_subsonic.py:1097
 #: src/tauon/t_modules/t_subsonic.py:1107
 #: src/tauon/t_modules/t_subsonic.py:1115
 #: src/tauon/t_modules/t_subsonic.py:1384
-#, fuzzy
 msgid "Error connecting to Subsonic server"
-msgstr "Det gick inte att ansluta till Airsonic-servern"
+msgstr "Fel vid anslutning till Subsonic-servern"
 
 #: src/tauon/t_modules/t_subsonic.py:1174
-#, fuzzy
 msgid "Error reading Subsonic directory!"
-msgstr "Det gick inte att läsa Airsonic-katalogen!"
+msgstr "Fel vid läsning av Subsonic-katalogen!"
 
 #: src/tauon/t_modules/t_subsonic.py:1273
 msgid "Some albums could not be read from the server"
 msgstr "Vissa album kunde inte läsas från servern"
 
 #: src/tauon/t_modules/t_subsonic.py:1422
-#, fuzzy
 msgid "Subsonic Collection"
-msgstr "Airsonic-samling"
+msgstr "Subsonic-samling"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:186
 msgid "Only local audio files without CUE subtracks can be edited."
@@ -10265,9 +9766,8 @@ msgid "New value"
 msgstr "Nytt värde"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:693
-#, fuzzy
 msgid "Cannot remove tag"
-msgstr "Det går inte att flytta"
+msgstr "Kan inte ta bort taggen"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:714
 msgid "This tag has a structured value; edit it as a whole."
@@ -10327,72 +9827,76 @@ msgstr "Det gick inte att reparera felkodad text"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:971
 msgid "These files have different album names. Analyse them as one album?"
-msgstr ""
+msgstr "Dessa filer har olika albumnamn. Analysera dem som ett album?"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:972
 msgid "Album gain would be measured across all {N} files in the tag editor."
-msgstr ""
+msgstr "Albumförstärkningen skulle mätas över alla {N} filer i taggredigeraren."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:974
-#, fuzzy
 msgid "Analyse as one album"
-msgstr "Stoppa alltid efter albumet"
+msgstr "Analysera som ett album"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:975
-#, fuzzy
 msgid "Track gain only"
-msgstr "Spårförstärkning"
+msgstr "Endast spårförstärkning"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:983
 msgid "Only one track of this album is selected. Analyse it anyway?"
-msgstr ""
+msgstr "Bara ett spår från det här albumet är markerat. Analysera det ändå?"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:984
 msgid ""
 "{N} more tracks of “{A}” are in this folder; album gain will only reflect "
 "this track."
 msgstr ""
+"{N} fler spår av ”{A}” finns i mappen. Albumförstärkningen kommer bara att "
+"återspegla det här spåret."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1073
-#, fuzzy
 msgid "Analysing ReplayGain… {N}/{T}"
-msgstr "Läser taggar… {N}/{T}"
+msgstr "Analyserar ReplayGain… {N}/{T}"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1090
 msgid "Could not analyse ReplayGain"
-msgstr ""
+msgstr "Kunde inte analysera ReplayGain"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1104
-#, fuzzy
 msgid "Could not stage ReplayGain tags"
-msgstr "ReplayGain"
+msgstr "Kunde inte förbereda ReplayGain-taggar"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1111
 msgid "Track ReplayGain measured for 1 file; review, then Write tags to save."
 msgstr ""
+"Spårets ReplayGain har mätts för 1 fil. Granska och välj sedan Skriv taggar "
+"för att spara."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1113
 msgid ""
 "Track ReplayGain measured for {N} files; review, then Write tags to save."
 msgstr ""
+"Spårens ReplayGain har mätts för {N} filer. Granska och välj sedan Skriv "
+"taggar för att spara."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1119
 msgid "ReplayGain measured for 1 file; review, then Write tags to save."
 msgstr ""
+"ReplayGain har mätts för 1 fil. Granska och välj sedan Skriv taggar för att "
+"spara."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1121
 msgid "ReplayGain measured for {N} files; review, then Write tags to save."
 msgstr ""
+"ReplayGain har mätts för {N} filer. Granska och välj sedan Skriv taggar för "
+"att spara."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1124
-#, fuzzy
 msgid "ReplayGain tags are already up to date."
-msgstr "Inga ReplayGain-taggar hittades."
+msgstr "ReplayGain-taggarna är redan uppdaterade."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1128
-#, fuzzy
 msgid "{N} silent files skipped."
-msgstr "Markerade filer: {N}"
+msgstr "{N} tysta filer hoppades över."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1156
 msgid "Unsynced lyrics"
@@ -10459,9 +9963,8 @@ msgid "Upgrade ID3 tags to v2.4"
 msgstr "Uppgradera ID3-taggar till v2.4"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1214
-#, fuzzy
 msgid "Analyse ReplayGain"
-msgstr "ReplayGain"
+msgstr "Analysera ReplayGain"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1217
 msgid "Automatically split slashes"
@@ -10694,28 +10197,25 @@ msgid "Different values; editing replaces this entry in each file."
 msgstr "Olika värden. Redigering ersätter den här posten i varje fil."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2299
-#, fuzzy
 msgid "Missing tag"
-msgstr "Skriver taggar…"
+msgstr "Tagg saknas"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2303
-#, fuzzy
 msgid "No filename"
-msgstr "Filnamn"
+msgstr "Inget filnamn"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2305
 msgid "Same name as another file"
-msgstr ""
+msgstr "Samma namn som en annan fil"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2307
-#, fuzzy
 msgid "File already exists"
-msgstr "Det finns redan ett tema med det namnet"
+msgstr "Filen finns redan"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2372
-#, fuzzy
 msgid "Files renamed, but the tag editor could not reload them"
-msgstr "Taggarna sparades, men biblioteket kunde inte uppdateras"
+msgstr ""
+"Filerna fick nya namn men taggredigeraren kunde inte läsa in dem på nytt"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2376
 msgid "Rename complete."
@@ -10726,35 +10226,36 @@ msgid "{N} / {T} filenames were written."
 msgstr "{N} / {T} filnamn skrevs."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2390
-#, fuzzy
 msgid "Filename template"
-msgstr "Namnbytet är klart."
+msgstr "Mall för filnamn"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2410
 msgid ""
 "<tn> track number, <artist>, <albumartist>, <title>, <album>, <date>, "
 "<genre>, <ext>"
 msgstr ""
+"<tn> spårnummer, <artist>, <albumartist>, <title>, <album>, <date>, <genre>, "
+"<ext>"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2417
-#, fuzzy
 msgid "Current name"
-msgstr "Aktuellt album"
+msgstr "Nuvarande namn"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2418
-#, fuzzy
 msgid "New name"
-msgstr "Byt namn"
+msgstr "Nytt namn"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2453
 msgid "{A}–{B} of {N}"
-msgstr ""
+msgstr "{A}–{B} av {N}"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2460
 msgid ""
 "Write the tag changes on the Main or Misc tab, or discard them, before "
 "renaming."
 msgstr ""
+"Skriv taggändringarna på fliken Huvud eller Övrigt, eller kasta dem, innan "
+"du byter namn."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2462
 msgid "Warning: This may change the file extension"
@@ -10766,29 +10267,23 @@ msgstr "Varning: Filnamnet kanske inte är unikt"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2468
 msgid "1 file will be skipped"
-msgstr ""
+msgstr "1 fil kommer att hoppas över"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2468
-#, fuzzy
 msgid "{N} files will be skipped"
-msgstr "Antal bearbetade filer: {N}"
+msgstr "{N} filer kommer att hoppas över"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2476
-#, fuzzy
 msgid "Rename 1 file"
-msgstr "Namnbytet misslyckades."
+msgstr "Byt namn på 1 fil"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2476
-#, fuzzy
 msgid "Rename {N} files"
-msgstr "Antal borttagna favoritmarkeringar: {N}."
+msgstr "Byt namn på {N} filer"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2483
-#, fuzzy
 msgid "Renames the files in the current track scope"
-msgstr ""
-"Återställ varje fils ursprungliga värde för de spår som är aktiva i "
-"redigeraren."
+msgstr "Byter namn på filerna inom det aktuella urvalet av spår"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:2492
 msgid "Main"
@@ -10859,12 +10354,11 @@ msgstr "Det gick inte att läsa in TIDAL-inloggningen. Försök logga in igen"
 
 #: src/tauon/t_modules/t_video.py:55
 msgid "{rate} fps"
-msgstr ""
+msgstr "{rate} fps"
 
 #: src/tauon/t_modules/t_video.py:586
-#, fuzzy
 msgid "Fill Window"
-msgstr "Fönster"
+msgstr "Fyll fönstret"
 
 #~ msgid "Errored"
 #~ msgstr "Ett fel uppstod"
