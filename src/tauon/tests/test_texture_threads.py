@@ -153,6 +153,7 @@ def test_gallery_keeps_textures_handed_out_this_frame(destroyed: list) -> None:
 
 def test_destroy_texture_logs_off_ui_thread(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
 	native = MagicMock()
+	native.call_on_main.side_effect = lambda function, *args: function(*args)
 	monkeypatch.setattr(t_native, "tauon_native", native)
 
 	with caplog.at_level(logging.ERROR):
@@ -162,6 +163,25 @@ def test_destroy_texture_logs_off_ui_thread(monkeypatch: pytest.MonkeyPatch, cap
 
 	assert [record.message for record in caplog.records] == ["destroy_texture called off the UI thread"]
 	assert native.destroy_texture.call_count == 2
+
+
+def test_destroy_texture_quiet_when_loader_call_is_marshalled(
+	monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+	"""While loading, the launcher runs the loader thread's calls on the main thread."""
+	native = MagicMock()
+	queued = []
+	native.call_on_main.side_effect = lambda function, *args: queued.append((function, args))
+	monkeypatch.setattr(t_native, "tauon_native", native)
+
+	with caplog.at_level(logging.ERROR):
+		run_in_thread(lambda: t_native.destroy_texture("loader"))
+		native.destroy_texture.assert_not_called()
+		for function, args in queued:
+			function(*args)
+
+	assert not caplog.records
+	native.destroy_texture.assert_called_once_with("loader")
 
 
 def test_main_module_frees_through_facade() -> None:
