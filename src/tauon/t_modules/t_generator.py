@@ -453,6 +453,10 @@ KINDS: list[Kind] = [
 ]
 
 
+# Steps that take tracks from the library rather than from a service
+LOCAL_TAKES = ("all", "artist", "genre", "search", "folder", "label", "ext")
+
+
 # The stages a generator runs in: where tracks come from, what is taken, then what is done to them
 FROM = "from"
 TAKE = "take"
@@ -502,8 +506,7 @@ def describe(steps: list[Step]) -> list[Segment]:
 		if step.category == SOURCE:
 			have_source = True
 		parts = step.say()
-		if step.category == ADD and not have_source and step.kind and step.kind.id in (
-				"all", "artist", "genre", "search", "folder", "label", "ext"):
+		if step.category == ADD and not have_source and step.kind and step.kind.id in LOCAL_TAKES:
 			parts = [(_("from"), False), (_("all playlists"), True), ("→", False), *parts]
 		if step.kind and step.kind.id == "all":
 			have_source = False
@@ -530,6 +533,39 @@ def problem(steps: list[Step]) -> str:
 	if any(category in (FILTER, SORT, LIMIT) for category in categories[:first_take]):
 		return _("A step runs before any tracks are taken, so it does nothing.")
 	return ""
+
+
+def is_local(step: Step) -> bool:
+	"""Whether a step works on the library alone: no media services, nor the playlist's own contents."""
+	if step.kind is None:
+		return False
+	if step.category == ADD:
+		return step.kind.id in LOCAL_TAKES
+	if step.category == SOURCE:
+		return step.kind.id == "playlist"
+	return True
+
+
+def code_reference() -> str:
+	"""Every local code with what it does, one per line under its category, for documentation."""
+	headings = {
+		SOURCE: "Source (optional)", ADD: "Take (required)", FILTER: "Filter", SORT: "Sort", LIMIT: "Limit"}
+	lines: list[str] = []
+	for category, heading in headings.items():
+		lines.append(f"{heading}:")
+		for kind in KINDS:
+			if kind.category != category or not is_local(Step("", kind)):
+				continue
+			sample = {"v": "text", "n": "YYYY-MM-DD" if kind.edit == "date" else "N"}
+			if kind.edit == "direction":
+				variants = [{**sample, "dir": direction} for direction in "><"]
+			elif kind.ops:
+				variants = [{**sample, "op": op} for op in kind.ops]
+			else:
+				variants = [sample]
+			lines.extend(
+				f"- `{kind.build(values)}` " + " ".join(text for text, _strong in kind.say(values)) for values in variants)
+	return "\n".join(lines)
 
 
 def rename_playlist_references(code: str, old: str, new: str) -> str:

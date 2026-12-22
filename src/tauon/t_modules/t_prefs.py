@@ -502,6 +502,9 @@ class Prefs:
 	tray_show_title: bool = False
 	drag_to_unpin: bool = True
 	enable_remote: bool = False
+	mcp_enabled: bool = False
+	# Bearer token AI assistants connect with, made when MCP is first turned on
+	mcp_token: str = ""
 
 	artist_list_style = 1
 	discord_enable: bool = False
