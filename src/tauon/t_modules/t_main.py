@@ -14050,7 +14050,7 @@ class Tauon:
 
 	def export_playlist_albums(self, pl: int) -> None:
 		p = self.pctl.multi_playlist[pl]
-		name = p.title
+		name = filename_safe(p.title) or str(p.uuid_int)
 		playlist = p.playlist_ids
 
 		albums: list[int] = []
