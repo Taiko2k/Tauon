@@ -421,6 +421,9 @@ class Prefs:
 
 	always_auto_update_playlists: bool = False
 
+	# Local MCP control API (loopback, tools/tauon-mcp.py)
+	mcp_enabled: bool = False
+
 	subsonic_server = "http://localhost:4040"
 	subsonic_user = ""
 	subsonic_password = ""
