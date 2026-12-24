@@ -64127,8 +64127,7 @@ def auto_get_sync_targets() -> list[str]:
 	return result_paths
 
 def csv_string(item: str) -> str:
-	item = str(item)
-	item.replace("\"", "\"\"")
+	item = str(item).replace("\"", "\"\"")
 	return f"\"{item}\""
 
 def add_pl_tag(text: str) -> str:
