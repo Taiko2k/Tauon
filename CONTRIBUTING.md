@@ -6,7 +6,7 @@ Feel free to create new Issues or Discussions. Bugs or feature requests go in Is
 
 ## Translations
 
-Edit applicable `.po` files in the /locale directory. Then send a PR. (Please do not edit the `.pot` file)
+Translations are managed through [Weblate](https://hosted.weblate.org/projects/tauon-music-box/tauon-music-box/). Please contribute translations there rather than opening direct pull requests against `.po` files unless a maintainer asks you to. Please do not edit the `.pot` file.
 
 ## Code Contributions
 
