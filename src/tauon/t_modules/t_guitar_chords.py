@@ -399,7 +399,7 @@ class GuitarChords:
 		if self.data:
 			self.ready[cache_title] = 1
 			for line in self.data:
-				if self.window_size[0] > y > 0:
+				if self.window_size[1] > y > 0:
 					min_space = 0
 					for ch in line[1]:
 						xx = max(x + ch[1], min_space)
@@ -410,7 +410,7 @@ class GuitarChords:
 							min_space = 1 + xx + self.ddt.text((xx, y), ch[0], ColourRGBA(140, 120, 240, 255), 213)
 				y += 15 * self.gui.scale
 
-				if self.window_size[0] > y > 0:
+				if self.window_size[1] > y > 0:
 					colour = self.colours.lyrics
 					if self.colours.lm:
 						colour = ColourRGBA(30, 30, 30, 255)
