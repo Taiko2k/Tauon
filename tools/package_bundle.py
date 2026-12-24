@@ -454,7 +454,8 @@ def elf_needed(binary: Path) -> list[str]:
 	try:
 		result = run(["objdump", "-p", str(binary)], check=False)
 	except FileNotFoundError:
-		return []
+		# Without it no libraries would be bundled
+		raise RuntimeError("objdump is required to collect Linux library dependencies") from None
 	return re.findall(r"^\s*NEEDED\s+(\S+)", result.stdout, re.MULTILINE)
 
 
