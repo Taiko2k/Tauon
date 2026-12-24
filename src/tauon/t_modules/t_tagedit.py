@@ -594,7 +594,10 @@ class TagDocument:
 						return value + "/" + self.tags[key][0]
 			return value
 		if field == "rating":
-			return str(round(float(entry.value) * 10))
+			try:
+				return str(round(float(entry.value) * 10))
+			except (ValueError, OverflowError):
+				return ""
 		return entry.value.replace("\n", "; ")
 
 	def lyric_defaults(self) -> tuple[str, str]:

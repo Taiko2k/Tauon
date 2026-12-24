@@ -502,3 +502,13 @@ def test_written_lyrics_and_rating_are_visible_to_library_scanner(make_audio, ex
 	assert track.FMPS_Rating == 0.6
 	assert track.date == "1999"
 	assert track.rdat == "2024"
+
+
+@pytest.mark.parametrize("raw", [["N/A"], ["0.8", "0.6"], ["nan"], ["inf"]])
+def test_unreadable_fmps_rating_reads_as_empty(make_audio, raw: list[str]) -> None:
+	path = make_audio("flac")
+	audio = mutagen.File(path)
+	audio["fmps_rating"] = raw
+	audio.save()
+	session = TagEditSession([str(path)])
+	assert session.common_main("rating") == ""
