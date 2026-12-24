@@ -372,7 +372,8 @@ def library_search_directories() -> list[Path]:
 		Path(sys.base_prefix) / "bin",
 		Path(sys.base_prefix) / "lib",
 	]
-	for package in ("glib-2.0", "gdk-pixbuf-2.0", "pango", "librsvg-2.0", "libnotify"):
+	packages = ("glib-2.0", "gdk-pixbuf-2.0", "pango", "librsvg-2.0", "libnotify")
+	for package in packages if shutil.which("pkg-config") else ():
 		result = run(["pkg-config", "--variable=prefix", package], check=False)
 		if result.returncode == 0 and result.stdout.strip():
 			prefix = Path(result.stdout.strip())
@@ -658,7 +659,7 @@ def python_framework_ignore(directory: str, names: list[str]) -> set[str]:
 
 def collect_macos_dependencies(app_root: Path, executable: Path, frameworks: Path) -> None:
 	frameworks.mkdir(parents=True, exist_ok=True)
-	brew_prefix = run(["brew", "--prefix"], check=False).stdout.strip()
+	brew_prefix = run(["brew", "--prefix"], check=False).stdout.strip() if shutil.which("brew") else ""
 	search_roots = [
 		frameworks,
 		REPO_ROOT / "build" / "projectm" / "lib",
