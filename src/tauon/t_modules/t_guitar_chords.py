@@ -91,6 +91,7 @@ class GuitarChords:
 		"""
 		if not track_object.title:
 			self.show_message(_("Insufficient metadata to search"))
+			return
 		self.fetch(track_object)
 
 	def paste_chord_lyrics(self, track_object: TrackClass) -> None:
