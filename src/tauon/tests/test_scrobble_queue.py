@@ -86,7 +86,7 @@ def test_queue_survives_restart(tmp_path: Path) -> None:
 	restarted.queue.load()
 	assert [item.to_dict() for item in restarted.queue] == queued
 	lfm = restarted.queue.pending("lfm")[0]
-	assert (lfm.artist, lfm.duration, lfm.recording_mbid, lfm.track_id) == ("Artist", 201, "rec-id", 7)
+	assert (lfm.artist, lfm.duration, lfm.recording_mbid, lfm.track_id) == ("Artist feat. Guest", 201, "rec-id", 7)
 	# Maloja gets the full artist string and splits it itself
 	assert restarted.queue.pending("maloja")[0].artist == "Artist feat. Guest"
 

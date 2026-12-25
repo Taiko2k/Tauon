@@ -1577,8 +1577,19 @@ def get_artist_strip_feat(track_object: TrackClass) -> str:
 	return artist_name
 
 
+def get_scrobble_artist(track: TrackClass, prefer_album_artist: bool) -> str:
+	"""The one artist name to scrobble a track under.
+
+	The album artist only stands in for a missing artist or, if preferred, for a joint
+	credit like "A & B".
+	"""
+	if track.artist and not track.artists and not prefer_album_artist:
+		return track.artist
+	return get_artist_strip_feat(track)
+
+
 def lastfm_artist_names(track_object: TrackClass) -> list[str]:
-	"""Artist names a last.fm entry for this track may be filed under, scrobble artist first."""
+	"""Artist names a last.fm entry for this track may be filed under."""
 	names: list[str] = []
 	for name in (get_artist_strip_feat(track_object), track_object.artist, *(track_object.artists or ())):
 		if name and name not in names:
