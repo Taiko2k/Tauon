@@ -231,6 +231,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	genre_correct,
 	get_artist_safe,
 	get_artist_strip_feat,
+	get_scrobble_artist,
 	get_clock_time,
 	get_display_time,
 	get_dsd_rate_name,
@@ -6095,7 +6096,7 @@ class LastFMapi:
 			return
 
 		# Same artist the scrobble was filed under
-		artist = get_artist_strip_feat(track_object)
+		artist = get_scrobble_artist(track_object, self.prefs.scrobble_album_artist)
 		if not artist:
 			return
 		try:
@@ -6412,7 +6413,7 @@ class LastFMapi:
 
 		title = track_object.title
 		album = track_object.album
-		artist = get_artist_strip_feat(track_object)
+		artist = get_scrobble_artist(track_object, self.prefs.scrobble_album_artist)
 
 		try:
 			if title and artist:
@@ -6458,7 +6459,7 @@ class ListenBrainz:
 			return track_object.musicbrainz_recordingid
 
 		title = track_object.title
-		artist = get_artist_strip_feat(track_object)
+		artist = get_scrobble_artist(track_object, self.prefs.scrobble_album_artist)
 		if not title or not artist:
 			return None
 
@@ -6543,7 +6544,7 @@ class ListenBrainz:
 			return
 		if self.prefs.lb_token is None:
 			self.show_message(_("ListenBrainz is enabled but there is no token."), _("How did this even happen."), mode="error")
-		item = pending_from_track(track_object, LISTENBRAINZ, 0)
+		item = pending_from_track(track_object, LISTENBRAINZ, 0, self.prefs.scrobble_album_artist)
 		if item.title == "" or item.artist == "":
 			return
 
@@ -6838,7 +6839,7 @@ class LastScrob:
 				self.enqueue(track_object, MALOJA, timestamp)
 
 	def enqueue(self, track_object: TrackClass, service: str, timestamp: int) -> None:
-		item = pending_from_track(track_object, service, timestamp)
+		item = pending_from_track(track_object, service, timestamp, self.prefs.scrobble_album_artist)
 		if service not in SERVER_PLAYS and not (item.artist and item.title):
 			logging.warning(f"Not scrobbling to {SERVICE_NAMES[service]}, incomplete metadata")
 			return
@@ -23536,7 +23537,8 @@ class Tauon:
 					if not api.token:
 						continue
 					try:
-						api.love(get_artist_strip_feat(self.pctl.master_library[track_id]), self.pctl.master_library[track_id].title)
+						tr = self.pctl.master_library[track_id]
+						api.love(get_scrobble_artist(tr, self.prefs.scrobble_album_artist), tr.title)
 					except Exception:
 						logging.exception(f"Failed updating {api.name} love status")
 						star.loved = False
@@ -23558,7 +23560,8 @@ class Tauon:
 					if not api.token:
 						continue
 					try:
-						api.unlove(get_artist_strip_feat(self.pctl.master_library[track_id]), self.pctl.master_library[track_id].title)
+						tr = self.pctl.master_library[track_id]
+						api.unlove(get_scrobble_artist(tr, self.prefs.scrobble_album_artist), tr.title)
 					except Exception:
 						logging.exception(f"Failed updating {api.name} love status")
 						self.show_message(_("Failed updating {service} love status").format(service=api.name), mode="warning")
@@ -36824,7 +36827,7 @@ class Over:
 			account_subtitle = api.username or _("Account not connected.")
 			card1_h = round(216 * gui.scale)
 			card2_h = round(200 * gui.scale)
-			card3_h = round(182 * gui.scale)
+			card3_h = round(218 * gui.scale)
 			total_h = card1_h + card_gap + card2_h + card_gap + card3_h
 			# Library sync and options stay on the Last.fm page
 			if view == 13:
@@ -36944,11 +36947,18 @@ class Over:
 				_("Scrobble Radios"),
 				accent=accent,
 			)
+			inner_y += row_h + row_gap
+			prefs.scrobble_album_artist = self.settings_switch_row(
+				(inner_x, inner_y, inner_w, row_h),
+				prefs.scrobble_album_artist,
+				_("Scrobble collaborations as album artist"),
+				accent=accent,
+			)
 			return total_h
 
 		if view == 2:
 			card1_h = round(210 * gui.scale)
-			card2_h = round(188 * gui.scale)
+			card2_h = round(224 * gui.scale)
 			total_h = card1_h + card_gap + card2_h
 			if not draw:
 				return total_h
@@ -37007,6 +37017,13 @@ class Over:
 				(inner_x, inner_y, inner_w, row_h),
 				prefs.scrobble_radios,
 				_("Scrobble Radios"),
+				accent=accent,
+			)
+			inner_y += row_h + row_gap
+			prefs.scrobble_album_artist = self.settings_switch_row(
+				(inner_x, inner_y, inner_w, row_h),
+				prefs.scrobble_album_artist,
+				_("Scrobble collaborations as album artist"),
 				accent=accent,
 			)
 			return total_h
@@ -38086,6 +38103,7 @@ class Over:
 			_("Enable scrobbling"): "scrobble scrobbling lastfm last.fm listenbrainz maloja history",
 			_("Allow local scrobbling"): "scrobble scrobbling local plex jellyfin tidal duplicate",
 			_("Scrobble Radios"): "scrobble radio stream internet radio",
+			_("Scrobble collaborations as album artist"): "scrobble artist album artist featured feat multiple lastfm last.fm listenbrainz",
 			_("Show threshold marker"): "scrobble threshold marker point seek bar progress",
 			_("Pull love on scrobble/rescan"): "love loved heart favourite favorite sync lastfm last.fm",
 			_("Don't refetch while editing generators"): "subsonic generator refetch cache",
@@ -62700,6 +62718,7 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("plex-stream-bitrate", prefs.plex_stream_bitrate)
 
 	cf.update_value("scrobble-radios", prefs.scrobble_radios)
+	cf.update_value("scrobble-album-artist", prefs.scrobble_album_artist)
 	cf.update_value("scrobble-offline-queue", prefs.scrobble_offline_queue)
 	cf.update_value("scrobble-jellyfin", prefs.scrobble_jellyfin)
 	cf.update_value("scrobble-tidal", prefs.scrobble_tidal)
@@ -63483,6 +63502,9 @@ def load_prefs(bag: Bag) -> None:
 	cf.br()
 	cf.add_text("[scrobbling]")
 	prefs.scrobble_radios = cf.sync_add("bool", "scrobble-radios", prefs.scrobble_radios)
+	prefs.scrobble_album_artist = cf.sync_add(
+		"bool", "scrobble-album-artist", prefs.scrobble_album_artist,
+		"Scrobble tracks credited to several artists under the album artist")
 	prefs.scrobble_offline_queue = cf.sync_add(
 		"bool", "scrobble-offline-queue", prefs.scrobble_offline_queue,
 		"Save scrobbles that could not be sent and retry them later, including after a restart")
