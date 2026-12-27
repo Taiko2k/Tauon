@@ -389,8 +389,10 @@ def locate_shared_library(name: str, search_directories: list[Path]) -> Path | N
 		candidate = directory / name
 		if candidate.is_file():
 			return candidate.resolve()
-	if sys.platform.startswith("linux"):
-		result = run(["ldconfig", "-p"], check=False)
+	# Debian keeps ldconfig in /sbin, which isn't on a normal user's PATH
+	ldconfig = shutil.which("ldconfig") or shutil.which("ldconfig", path="/sbin:/usr/sbin")
+	if sys.platform.startswith("linux") and ldconfig:
+		result = run([ldconfig, "-p"], check=False)
 		for line in result.stdout.splitlines():
 			match = re.match(rf"\s*{re.escape(name)}\s+.*=>\s+(\S+)", line)
 			if match:
