@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, fields
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from tauon.t_modules.t_extra import atomic_save, get_scrobble_artist
+from tauon.t_modules.t_extra import atomic_save, get_scrobble_artist, get_scrobble_title
 
 if TYPE_CHECKING:
 	from collections.abc import Iterable, Iterator
@@ -82,16 +82,17 @@ class PendingScrobble:
 
 
 def pending_from_track(
-	track: TrackClass, service: str, timestamp: int, prefer_album_artist: bool = False) -> PendingScrobble:
-	# Maloja splits artists itself, the others want the main one
+	track: TrackClass, service: str, timestamp: int, prefer_album_artist: bool = False, strip: bool = False,
+) -> PendingScrobble:
+	# Maloja splits artists itself
 	artist = track.artist if service == MALOJA else get_scrobble_artist(track, prefer_album_artist)
 	artist_ids = track.musicbrainz_artistids
 	return PendingScrobble(
 		service=service,
 		timestamp=timestamp,
 		artist=artist or "",
-		title=track.title or "",
-		album=track.album or "",
+		title=get_scrobble_title(track.title or "", strip),
+		album=get_scrobble_title(track.album or "", strip),
 		album_artist=track.album_artist or "",
 		duration=int(track.length or 0),
 		track_number=str(track.track_number or ""),

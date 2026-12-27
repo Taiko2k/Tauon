@@ -482,8 +482,10 @@ class Prefs:
 
 	scrobble_hold: bool = False
 	scrobble_radios: bool = True
-	# Scrobble joint credits like "A & B" under the album artist
+	# Scrobble under the album artist rather than the track artist
 	scrobble_album_artist: bool = False
+	# Leave "(Remastered)" and the like out of scrobbled titles
+	scrobble_strip_remastered: bool = False
 	# Save unsent scrobbles to disk and retry them, including after a restart
 	scrobble_offline_queue: bool = True
 

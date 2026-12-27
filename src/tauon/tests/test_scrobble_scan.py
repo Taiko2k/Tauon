@@ -59,7 +59,7 @@ def page_xml(page: int, pages: int, total: int, plays: list[tuple[str, str]], no
 def make_api(monkeypatch: pytest.MonkeyPatch) -> t_main.LastFMapi:
 	monkeypatch.setattr(t_main.LastFMapi, "SCROBBLE_REQUEST_GAP", 0)
 	gui = SimpleNamespace(request_frame=Mock(), request_tracklist_redraw=Mock())
-	tauon = SimpleNamespace(bag=SimpleNamespace(last_fm_enable=True), gui=gui, prefs=SimpleNamespace(), show_message=Mock())
+	tauon = SimpleNamespace(bag=SimpleNamespace(last_fm_enable=True), gui=gui, prefs=SimpleNamespace(scrobble_album_artist=False, scrobble_strip_remastered=False), show_message=Mock())
 	return t_main.LastFMapi(tauon, SimpleNamespace(star_store=None))
 
 
@@ -266,3 +266,12 @@ def test_activity_shows_own_love_progress(activity_tauon: SimpleNamespace) -> No
 	assert (row.detail, row.progress, row.cancel) == ("500 / 2000 loved tracks", 0.25, True)
 	activity_tauon.top_panel.activity.cancel("lastfm")
 	assert lastfm.cancel_love_scan
+
+
+def test_plays_scrobbled_without_remastered_count_when_stripping() -> None:
+	counts = {("ghost", "song"): 3, ("ghost", "song (remastered)"): 2}
+	t = track("Ghost", "Song (Remastered)")
+	apply_scrobble_counts([t], counts, lastfm_names)
+	assert t.lfm_scrobbles == 2
+	apply_scrobble_counts([t], counts, lastfm_names, strip=True)
+	assert t.lfm_scrobbles == 5
