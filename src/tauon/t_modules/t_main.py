@@ -18935,7 +18935,8 @@ class Tauon:
 				g = self.aero.gutter()
 				e = self.aero.edge_gap()
 				x = e
-				if gui.lsp:
+				# Combo views (showcase, radio) don't draw the left panel, so leave no room for it
+				if gui.lsp and not gui.combo_mode:
 					gui.lsp_x = x
 					x += gui.lspw + g
 				if gui.rsp and gui.rsp_on_left:

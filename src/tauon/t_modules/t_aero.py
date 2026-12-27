@@ -3967,7 +3967,7 @@ class Aero:
 		out.append((top, False, None))
 		mid_y = gui.panelY
 		mid_h = wh - gui.panelY - gui.panelBY
-		if gui.lsp and not gui.custom_mode:
+		if gui.lsp and not gui.custom_mode and not gui.combo_mode:
 			out.append(((gui.lsp_x, mid_y, gui.lspw, mid_h), True, 110))
 		if gui.show_playlist or gui.rsp:
 			if gui.plw > 4:
