@@ -231,6 +231,8 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	genre_correct,
 	get_artist_safe,
 	get_artist_strip_feat,
+	get_scrobble_artist,
+	get_scrobble_title,
 	get_clock_time,
 	get_display_time,
 	get_dsd_rate_name,
@@ -278,6 +280,7 @@ from tauon.t_modules.t_extra import (  # noqa: E402
 	sleep_timeout,
 	split_title_brackets,
 	star_count,
+	strip_remastered,
 	star_count3,
 	subtract_rect,
 	test_lumi,
@@ -290,7 +293,6 @@ from tauon.t_modules.t_window_state import WINDOW_STATE_FILENAME, WindowState, s
 
 sdl3.loading_progress(0.25)
 
-from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
 from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
 from tauon.t_modules.t_atmrip import AtmRipCache  # noqa: E402
@@ -3118,6 +3120,8 @@ class PlayerCtl:
 		self.wake_past_time = 0
 
 		self.regen_in_progress = False
+		# Playlist changes waiting for the main thread: (change, set once made)
+		self.frame_jobs: deque[tuple[Callable[[], None], threading.Event]] = deque()
 		self.notify_in_progress = False
 		# Cover for the system media controls (SMTC, macOS Now Playing), found off the calling thread
 		self.nowplaying_art_generation = 0
@@ -3230,6 +3234,17 @@ class PlayerCtl:
 			self.re_import2(i)
 		self.tauon.playlist_autoscan = True
 		self.tauon.thread_manager.ready("worker")
+
+	def run_frame_jobs(self) -> None:
+		"""Make the playlist changes other threads asked for. Main thread, between frames."""
+		while self.frame_jobs:
+			job, done = self.frame_jobs.popleft()
+			try:
+				job()
+			except Exception:
+				logging.exception("Failed to change a playlist")
+			finally:
+				done.set()
 
 	def try_reload_playlist_from_file(self, playlist: TauonPlaylist, _warnings: bool = False) -> None:
 		"""Reload designated playlist from file if it meets the requirements"""
@@ -4462,13 +4477,12 @@ class PlayerCtl:
 
 	@database_write
 	def album_span(self, playlist: list[int], position: int) -> tuple[int, int]:
-		"""First and last rows of the folder run around a playlist row."""
-		folder = self.get_track(playlist[position]).parent_folder_path
+		"""First and last rows of the album around a playlist row. A whole disc set counts as one."""
 		first = position
-		while first > 0 and self.get_track(playlist[first - 1]).parent_folder_path == folder:
+		while first > 0 and same_album(self.get_track(playlist[first - 1]), self.get_track(playlist[first])):
 			first -= 1
 		last = position
-		while last < len(playlist) - 1 and self.get_track(playlist[last + 1]).parent_folder_path == folder:
+		while last < len(playlist) - 1 and same_album(self.get_track(playlist[last]), self.get_track(playlist[last + 1])):
 			last += 1
 		return first, last
 
@@ -4761,6 +4775,14 @@ class PlayerCtl:
 		self.force_queue.insert(self.queue_priority_position(), item)
 
 	@database_write
+	def remove_from_playlists(self, track_ids: set[int]) -> None:
+		"""Take tracks out of every playlist. Main thread, between frames."""
+		for playlist in self.multi_playlist:
+			if not track_ids.isdisjoint(playlist.playlist_ids):
+				self.album_dex.clear()
+				playlist.playlist_ids[:] = [i for i in playlist.playlist_ids if i not in track_ids]
+
+	@database_write
 	def purge_track(self, track_id: int, fast: bool = False) -> None:
 		"""Remove a track from the database"""
 		# Remove from all playlists
@@ -4869,8 +4891,7 @@ class PlayerCtl:
 						self.stop_mode = StopMode.OFF
 						stopped = True
 					else:
-						tr2 = self.get_track(i)
-						if (tr.parent_folder_path, tr.album) != (tr2.parent_folder_path, tr2.album):
+						if not same_stop_album(tr, self.get_track(i)):
 							self.stop(run=True)
 							self.stop_mode = StopMode.OFF
 							stopped = True
@@ -4878,13 +4899,13 @@ class PlayerCtl:
 					self.stop(run=True)
 					stopped = True
 				if self.stop_mode == StopMode.ALBUM_PERSIST:
+					tr = self.playing_object()
 					i = self.advance(dry=True)
 					if i is None or self.album_repeat_wraps_to(i):
 						self.stop(run=True)
 						stopped = True
 					else:
-						tr2 = self.get_track(i)
-						if self.stop_ref != (tr2.parent_folder_path, tr2.album):
+						if not same_stop_album(tr, self.get_track(i)):
 							self.stop(run=True)
 							stopped = True
 				if stopped is True:
@@ -4915,29 +4936,18 @@ class PlayerCtl:
 						self.advance(quiet=True, end=True)
 						return
 
-					ti = self.get_track(pp[self.playlist_playing_position])
-
-					i = self.playlist_playing_position
 					skip_banned = self.skips_banned(pp, shuffle=self.random_mode)
+					first, last = self.album_span(pp, self.playlist_playing_position)
 
-					# Test if a following track to play is in same folder
-					following = i + 1
-					while following < len(pp) and self.get_track(pp[following]).parent_folder_path == ti.parent_folder_path:
+					# Test if a following track to play is in the same album
+					for following in range(self.playlist_playing_position + 1, last + 1):
 						if not (skip_banned and self.is_banned(pp[following])):
-							# It's in the same folder so advance normally
 							self.advance(quiet=True, end=True)
 							return
-						following += 1
 
-					i, _last = self.album_span(pp, i)
-
+					i = first
 					if skip_banned:
-						first = i
-						while first < len(pp) and self.get_track(pp[first]).parent_folder_path == ti.parent_folder_path:
-							if not self.is_banned(pp[first]):
-								i = first
-								break
-							first += 1
+						i = next((row for row in range(first, last + 1) if not self.is_banned(pp[row])), first)
 
 					self.selected_in_playlist = i
 					self.gui.shift_selection = [i]
@@ -5335,10 +5345,15 @@ class PlayerCtl:
 						logging.info("No tracks to repeat!")
 						return 0
 
+					# Every folder of the album, so a disc set shuffles as one
+					position = k if 0 <= k < len(pp) and pp[k] == ti.index else pp.index(ti.index)
+					first, last = self.album_span(pp, position)
+					folders = {self.get_track(p).parent_folder_path for p in pp[first:last + 1]}
+
 					matches: list[tuple[int, int]] = []
 					for i, p in enumerate(pp):
 
-						if self.get_track(p).parent_folder_path == ti.parent_folder_path:
+						if self.get_track(p).parent_folder_path in folders:
 							matches.append((i, p))
 
 					if matches:
@@ -5353,7 +5368,7 @@ class PlayerCtl:
 						i, p = random.choice(matches)  # not used
 
 						if self.prefs.true_shuffle:
-							id = ti.parent_folder_path
+							id = self.get_track(pp[first]).parent_folder_path
 							while True:
 								if id in self.shuffle_pools:
 									pool = self.shuffle_pools[id]
@@ -5566,14 +5581,14 @@ class PlayerCtl:
 				if skip_banned:
 					# Step over banned tracks in this album
 					while next_position < len(pp) and self.is_banned(pp[next_position]) \
-							and self.get_track(pp[next_position]).parent_folder_path == po.parent_folder_path:
+							and same_album(po, self.get_track(pp[next_position])):
 						next_position += 1
 
 				# If we at end of playlist, we'll go to a new album
 				if len(pp) <= next_position:
 					redraw = True
 				# If the next track is a new album, go to a new album
-				elif po.parent_folder_path != self.get_track(pp[next_position]).parent_folder_path:
+				elif not same_album(po, self.get_track(pp[next_position])):
 					redraw = True
 				# Always redraw on press in album shuffle lockdown
 				if self.prefs.album_shuffle_lock_mode and not end:
@@ -5593,13 +5608,13 @@ class PlayerCtl:
 						return None
 					# Each album starts at its first track we can play, a fully banned one has none
 					albums: list[int] = []
-					current_folder = ""
+					previous = None
 					needs_start = False
 					for i, track_id in enumerate(pp):
-						folder = self.master_library[track_id].parent_folder_path
-						if i == 0 or folder != current_folder:
-							current_folder = folder
+						track = self.master_library[track_id]
+						if previous is None or not same_album(previous, track):
 							needs_start = True
+						previous = track
 						if needs_start and not (skip_banned and self.is_banned(track_id)):
 							albums.append(i)
 							needs_start = False
@@ -5608,7 +5623,7 @@ class PlayerCtl:
 					random.shuffle(albums)
 
 					for a in albums:
-						if self.get_track(self.playing_playlist()[a]).parent_folder_path != self.playing_object().parent_folder_path:
+						if not same_album(self.playing_object(), self.get_track(self.playing_playlist()[a])):
 							self.playlist_playing_position = a
 							self.track_queue.append(self.playing_playlist()[a])
 							self.queue_step = len(self.track_queue) - 1
@@ -5900,7 +5915,8 @@ class LastFMapi:
 			self.gui.request_frame()
 			apply_scrobble_counts(
 				list(self.pctl.master_library.values()), counts,
-				lambda track: [track.artist, track.album_artist, *get_split_artists(track)])
+				lambda track: [track.artist, track.album_artist, *get_split_artists(track)],
+				strip=self.prefs.scrobble_strip_remastered)
 		except Exception:
 			logging.exception("Scanning failed. Try again?")
 			self.show_message(_("Scanning failed. Try again?"), mode="error")
@@ -6094,12 +6110,13 @@ class LastFMapi:
 		if not self.connected:
 			return
 
-		# Same artist the scrobble was filed under
-		artist = get_artist_strip_feat(track_object)
+		# Same names the scrobble was filed under
+		artist = get_scrobble_artist(track_object, self.prefs.scrobble_album_artist)
+		title = get_scrobble_title(track_object.title, self.prefs.scrobble_strip_remastered)
 		if not artist:
 			return
 		try:
-			track = self.network.get_track(artist, track_object.title)
+			track = self.network.get_track(artist, title)
 			if not track:
 				logging.error("Get love: track not found")
 				return
@@ -6107,8 +6124,8 @@ class LastFMapi:
 
 			remote_loved = track.get_userloved()
 
-			if track_object.title != track.get_correction() or artist != track.get_artist().get_correction():
-				logging.warning(f"pyLast/Last.fm bug workaround. API thought {artist} - {track_object.title} loved status was: {remote_loved}")
+			if title != track.get_correction() or artist != track.get_artist().get_correction():
+				logging.warning(f"pyLast/Last.fm bug workaround. API thought {artist} - {title} loved status was: {remote_loved}")
 				return
 
 			if remote_loved is None:
@@ -6117,10 +6134,29 @@ class LastFMapi:
 
 			local_loved = self.tauon.love(set=False, track_id=track_object.index, notify=False, sync=False)
 
+			if local_loved and not remote_loved and self.loved_under_other_name(track_object, artist, title):
+				return
+
 			if remote_loved != local_loved:
 				self.tauon.love(set=True, track_id=track_object.index, notify=False, sync=False)
 		except Exception:
 			logging.exception("Failed to pull love")
+
+	def loved_under_other_name(self, track_object: TrackClass, artist: str, title: str) -> bool:
+		"""Whether the track is loved under a name it may have been scrobbled as before, besides artist and title."""
+		artists = dict.fromkeys((
+			*(get_scrobble_artist(track_object, prefer) for prefer in (False, True)), *lastfm_artist_names(track_object)))
+		titles = dict.fromkeys((track_object.title, strip_remastered(track_object.title)))
+		for other in [(a, t) for a in artists for t in titles if a and (a, t) != (artist, title)]:
+			track = self.network.get_track(*other)
+			track.username = self.username
+			try:
+				if track.get_userloved():
+					return True
+			except pylast.WSError as e:
+				if str(e.status) != "6":  # 6: no such track
+					raise
+		return False
 
 	def submit_scrobbles(self, items: list[PendingScrobble]) -> list[Outcome]:
 		"""Scrobble up to 50 plays in one request."""
@@ -6180,7 +6216,7 @@ class LastFMapi:
 		for item, result in zip(items, results):
 			if result is Outcome.SENT and item.track_id is not None:
 				track = self.pctl.master_library.get(item.track_id)
-				if track is not None and track.title == item.title:
+				if track is not None and item.title in (track.title, strip_remastered(track.title)):
 					self.sync_pull_love(track)
 		return results
 
@@ -6372,7 +6408,10 @@ class LastFMapi:
 			matches = 0
 			updated = 0
 			for index, tr in list(self.pctl.master_library.items()):
-				if (tr.artist.casefold(), tr.title.casefold()) not in wanted:
+				scrobbled = (
+					get_scrobble_artist(tr, self.prefs.scrobble_album_artist),
+					get_scrobble_title(tr.title, self.prefs.scrobble_strip_remastered))
+				if not any((a.casefold(), t.casefold()) in wanted for a, t in ((tr.artist, tr.title), scrobbled)):
 					continue
 				matches += 1
 				star = self.star_store.full_get(index)
@@ -6410,9 +6449,9 @@ class LastFMapi:
 
 		# logging.info('Updating Now Playing')
 
-		title = track_object.title
-		album = track_object.album
-		artist = get_artist_strip_feat(track_object)
+		title = get_scrobble_title(track_object.title, self.prefs.scrobble_strip_remastered)
+		album = get_scrobble_title(track_object.album, self.prefs.scrobble_strip_remastered)
+		artist = get_scrobble_artist(track_object, self.prefs.scrobble_album_artist)
 
 		try:
 			if title and artist:
@@ -6457,8 +6496,8 @@ class ListenBrainz:
 		if track_object.musicbrainz_recordingid:
 			return track_object.musicbrainz_recordingid
 
-		title = track_object.title
-		artist = get_artist_strip_feat(track_object)
+		title = get_scrobble_title(track_object.title, self.prefs.scrobble_strip_remastered)
+		artist = get_scrobble_artist(track_object, self.prefs.scrobble_album_artist)
 		if not title or not artist:
 			return None
 
@@ -6468,7 +6507,7 @@ class ListenBrainz:
 
 		params = {"artist_name": artist, "recording_name": title}
 		if track_object.album:
-			params["release_name"] = track_object.album
+			params["release_name"] = get_scrobble_title(track_object.album, self.prefs.scrobble_strip_remastered)
 		r = requests.get(
 			self.api_url("metadata/lookup/"), params=params,
 			headers={"Authorization": "Token " + self.prefs.lb_token}, timeout=10)
@@ -6543,7 +6582,8 @@ class ListenBrainz:
 			return
 		if self.prefs.lb_token is None:
 			self.show_message(_("ListenBrainz is enabled but there is no token."), _("How did this even happen."), mode="error")
-		item = pending_from_track(track_object, LISTENBRAINZ, 0)
+		item = pending_from_track(
+			track_object, LISTENBRAINZ, 0, self.prefs.scrobble_album_artist, self.prefs.scrobble_strip_remastered)
 		if item.title == "" or item.artist == "":
 			return
 
@@ -6838,7 +6878,8 @@ class LastScrob:
 				self.enqueue(track_object, MALOJA, timestamp)
 
 	def enqueue(self, track_object: TrackClass, service: str, timestamp: int) -> None:
-		item = pending_from_track(track_object, service, timestamp)
+		item = pending_from_track(
+			track_object, service, timestamp, self.prefs.scrobble_album_artist, self.prefs.scrobble_strip_remastered)
 		if service not in SERVER_PLAYS and not (item.artist and item.title):
 			logging.warning(f"Not scrobbling to {SERVICE_NAMES[service]}, incomplete metadata")
 			return
@@ -8985,7 +9026,6 @@ class Tauon:
 		self.touch_input_tracker:          TouchInputTracker = TouchInputTracker(tauon=self)
 		self.text_input:                      TextInputFocus = TextInputFocus(
 			start=lambda: sdl3.start_text_input(self.t_window), stop=lambda: sdl3.stop_text_input(self.t_window))
-		self.guitar_chords:                     GuitarChords = GuitarChords(tauon=self, mouse_wheel=self.inp.mouse_wheel, mouse_position=self.inp.mouse_position, window_size=self.window_size)
 		self.search_over:                      SearchOverlay = SearchOverlay(tauon=self)
 		self.stats_gen:                               GStats = GStats(tauon=self)
 		self.deco:                                      Deco = Deco(tauon=self)
@@ -12231,9 +12271,6 @@ class Tauon:
 	def paste_lyrics_deco(self) -> Decorator:
 		line_colour = self.colours.menu_text if has_clipboard_text() else self.colours.menu_text_disabled
 		return Decorator(line_colour, self.colours.menu_background, None)
-
-	def chord_lyrics_paste_show_test(self, _) -> bool:
-		return self.gui.combo_mode and self.prefs.guitar_chords
 
 	def copy_lyrics_deco(self, track_object: TrackClass) -> Decorator:
 		line_colour = self.colours.menu_text if track_object.lyrics else self.colours.menu_text_disabled
@@ -18935,7 +18972,8 @@ class Tauon:
 				g = self.aero.gutter()
 				e = self.aero.edge_gap()
 				x = e
-				if gui.lsp:
+				# Combo views (showcase, radio) don't draw the left panel, so leave no room for it
+				if gui.lsp and not gui.combo_mode:
 					gui.lsp_x = x
 					x += gui.lspw + g
 				if gui.rsp and gui.rsp_on_left:
@@ -20238,6 +20276,27 @@ class Tauon:
 			self.pctl.regen_in_progress = False
 			self.regen_background = False
 
+	def run_between_frames(self, job: Callable[[], None]) -> None:
+		"""Make a change to playlist contents. From another thread this waits for the main thread to do it
+		between frames, as a list that shrinks mid-draw crashes the tracklist (#2530)."""
+		if threading.current_thread() is threading.main_thread():
+			job()
+			return
+		done = threading.Event()
+		self.pctl.frame_jobs.append((job, done))
+		self.wake()
+		while not done.wait(0.5):
+			if not self.pctl.running:
+				# Closing, nothing draws any more
+				job()
+				return
+
+	def swap_playlist_ids(self, playlist_ids: list[int], tracks: list[int]) -> None:
+		"""Replace a playlist's contents between frames."""
+		def swap() -> None:
+			playlist_ids[:] = tracks
+		self.run_between_frames(swap)
+
 	def _regenerate_playlist(self, pl: int, silent: bool, id: int | None) -> None:
 		if id is None and pl == -1:
 			return
@@ -21078,7 +21137,7 @@ class Tauon:
 		elif fetch_failed:
 			pass
 		else:
-			source_playlist[:] = playlist[:]
+			self.swap_playlist_ids(source_playlist, playlist)
 
 		self.tree_view_box.clear_target_pl(0, id)
 		self.pctl.regen_in_progress = False
@@ -22877,7 +22936,9 @@ class Tauon:
 
 			self.lastfm.scrobble_scan_matching = True
 			self.gui.request_frame()
-			apply_scrobble_counts(list(self.pctl.master_library.values()), counts, lambda track: [track.artist])
+			apply_scrobble_counts(
+				list(self.pctl.master_library.values()), counts, lambda track: [track.artist],
+				strip=self.prefs.scrobble_strip_remastered)
 			self.show_message(_("Scanning scrobbles complete"), mode="done")
 
 		except Exception:
@@ -23536,7 +23597,10 @@ class Tauon:
 					if not api.token:
 						continue
 					try:
-						api.love(get_artist_strip_feat(self.pctl.master_library[track_id]), self.pctl.master_library[track_id].title)
+						tr = self.pctl.master_library[track_id]
+						api.love(
+							get_scrobble_artist(tr, self.prefs.scrobble_album_artist),
+							get_scrobble_title(tr.title, self.prefs.scrobble_strip_remastered))
 					except Exception:
 						logging.exception(f"Failed updating {api.name} love status")
 						star.loved = False
@@ -23558,7 +23622,10 @@ class Tauon:
 					if not api.token:
 						continue
 					try:
-						api.unlove(get_artist_strip_feat(self.pctl.master_library[track_id]), self.pctl.master_library[track_id].title)
+						tr = self.pctl.master_library[track_id]
+						api.unlove(
+							get_scrobble_artist(tr, self.prefs.scrobble_album_artist),
+							get_scrobble_title(tr.title, self.prefs.scrobble_strip_remastered))
 					except Exception:
 						logging.exception(f"Failed updating {api.name} love status")
 						self.show_message(_("Failed updating {service} love status").format(service=api.name), mode="warning")
@@ -24147,7 +24214,7 @@ class Tauon:
 			prefs.bio_large,
 			prefs.discord_show,
 			prefs.min_to_tray,
-			prefs.guitar_chords,
+			None,  # was prefs.guitar_chords
 			None,  # prefs.playback_follow_cursor,
 			prefs.art_bg,
 			pctl.random_mode,
@@ -25283,12 +25350,6 @@ class Tauon:
 		self.prefs.tabs_on_top ^= True
 		return None
 
-	def toggle_guitar_chords(self, mode: int = 0) -> bool | None:
-		if mode == 1:
-			return self.prefs.guitar_chords
-		self.prefs.guitar_chords ^= True
-		return None
-
 	# def toggle_auto_lyrics(self, mode: int = 0) -> bool | None:
 	# 	if mode == 1:
 	# 		return self.prefs.auto_lyrics
@@ -25535,7 +25596,7 @@ class Tauon:
 					if not target.lower().endswith(".xspf"):
 						self.gui.drop_playlist_target = self.new_playlist()
 					self.gui.new_playlist_cooldown = True
-		elif self.gui.lsp and self.gui.panelY < i_y < self.window_size[1] - self.gui.panelBY and self.gui.lsp_x < i_x < self.gui.lsp_x + self.gui.lspw and self.gui.mode == GuiMode.MAIN:
+		elif self.gui.lsp and not self.gui.combo_mode and self.gui.panelY < i_y < self.window_size[1] - self.gui.panelBY and self.gui.lsp_x < i_x < self.gui.lsp_x + self.gui.lspw and self.gui.mode == GuiMode.MAIN:
 			y = self.gui.panelY
 			y += 5 * self.gui.scale
 			y += self.playlist_box.tab_h + self.playlist_box.gap
@@ -33308,7 +33369,7 @@ class SearchOverlay:
 					and not gui.keymaps.text_key_bound():
 
 				# Divert to artist list if mouse over
-				if gui.lsp and prefs.left_panel_mode == "artist list" and gui.lsp_x + 2 < inp.mouse_position[0] < gui.lsp_x + gui.lspw \
+				if gui.lsp and not gui.combo_mode and prefs.left_panel_mode == "artist list" and gui.lsp_x + 2 < inp.mouse_position[0] < gui.lsp_x + gui.lspw \
 						and gui.panelY < inp.mouse_position[1] < self.window_size[1] - gui.panelBY:
 					self.tauon.artist_list_box.locate_artist_letter(inp.input_text)
 					return
@@ -36824,7 +36885,7 @@ class Over:
 			account_subtitle = api.username or _("Account not connected.")
 			card1_h = round(216 * gui.scale)
 			card2_h = round(200 * gui.scale)
-			card3_h = round(182 * gui.scale)
+			card3_h = round(254 * gui.scale)
 			total_h = card1_h + card_gap + card2_h + card_gap + card3_h
 			# Library sync and options stay on the Last.fm page
 			if view == 13:
@@ -36944,11 +37005,25 @@ class Over:
 				_("Scrobble Radios"),
 				accent=accent,
 			)
+			inner_y += row_h + row_gap
+			prefs.scrobble_album_artist = self.settings_switch_row(
+				(inner_x, inner_y, inner_w, row_h),
+				prefs.scrobble_album_artist,
+				_("Prefer album artist"),
+				accent=accent,
+			)
+			inner_y += row_h + row_gap
+			prefs.scrobble_strip_remastered = self.settings_switch_row(
+				(inner_x, inner_y, inner_w, row_h),
+				prefs.scrobble_strip_remastered,
+				_("Remove “Remastered” from scrobbles"),
+				accent=accent,
+			)
 			return total_h
 
 		if view == 2:
 			card1_h = round(210 * gui.scale)
-			card2_h = round(188 * gui.scale)
+			card2_h = round(260 * gui.scale)
 			total_h = card1_h + card_gap + card2_h
 			if not draw:
 				return total_h
@@ -37007,6 +37082,20 @@ class Over:
 				(inner_x, inner_y, inner_w, row_h),
 				prefs.scrobble_radios,
 				_("Scrobble Radios"),
+				accent=accent,
+			)
+			inner_y += row_h + row_gap
+			prefs.scrobble_album_artist = self.settings_switch_row(
+				(inner_x, inner_y, inner_w, row_h),
+				prefs.scrobble_album_artist,
+				_("Prefer album artist"),
+				accent=accent,
+			)
+			inner_y += row_h + row_gap
+			prefs.scrobble_strip_remastered = self.settings_switch_row(
+				(inner_x, inner_y, inner_w, row_h),
+				prefs.scrobble_strip_remastered,
+				_("Remove “Remastered” from scrobbles"),
 				accent=accent,
 			)
 			return total_h
@@ -38086,6 +38175,8 @@ class Over:
 			_("Enable scrobbling"): "scrobble scrobbling lastfm last.fm listenbrainz maloja history",
 			_("Allow local scrobbling"): "scrobble scrobbling local plex jellyfin tidal duplicate",
 			_("Scrobble Radios"): "scrobble radio stream internet radio",
+			_("Prefer album artist"): "scrobble artist album artist featured feat multiple lastfm last.fm listenbrainz",
+			_("Remove “Remastered” from scrobbles"): "scrobble strip remaster remastered title album lastfm last.fm listenbrainz maloja",
 			_("Show threshold marker"): "scrobble threshold marker point seek bar progress",
 			_("Pull love on scrobble/rescan"): "love loved heart favourite favorite sync lastfm last.fm",
 			_("Don't refetch while editing generators"): "subsonic generator refetch cache",
@@ -44464,6 +44555,13 @@ def same_album(a: TrackClass, b: TrackClass) -> bool:
 	return same_disc_set(a, b)
 
 
+def same_stop_album(a: TrackClass, b: TrackClass) -> bool:
+	"""Like same_album, but a folder of mixed albums splits by album name, for stop after album."""
+	if a.parent_folder_path == b.parent_folder_path:
+		return album_disc_split(a.album)[0] == album_disc_split(b.album)[0]
+	return same_album(a, b)
+
+
 def colliding_album_starts(playlist: list[int], starts: list[int], get_track: Callable[[int], TrackClass]) -> set[int]:
 	"""Album starts whose artist and album name another album in a different folder shares."""
 	folders: dict[tuple[str, str], set[str]] = {}
@@ -50523,6 +50621,7 @@ class ShortcutsSheet:
 				(_("Clear the playing track's rating"), ("rate-playing-clear",)),
 				(_("Add to queue"), ("add-to-queue",)),
 				(_("Clear the queue"), ("clear-queue",)),
+				(_("Edit tags"), ("edit-tags",)),
 				(_("Track info"), ("info-show",)),
 				(_("Playing track info"), ("info-playing",)),
 				(_("New playlist"), ("new-playlist",)),
@@ -58329,7 +58428,6 @@ class Showcase:
 		self.renderer                           = tauon.renderer
 		self.lyrics_ren:              LyricsRen = tauon.lyrics_ren
 		self.window_size:             list[int] = tauon.window_size
-		self.guitar_chords:        GuitarChords = tauon.guitar_chords
 		self.showcase_view_menu:           Menu = tauon.showcase_view_menu
 		self.smooth_scroll:        SmoothScroll = tauon.smooth_scroll
 		self.timed_lyrics_edit: TimedLyricsEdit = TimedLyricsEdit(tauon=tauon)
@@ -58525,25 +58623,9 @@ class Showcase:
 			switcher = self.tauon.lyric_switcher
 
 			if timed_ready and plain_lyrics:
-				# if not self.prefs.guitar_chords or self.guitar_chords.test_ready_status(track) != 1:
-				# 	line = _("Prefer synced")
-				# 	if self.prefs.prefer_synced_lyrics:
-				# 		line = _("Prefer static")
-				# 	if self.pctl.draw.button(line, 25 * self.gui.scale, self.window_size[1] - self.gui.panelBY - 70 * self.gui.scale,
-				# 			text_highlight_colour=bft, text_colour=bbt, background_colour=bbg,
-				# 			background_highlight_colour=bfg):
-				# 		self.prefs.prefer_synced_lyrics ^= True
-
 				timed_ready = self.prefs.prefer_synced_lyrics
 
-			if self.prefs.guitar_chords and track.title and self.prefs.show_lyrics_showcase and self.guitar_chords.render(track, gcx, y):
-				if not self.guitar_chords.auto_scroll:
-					if self.pctl.draw.button(
-						_("Auto-Scroll"), 25 * self.gui.scale, self.window_size[1] - self.gui.panelBY - 70 * self.gui.scale,
-						text_highlight_colour=bft, text_colour=bbt, background_colour=bbg,
-						background_highlight_colour=bfg):
-						self.guitar_chords.auto_scroll = True
-			elif True and self.prefs.show_lyrics_showcase and timed_ready:
+			if self.prefs.show_lyrics_showcase and timed_ready:
 				w = right - gcx - lyrics_margin
 				h = (self.window_size[1] - self.gui.panelBY) - self.gui.panelY
 				switcher.begin(track, lyrics_rect, True, self.colours.lyrics_panel_background, inset_right=lyrics_margin - 8 * self.gui.scale)
@@ -62700,6 +62782,8 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("plex-stream-bitrate", prefs.plex_stream_bitrate)
 
 	cf.update_value("scrobble-radios", prefs.scrobble_radios)
+	cf.update_value("scrobble-album-artist", prefs.scrobble_album_artist)
+	cf.update_value("scrobble-strip-remastered", prefs.scrobble_strip_remastered)
 	cf.update_value("scrobble-offline-queue", prefs.scrobble_offline_queue)
 	cf.update_value("scrobble-jellyfin", prefs.scrobble_jellyfin)
 	cf.update_value("scrobble-tidal", prefs.scrobble_tidal)
@@ -63483,6 +63567,12 @@ def load_prefs(bag: Bag) -> None:
 	cf.br()
 	cf.add_text("[scrobbling]")
 	prefs.scrobble_radios = cf.sync_add("bool", "scrobble-radios", prefs.scrobble_radios)
+	prefs.scrobble_album_artist = cf.sync_add(
+		"bool", "scrobble-album-artist", prefs.scrobble_album_artist,
+		"Scrobble under the album artist rather than the track artist, except for various artists albums")
+	prefs.scrobble_strip_remastered = cf.sync_add(
+		"bool", "scrobble-strip-remastered", prefs.scrobble_strip_remastered,
+		"Leave endings like (Remastered) or - 2011 Remaster out of scrobbled track and album titles")
 	prefs.scrobble_offline_queue = cf.sync_add(
 		"bool", "scrobble-offline-queue", prefs.scrobble_offline_queue,
 		"Save scrobbles that could not be sent and retry them later, including after a restart")
@@ -65149,7 +65239,7 @@ def worker1(tauon: Tauon) -> None:
 
 		# Clean database
 		if tauon.cm_clean_db is True:
-			items_removed = 0
+			to_remove: list[int] = []
 
 			# old_db = copy.deepcopy(pctl.master_library)
 			gui.to_got = 0
@@ -65172,8 +65262,14 @@ def worker1(tauon: Tauon) -> None:
 						track.fullpath)) or \
 						(prefs.remove_network_tracks is True and track.is_network):
 
+					to_remove.append(index)
+
+			if to_remove:
+				# Out of the playlists in one go, so none shrinks while it's drawn
+				tauon.run_between_frames(functools.partial(pctl.remove_from_playlists, set(to_remove)))
+			for index in to_remove:
+				if index in pctl.master_library:
 					pctl.purge_track(index)
-					items_removed += 1
 
 			if prefs.remove_network_tracks:
 				# Again, in case one was synced meanwhile
@@ -65181,7 +65277,7 @@ def worker1(tauon: Tauon) -> None:
 			tauon.cm_clean_db = False
 			tauon.show_message(
 				_("Cleaning complete."),
-				_("{N} items were removed from the database.").format(N=str(items_removed)), mode="done")
+				_("{N} items were removed from the database.").format(N=str(len(to_remove))), mode="done")
 			if prefs.album_mode:
 				tauon.reload_albums(True)
 			if gui.combo_mode:
@@ -65916,7 +66012,7 @@ def main(holder: Holder) -> Iterator[None]:
 
 	# Library and loader Variables--------------------------------------------------------
 	db_version: float = 0.0
-	latest_db_version: float = 85
+	latest_db_version: float = 86
 
 	rename_files_previous = ""
 	rename_folder_previous = ""
@@ -66414,8 +66510,6 @@ def main(holder: Holder) -> Iterator[None]:
 				prefs.discord_show = save[114]
 			if len(save) > 115 and save[115] is not None:
 				prefs.min_to_tray = save[115]
-			if len(save) > 116 and save[116] is not None:
-				prefs.guitar_chords = save[116]
 			if len(save) > 117 and save[117] is not None:
 				prefs.playback_follow_cursor = save[117]
 			if len(save) > 118 and save[118] is not None:
@@ -67653,9 +67747,6 @@ def main(holder: Holder) -> Iterator[None]:
 	def add_showcase_lyrics_items(menu: Menu) -> None:
 		"""Add the shared lyrics items (fresh MenuItems per menu)"""
 		menu.add(MenuItem(_("Search for Lyrics"), tauon.get_lyric_wiki, tauon.search_lyrics_deco, pass_ref=True, pass_ref_deco=True))
-		menu.add(MenuItem(_("Search GuitarParty"), tauon.guitar_chords.search_guitarparty, pass_ref=True, show_test=tauon.chord_lyrics_paste_show_test))
-		menu.add(MenuItem(_("Paste Chord Lyrics"), tauon.guitar_chords.paste_chord_lyrics, pass_ref=True, show_test=tauon.chord_lyrics_paste_show_test))
-		menu.add(MenuItem(_("Clear Chord Lyrics"), tauon.guitar_chords.clear_chord_lyrics, pass_ref=True, show_test=tauon.chord_lyrics_paste_show_test))
 
 		menu.add(MenuItem(_("Show Lyrics"), tauon.toggle_lyrics, tauon.toggle_lyrics_deco, pass_ref=True, pass_ref_deco=True,
 			check_test=tauon.toggle_lyrics_check))
@@ -70442,6 +70533,8 @@ def main(holder: Holder) -> Iterator[None]:
 			time.sleep(excess)
 		loop_pace_timer.set()
 
+		pctl.run_frame_jobs()
+
 		tauon.update_sdl_tray()
 		if not tauon.macos and not tauon.windows:
 			tauon.gnome.dispatch()
@@ -72233,6 +72326,10 @@ def main(holder: Holder) -> Iterator[None]:
 
 					if keymaps.test("love-selected"):
 						tauon.select_love(notify=True)
+
+					# The editor isn't drawn in the mini modes, and radio has no track selection
+					if keymaps.test("edit-tags") and gui.mode == GuiMode.MAIN and not gui.radio_view:
+						tauon.activate_trans_editor()
 
 					for n in range(6):
 						suffix = str(n) if n else "clear"

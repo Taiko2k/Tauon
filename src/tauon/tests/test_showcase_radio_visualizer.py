@@ -30,7 +30,7 @@ def test_showcase_visualizer_renders_radio_without_music_queue(
 		playing_state=t_main.PlayingState.URL_STREAM, track_queue=[], tag_meta=tag_meta, url="radio.example/stream",
 	)
 	showcase.prefs = SimpleNamespace(
-		showcase_wide_art=False, showcase_vis=True, show_lyrics_showcase=False, guitar_chords=False,
+		showcase_wide_art=False, showcase_vis=True, show_lyrics_showcase=False,
 	)
 	showcase.colours = colours
 	showcase.ddt = SimpleNamespace(rect=Mock(), text=Mock(), alpha_bg=False, force_gray=False)

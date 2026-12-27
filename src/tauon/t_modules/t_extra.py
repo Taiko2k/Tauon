@@ -1577,8 +1577,50 @@ def get_artist_strip_feat(track_object: TrackClass) -> str:
 	return artist_name
 
 
+def _artist_credit(text: str, names: list[str] | None) -> str:
+	"""An artist field as tagged, or the first name when it's only a joined list like "A; B"."""
+	if not text:
+		return names[0] if names else ""
+	for separator in (";", "·", "•", " / ", "|", "\\") if names else ():
+		pieces = [piece.strip() for piece in text.split(separator)]
+		if len(pieces) > 1 and all(piece in names for piece in pieces):
+			return pieces[0]
+	return text
+
+
+def get_scrobble_artist(track: TrackClass, prefer_album_artist: bool) -> str:
+	"""The one artist name to scrobble a track under: the track artist as tagged, or the album artist if preferred.
+
+	A various artists album always goes by its track artists.
+	"""
+	artist = _artist_credit(track.artist, track.artists)
+	album_artist = _artist_credit(track.album_artist, getattr(track, "album_artists", None))
+	if album_artist.lower() in ("va", "various", "various artists"):
+		album_artist = ""
+	return album_artist or artist if prefer_album_artist else artist or album_artist
+
+
+_REMASTERED = (
+	r"(?:(?:\d{4}|digital(?:ly)?|version|edition)\s+(?:-\s+)?)*remaster(?:ed)?"
+	r"(?:\s+(?:in\s+)?(?:\d{4}|version|edition))*")
+_REMASTERED_SUFFIX = re.compile(
+	rf"(?:\s*[(\[]\s*{_REMASTERED}\s*[)\]]|\s+[-\u2013\u2014/]\s+{_REMASTERED})\s*$", re.IGNORECASE)
+
+
+def strip_remastered(text: str) -> str:
+	"""A title without a trailing "(Remastered)", "[2011 Remaster]" or " - Remastered 2009"."""
+	if "remaster" not in text.lower():
+		return text
+	return _REMASTERED_SUFFIX.sub("", text).rstrip() or text
+
+
+def get_scrobble_title(title: str, strip: bool) -> str:
+	"""A track or album title as it's scrobbled."""
+	return strip_remastered(title) if strip else title
+
+
 def lastfm_artist_names(track_object: TrackClass) -> list[str]:
-	"""Artist names a last.fm entry for this track may be filed under, scrobble artist first."""
+	"""Artist names a last.fm entry for this track may be filed under."""
 	names: list[str] = []
 	for name in (get_artist_strip_feat(track_object), track_object.artist, *(track_object.artists or ())):
 		if name and name not in names:
@@ -1621,10 +1663,12 @@ def apply_scrobble_counts(
 	tracks: Iterable[TrackClass],
 	counts: dict[tuple[str, str], int],
 	artist_names: Callable[[TrackClass], Iterable[str]],
+	strip: bool = False,
 ) -> int:
 	"""Set lfm_scrobbles from lowercased (artist, title) play counts.
 
-	A track's count is the sum over every distinct name artist_names gives it.
+	A track's count is the sum over every distinct name artist_names gives it. With strip, plays
+	scrobbled without its "(Remastered)" count too.
 	Tracks with no match keep their old value. Returns how many were updated.
 	"""
 	if not counts:
@@ -1632,11 +1676,11 @@ def apply_scrobble_counts(
 	titles = {title for _artist, title in counts}
 	updated = 0
 	for track in tracks:
-		title = track.title.lower()
-		if title not in titles:
+		found = {title.lower() for title in (track.title, get_scrobble_title(track.title, strip))} & titles
+		if not found:
 			continue
 		names = {name.lower() for name in artist_names(track) if name}
-		total = sum(counts.get((name, title), 0) for name in names)
+		total = sum(counts.get((name, title), 0) for name in names for title in found)
 		if total:
 			track.lfm_scrobbles = total
 			updated += 1
