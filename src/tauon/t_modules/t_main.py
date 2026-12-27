@@ -50524,6 +50524,7 @@ class ShortcutsSheet:
 				(_("Clear the playing track's rating"), ("rate-playing-clear",)),
 				(_("Add to queue"), ("add-to-queue",)),
 				(_("Clear the queue"), ("clear-queue",)),
+				(_("Edit tags"), ("edit-tags",)),
 				(_("Track info"), ("info-show",)),
 				(_("Playing track info"), ("info-playing",)),
 				(_("New playlist"), ("new-playlist",)),
@@ -65917,7 +65918,7 @@ def main(holder: Holder) -> Iterator[None]:
 
 	# Library and loader Variables--------------------------------------------------------
 	db_version: float = 0.0
-	latest_db_version: float = 85
+	latest_db_version: float = 86
 
 	rename_files_previous = ""
 	rename_folder_previous = ""
@@ -72234,6 +72235,10 @@ def main(holder: Holder) -> Iterator[None]:
 
 					if keymaps.test("love-selected"):
 						tauon.select_love(notify=True)
+
+					# The editor isn't drawn in the mini modes, and radio has no track selection
+					if keymaps.test("edit-tags") and gui.mode == GuiMode.MAIN and not gui.radio_view:
+						tauon.activate_trans_editor()
 
 					for n in range(6):
 						suffix = str(n) if n else "clear"
