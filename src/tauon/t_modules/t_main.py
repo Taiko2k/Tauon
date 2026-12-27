@@ -25536,7 +25536,7 @@ class Tauon:
 					if not target.lower().endswith(".xspf"):
 						self.gui.drop_playlist_target = self.new_playlist()
 					self.gui.new_playlist_cooldown = True
-		elif self.gui.lsp and self.gui.panelY < i_y < self.window_size[1] - self.gui.panelBY and self.gui.lsp_x < i_x < self.gui.lsp_x + self.gui.lspw and self.gui.mode == GuiMode.MAIN:
+		elif self.gui.lsp and not self.gui.combo_mode and self.gui.panelY < i_y < self.window_size[1] - self.gui.panelBY and self.gui.lsp_x < i_x < self.gui.lsp_x + self.gui.lspw and self.gui.mode == GuiMode.MAIN:
 			y = self.gui.panelY
 			y += 5 * self.gui.scale
 			y += self.playlist_box.tab_h + self.playlist_box.gap
@@ -33309,7 +33309,7 @@ class SearchOverlay:
 					and not gui.keymaps.text_key_bound():
 
 				# Divert to artist list if mouse over
-				if gui.lsp and prefs.left_panel_mode == "artist list" and gui.lsp_x + 2 < inp.mouse_position[0] < gui.lsp_x + gui.lspw \
+				if gui.lsp and not gui.combo_mode and prefs.left_panel_mode == "artist list" and gui.lsp_x + 2 < inp.mouse_position[0] < gui.lsp_x + gui.lspw \
 						and gui.panelY < inp.mouse_position[1] < self.window_size[1] - gui.panelBY:
 					self.tauon.artist_list_box.locate_artist_letter(inp.input_text)
 					return
