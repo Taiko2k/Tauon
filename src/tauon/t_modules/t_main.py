@@ -3120,8 +3120,8 @@ class PlayerCtl:
 		self.wake_past_time = 0
 
 		self.regen_in_progress = False
-		# Rebuilt playlists waiting for the main thread: (list, new contents, set once swapped in)
-		self.playlist_swaps: deque[tuple[list[int], list[int], threading.Event]] = deque()
+		# Playlist changes waiting for the main thread: (change, set once made)
+		self.frame_jobs: deque[tuple[Callable[[], None], threading.Event]] = deque()
 		self.notify_in_progress = False
 		# Cover for the system media controls (SMTC, macOS Now Playing), found off the calling thread
 		self.nowplaying_art_generation = 0
@@ -3235,12 +3235,16 @@ class PlayerCtl:
 		self.tauon.playlist_autoscan = True
 		self.tauon.thread_manager.ready("worker")
 
-	def apply_playlist_swaps(self) -> None:
-		"""Put rebuilt playlists in place. Main thread, between frames."""
-		while self.playlist_swaps:
-			playlist_ids, tracks, done = self.playlist_swaps.popleft()
-			playlist_ids[:] = tracks
-			done.set()
+	def run_frame_jobs(self) -> None:
+		"""Make the playlist changes other threads asked for. Main thread, between frames."""
+		while self.frame_jobs:
+			job, done = self.frame_jobs.popleft()
+			try:
+				job()
+			except Exception:
+				logging.exception("Failed to change a playlist")
+			finally:
+				done.set()
 
 	def try_reload_playlist_from_file(self, playlist: TauonPlaylist, _warnings: bool = False) -> None:
 		"""Reload designated playlist from file if it meets the requirements"""
@@ -4769,6 +4773,14 @@ class PlayerCtl:
 	@database_write
 	def add_to_queue(self, item: TauonQueueItem) -> None:
 		self.force_queue.insert(self.queue_priority_position(), item)
+
+	@database_write
+	def remove_from_playlists(self, track_ids: set[int]) -> None:
+		"""Take tracks out of every playlist. Main thread, between frames."""
+		for playlist in self.multi_playlist:
+			if not track_ids.isdisjoint(playlist.playlist_ids):
+				self.album_dex.clear()
+				playlist.playlist_ids[:] = [i for i in playlist.playlist_ids if i not in track_ids]
 
 	@database_write
 	def purge_track(self, track_id: int, fast: bool = False) -> None:
@@ -20264,20 +20276,26 @@ class Tauon:
 			self.pctl.regen_in_progress = False
 			self.regen_background = False
 
-	def swap_playlist_ids(self, playlist_ids: list[int], tracks: list[int]) -> None:
-		"""Replace a playlist's contents. From another thread this waits for the main thread to do it
+	def run_between_frames(self, job: Callable[[], None]) -> None:
+		"""Make a change to playlist contents. From another thread this waits for the main thread to do it
 		between frames, as a list that shrinks mid-draw crashes the tracklist (#2530)."""
 		if threading.current_thread() is threading.main_thread():
-			playlist_ids[:] = tracks
+			job()
 			return
 		done = threading.Event()
-		self.pctl.playlist_swaps.append((playlist_ids, tracks, done))
+		self.pctl.frame_jobs.append((job, done))
 		self.wake()
 		while not done.wait(0.5):
 			if not self.pctl.running:
 				# Closing, nothing draws any more
-				playlist_ids[:] = tracks
+				job()
 				return
+
+	def swap_playlist_ids(self, playlist_ids: list[int], tracks: list[int]) -> None:
+		"""Replace a playlist's contents between frames."""
+		def swap() -> None:
+			playlist_ids[:] = tracks
+		self.run_between_frames(swap)
 
 	def _regenerate_playlist(self, pl: int, silent: bool, id: int | None) -> None:
 		if id is None and pl == -1:
@@ -65221,7 +65239,7 @@ def worker1(tauon: Tauon) -> None:
 
 		# Clean database
 		if tauon.cm_clean_db is True:
-			items_removed = 0
+			to_remove: list[int] = []
 
 			# old_db = copy.deepcopy(pctl.master_library)
 			gui.to_got = 0
@@ -65244,8 +65262,14 @@ def worker1(tauon: Tauon) -> None:
 						track.fullpath)) or \
 						(prefs.remove_network_tracks is True and track.is_network):
 
+					to_remove.append(index)
+
+			if to_remove:
+				# Out of the playlists in one go, so none shrinks while it's drawn
+				tauon.run_between_frames(functools.partial(pctl.remove_from_playlists, set(to_remove)))
+			for index in to_remove:
+				if index in pctl.master_library:
 					pctl.purge_track(index)
-					items_removed += 1
 
 			if prefs.remove_network_tracks:
 				# Again, in case one was synced meanwhile
@@ -65253,7 +65277,7 @@ def worker1(tauon: Tauon) -> None:
 			tauon.cm_clean_db = False
 			tauon.show_message(
 				_("Cleaning complete."),
-				_("{N} items were removed from the database.").format(N=str(items_removed)), mode="done")
+				_("{N} items were removed from the database.").format(N=str(len(to_remove))), mode="done")
 			if prefs.album_mode:
 				tauon.reload_albums(True)
 			if gui.combo_mode:
@@ -70509,7 +70533,7 @@ def main(holder: Holder) -> Iterator[None]:
 			time.sleep(excess)
 		loop_pace_timer.set()
 
-		pctl.apply_playlist_swaps()
+		pctl.run_frame_jobs()
 
 		tauon.update_sdl_tray()
 		if not tauon.macos and not tauon.windows:

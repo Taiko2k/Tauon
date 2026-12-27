@@ -7,6 +7,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 from tauon.t_modules import t_main
@@ -15,7 +16,7 @@ from tauon.t_modules import t_main
 def make_tauon() -> t_main.Tauon:
 	tauon = t_main.Tauon.__new__(t_main.Tauon)
 	tauon.pctl = t_main.PlayerCtl.__new__(t_main.PlayerCtl)
-	tauon.pctl.playlist_swaps = deque()
+	tauon.pctl.frame_jobs = deque()
 	tauon.pctl.running = True
 	tauon.wake = Mock()
 	return tauon
@@ -25,7 +26,7 @@ def start_swap(tauon: t_main.Tauon, ids: list[int], tracks: list[int]) -> thread
 	thread = threading.Thread(target=tauon.swap_playlist_ids, args=(ids, tracks), daemon=True)
 	thread.start()
 	deadline = time.monotonic() + 5
-	while not tauon.pctl.playlist_swaps and time.monotonic() < deadline:
+	while not tauon.pctl.frame_jobs and time.monotonic() < deadline:
 		time.sleep(0.001)
 	return thread
 
@@ -38,7 +39,7 @@ def test_a_worker_swap_waits_for_the_main_thread() -> None:
 	assert thread.is_alive()
 	tauon.wake.assert_called_once()
 
-	tauon.pctl.apply_playlist_swaps()
+	tauon.pctl.run_frame_jobs()
 	thread.join(5)
 	assert not thread.is_alive()
 	assert ids == [1]
@@ -49,7 +50,7 @@ def test_the_main_thread_swaps_at_once() -> None:
 	ids = [1, 2]
 	tauon.swap_playlist_ids(ids, [2])
 	assert ids == [2]
-	assert not tauon.pctl.playlist_swaps
+	assert not tauon.pctl.frame_jobs
 
 
 def test_a_waiting_swap_ends_when_the_app_closes() -> None:
@@ -60,3 +61,22 @@ def test_a_waiting_swap_ends_when_the_app_closes() -> None:
 	thread.join(5)
 	assert not thread.is_alive()
 	assert ids == [2]
+
+
+def test_a_failing_change_still_releases_the_worker() -> None:
+	tauon = make_tauon()
+	done = threading.Event()
+	tauon.pctl.frame_jobs.append((Mock(side_effect=RuntimeError), done))
+	tauon.pctl.run_frame_jobs()
+	assert done.is_set()
+
+
+def test_cleaned_tracks_leave_every_playlist_at_once() -> None:
+	pctl = make_tauon().pctl
+	pctl.album_dex = [0, 2]
+	lists = [[1, 2, 3, 2], [4], []]
+	pctl.multi_playlist = [SimpleNamespace(playlist_ids=ids) for ids in lists]
+	pctl.remove_from_playlists({2, 3})
+	# In place, as the viewed playlist is held elsewhere too
+	assert lists == [[1], [4], []]
+	assert pctl.album_dex == []
