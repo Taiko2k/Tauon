@@ -34,7 +34,7 @@ def pull_love_api(remote_artist: str, remote_loved: bool, local_loved: bool) -> 
 	tauon = Mock()
 	tauon.love.return_value = local_loved
 	return SimpleNamespace(
-		prefs=SimpleNamespace(lastfm_pull_love=True), libre=False, last_fm_enable=True,
+		prefs=SimpleNamespace(lastfm_pull_love=True, scrobble_album_artist=False), libre=False, last_fm_enable=True,
 		enabled=False, connected=True, username="me", tauon=tauon,
 		network=Mock(get_track=Mock(return_value=remote)))
 
