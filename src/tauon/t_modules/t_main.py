@@ -3120,6 +3120,8 @@ class PlayerCtl:
 		self.wake_past_time = 0
 
 		self.regen_in_progress = False
+		# Rebuilt playlists waiting for the main thread: (list, new contents, set once swapped in)
+		self.playlist_swaps: deque[tuple[list[int], list[int], threading.Event]] = deque()
 		self.notify_in_progress = False
 		# Cover for the system media controls (SMTC, macOS Now Playing), found off the calling thread
 		self.nowplaying_art_generation = 0
@@ -3232,6 +3234,13 @@ class PlayerCtl:
 			self.re_import2(i)
 		self.tauon.playlist_autoscan = True
 		self.tauon.thread_manager.ready("worker")
+
+	def apply_playlist_swaps(self) -> None:
+		"""Put rebuilt playlists in place. Main thread, between frames."""
+		while self.playlist_swaps:
+			playlist_ids, tracks, done = self.playlist_swaps.popleft()
+			playlist_ids[:] = tracks
+			done.set()
 
 	def try_reload_playlist_from_file(self, playlist: TauonPlaylist, _warnings: bool = False) -> None:
 		"""Reload designated playlist from file if it meets the requirements"""
@@ -20255,6 +20264,21 @@ class Tauon:
 			self.pctl.regen_in_progress = False
 			self.regen_background = False
 
+	def swap_playlist_ids(self, playlist_ids: list[int], tracks: list[int]) -> None:
+		"""Replace a playlist's contents. From another thread this waits for the main thread to do it
+		between frames, as a list that shrinks mid-draw crashes the tracklist (#2530)."""
+		if threading.current_thread() is threading.main_thread():
+			playlist_ids[:] = tracks
+			return
+		done = threading.Event()
+		self.pctl.playlist_swaps.append((playlist_ids, tracks, done))
+		self.wake()
+		while not done.wait(0.5):
+			if not self.pctl.running:
+				# Closing, nothing draws any more
+				playlist_ids[:] = tracks
+				return
+
 	def _regenerate_playlist(self, pl: int, silent: bool, id: int | None) -> None:
 		if id is None and pl == -1:
 			return
@@ -21095,7 +21119,7 @@ class Tauon:
 		elif fetch_failed:
 			pass
 		else:
-			source_playlist[:] = playlist[:]
+			self.swap_playlist_ids(source_playlist, playlist)
 
 		self.tree_view_box.clear_target_pl(0, id)
 		self.pctl.regen_in_progress = False
@@ -70484,6 +70508,8 @@ def main(holder: Holder) -> Iterator[None]:
 		if excess > 0:
 			time.sleep(excess)
 		loop_pace_timer.set()
+
+		pctl.apply_playlist_swaps()
 
 		tauon.update_sdl_tray()
 		if not tauon.macos and not tauon.windows:
