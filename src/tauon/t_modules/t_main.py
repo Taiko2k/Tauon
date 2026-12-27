@@ -4461,13 +4461,12 @@ class PlayerCtl:
 
 	@database_write
 	def album_span(self, playlist: list[int], position: int) -> tuple[int, int]:
-		"""First and last rows of the folder run around a playlist row."""
-		folder = self.get_track(playlist[position]).parent_folder_path
+		"""First and last rows of the album around a playlist row. A whole disc set counts as one."""
 		first = position
-		while first > 0 and self.get_track(playlist[first - 1]).parent_folder_path == folder:
+		while first > 0 and same_album(self.get_track(playlist[first - 1]), self.get_track(playlist[first])):
 			first -= 1
 		last = position
-		while last < len(playlist) - 1 and self.get_track(playlist[last + 1]).parent_folder_path == folder:
+		while last < len(playlist) - 1 and same_album(self.get_track(playlist[last]), self.get_track(playlist[last + 1])):
 			last += 1
 		return first, last
 
@@ -4868,8 +4867,7 @@ class PlayerCtl:
 						self.stop_mode = StopMode.OFF
 						stopped = True
 					else:
-						tr2 = self.get_track(i)
-						if (tr.parent_folder_path, tr.album) != (tr2.parent_folder_path, tr2.album):
+						if not same_stop_album(tr, self.get_track(i)):
 							self.stop(run=True)
 							self.stop_mode = StopMode.OFF
 							stopped = True
@@ -4877,13 +4875,13 @@ class PlayerCtl:
 					self.stop(run=True)
 					stopped = True
 				if self.stop_mode == StopMode.ALBUM_PERSIST:
+					tr = self.playing_object()
 					i = self.advance(dry=True)
 					if i is None or self.album_repeat_wraps_to(i):
 						self.stop(run=True)
 						stopped = True
 					else:
-						tr2 = self.get_track(i)
-						if self.stop_ref != (tr2.parent_folder_path, tr2.album):
+						if not same_stop_album(tr, self.get_track(i)):
 							self.stop(run=True)
 							stopped = True
 				if stopped is True:
@@ -4914,29 +4912,18 @@ class PlayerCtl:
 						self.advance(quiet=True, end=True)
 						return
 
-					ti = self.get_track(pp[self.playlist_playing_position])
-
-					i = self.playlist_playing_position
 					skip_banned = self.skips_banned(pp, shuffle=self.random_mode)
+					first, last = self.album_span(pp, self.playlist_playing_position)
 
-					# Test if a following track to play is in same folder
-					following = i + 1
-					while following < len(pp) and self.get_track(pp[following]).parent_folder_path == ti.parent_folder_path:
+					# Test if a following track to play is in the same album
+					for following in range(self.playlist_playing_position + 1, last + 1):
 						if not (skip_banned and self.is_banned(pp[following])):
-							# It's in the same folder so advance normally
 							self.advance(quiet=True, end=True)
 							return
-						following += 1
 
-					i, _last = self.album_span(pp, i)
-
+					i = first
 					if skip_banned:
-						first = i
-						while first < len(pp) and self.get_track(pp[first]).parent_folder_path == ti.parent_folder_path:
-							if not self.is_banned(pp[first]):
-								i = first
-								break
-							first += 1
+						i = next((row for row in range(first, last + 1) if not self.is_banned(pp[row])), first)
 
 					self.selected_in_playlist = i
 					self.gui.shift_selection = [i]
@@ -5334,10 +5321,15 @@ class PlayerCtl:
 						logging.info("No tracks to repeat!")
 						return 0
 
+					# Every folder of the album, so a disc set shuffles as one
+					position = k if 0 <= k < len(pp) and pp[k] == ti.index else pp.index(ti.index)
+					first, last = self.album_span(pp, position)
+					folders = {self.get_track(p).parent_folder_path for p in pp[first:last + 1]}
+
 					matches: list[tuple[int, int]] = []
 					for i, p in enumerate(pp):
 
-						if self.get_track(p).parent_folder_path == ti.parent_folder_path:
+						if self.get_track(p).parent_folder_path in folders:
 							matches.append((i, p))
 
 					if matches:
@@ -5352,7 +5344,7 @@ class PlayerCtl:
 						i, p = random.choice(matches)  # not used
 
 						if self.prefs.true_shuffle:
-							id = ti.parent_folder_path
+							id = self.get_track(pp[first]).parent_folder_path
 							while True:
 								if id in self.shuffle_pools:
 									pool = self.shuffle_pools[id]
@@ -5565,14 +5557,14 @@ class PlayerCtl:
 				if skip_banned:
 					# Step over banned tracks in this album
 					while next_position < len(pp) and self.is_banned(pp[next_position]) \
-							and self.get_track(pp[next_position]).parent_folder_path == po.parent_folder_path:
+							and same_album(po, self.get_track(pp[next_position])):
 						next_position += 1
 
 				# If we at end of playlist, we'll go to a new album
 				if len(pp) <= next_position:
 					redraw = True
 				# If the next track is a new album, go to a new album
-				elif po.parent_folder_path != self.get_track(pp[next_position]).parent_folder_path:
+				elif not same_album(po, self.get_track(pp[next_position])):
 					redraw = True
 				# Always redraw on press in album shuffle lockdown
 				if self.prefs.album_shuffle_lock_mode and not end:
@@ -5592,13 +5584,13 @@ class PlayerCtl:
 						return None
 					# Each album starts at its first track we can play, a fully banned one has none
 					albums: list[int] = []
-					current_folder = ""
+					previous = None
 					needs_start = False
 					for i, track_id in enumerate(pp):
-						folder = self.master_library[track_id].parent_folder_path
-						if i == 0 or folder != current_folder:
-							current_folder = folder
+						track = self.master_library[track_id]
+						if previous is None or not same_album(previous, track):
 							needs_start = True
+						previous = track
 						if needs_start and not (skip_banned and self.is_banned(track_id)):
 							albums.append(i)
 							needs_start = False
@@ -5607,7 +5599,7 @@ class PlayerCtl:
 					random.shuffle(albums)
 
 					for a in albums:
-						if self.get_track(self.playing_playlist()[a]).parent_folder_path != self.playing_object().parent_folder_path:
+						if not same_album(self.playing_object(), self.get_track(self.playing_playlist()[a])):
 							self.playlist_playing_position = a
 							self.track_queue.append(self.playing_playlist()[a])
 							self.queue_step = len(self.track_queue) - 1
@@ -44452,6 +44444,13 @@ def same_album(a: TrackClass, b: TrackClass) -> bool:
 		return id_a == id_b
 	# Another folder only joins as a disc of the same set, so same-named editions stay apart
 	return same_disc_set(a, b)
+
+
+def same_stop_album(a: TrackClass, b: TrackClass) -> bool:
+	"""Like same_album, but a folder of mixed albums splits by album name, for stop after album."""
+	if a.parent_folder_path == b.parent_folder_path:
+		return album_disc_split(a.album)[0] == album_disc_split(b.album)[0]
+	return same_album(a, b)
 
 
 def colliding_album_starts(playlist: list[int], starts: list[int], get_track: Callable[[int], TrackClass]) -> set[int]:

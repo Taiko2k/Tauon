@@ -21,7 +21,8 @@ def make_pctl(folders: list[list[int]], *, shuffle: bool = False, albums: bool =
 	pctl.master_library = {
 		track_id: SimpleNamespace(
 			index=track_id, artist="a", title=str(track_id), filename=f"{track_id}.mp3",
-			parent_folder_path=f"folder-{number}", length=60, skips=0)
+			parent_folder_path=f"folder-{number}", length=60, skips=0,
+			album=f"Album {number}", album_artist="a", disc_number="")
 		for number, folder in enumerate(folders)
 		for track_id in folder
 	}
