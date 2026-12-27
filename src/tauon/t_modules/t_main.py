@@ -290,7 +290,6 @@ from tauon.t_modules.t_window_state import WINDOW_STATE_FILENAME, WindowState, s
 
 sdl3.loading_progress(0.25)
 
-from tauon.t_modules.t_guitar_chords import GuitarChords  # noqa: E402
 from tauon.t_modules.t_jellyfin import Jellyfin
 from tauon.t_modules.t_art_catalogue import ArtCatalogue  # noqa: E402
 from tauon.t_modules.t_atmrip import AtmRipCache  # noqa: E402
@@ -8985,7 +8984,6 @@ class Tauon:
 		self.touch_input_tracker:          TouchInputTracker = TouchInputTracker(tauon=self)
 		self.text_input:                      TextInputFocus = TextInputFocus(
 			start=lambda: sdl3.start_text_input(self.t_window), stop=lambda: sdl3.stop_text_input(self.t_window))
-		self.guitar_chords:                     GuitarChords = GuitarChords(tauon=self, mouse_wheel=self.inp.mouse_wheel, mouse_position=self.inp.mouse_position, window_size=self.window_size)
 		self.search_over:                      SearchOverlay = SearchOverlay(tauon=self)
 		self.stats_gen:                               GStats = GStats(tauon=self)
 		self.deco:                                      Deco = Deco(tauon=self)
@@ -12231,9 +12229,6 @@ class Tauon:
 	def paste_lyrics_deco(self) -> Decorator:
 		line_colour = self.colours.menu_text if has_clipboard_text() else self.colours.menu_text_disabled
 		return Decorator(line_colour, self.colours.menu_background, None)
-
-	def chord_lyrics_paste_show_test(self, _) -> bool:
-		return self.gui.combo_mode and self.prefs.guitar_chords
 
 	def copy_lyrics_deco(self, track_object: TrackClass) -> Decorator:
 		line_colour = self.colours.menu_text if track_object.lyrics else self.colours.menu_text_disabled
@@ -24148,7 +24143,7 @@ class Tauon:
 			prefs.bio_large,
 			prefs.discord_show,
 			prefs.min_to_tray,
-			prefs.guitar_chords,
+			None,  # was prefs.guitar_chords
 			None,  # prefs.playback_follow_cursor,
 			prefs.art_bg,
 			pctl.random_mode,
@@ -25282,12 +25277,6 @@ class Tauon:
 		if mode == 1:
 			return self.prefs.tabs_on_top
 		self.prefs.tabs_on_top ^= True
-		return None
-
-	def toggle_guitar_chords(self, mode: int = 0) -> bool | None:
-		if mode == 1:
-			return self.prefs.guitar_chords
-		self.prefs.guitar_chords ^= True
 		return None
 
 	# def toggle_auto_lyrics(self, mode: int = 0) -> bool | None:
@@ -58331,7 +58320,6 @@ class Showcase:
 		self.renderer                           = tauon.renderer
 		self.lyrics_ren:              LyricsRen = tauon.lyrics_ren
 		self.window_size:             list[int] = tauon.window_size
-		self.guitar_chords:        GuitarChords = tauon.guitar_chords
 		self.showcase_view_menu:           Menu = tauon.showcase_view_menu
 		self.smooth_scroll:        SmoothScroll = tauon.smooth_scroll
 		self.timed_lyrics_edit: TimedLyricsEdit = TimedLyricsEdit(tauon=tauon)
@@ -58527,25 +58515,9 @@ class Showcase:
 			switcher = self.tauon.lyric_switcher
 
 			if timed_ready and plain_lyrics:
-				# if not self.prefs.guitar_chords or self.guitar_chords.test_ready_status(track) != 1:
-				# 	line = _("Prefer synced")
-				# 	if self.prefs.prefer_synced_lyrics:
-				# 		line = _("Prefer static")
-				# 	if self.pctl.draw.button(line, 25 * self.gui.scale, self.window_size[1] - self.gui.panelBY - 70 * self.gui.scale,
-				# 			text_highlight_colour=bft, text_colour=bbt, background_colour=bbg,
-				# 			background_highlight_colour=bfg):
-				# 		self.prefs.prefer_synced_lyrics ^= True
-
 				timed_ready = self.prefs.prefer_synced_lyrics
 
-			if self.prefs.guitar_chords and track.title and self.prefs.show_lyrics_showcase and self.guitar_chords.render(track, gcx, y):
-				if not self.guitar_chords.auto_scroll:
-					if self.pctl.draw.button(
-						_("Auto-Scroll"), 25 * self.gui.scale, self.window_size[1] - self.gui.panelBY - 70 * self.gui.scale,
-						text_highlight_colour=bft, text_colour=bbt, background_colour=bbg,
-						background_highlight_colour=bfg):
-						self.guitar_chords.auto_scroll = True
-			elif True and self.prefs.show_lyrics_showcase and timed_ready:
+			if self.prefs.show_lyrics_showcase and timed_ready:
 				w = right - gcx - lyrics_margin
 				h = (self.window_size[1] - self.gui.panelBY) - self.gui.panelY
 				switcher.begin(track, lyrics_rect, True, self.colours.lyrics_panel_background, inset_right=lyrics_margin - 8 * self.gui.scale)
@@ -66416,8 +66388,6 @@ def main(holder: Holder) -> Iterator[None]:
 				prefs.discord_show = save[114]
 			if len(save) > 115 and save[115] is not None:
 				prefs.min_to_tray = save[115]
-			if len(save) > 116 and save[116] is not None:
-				prefs.guitar_chords = save[116]
 			if len(save) > 117 and save[117] is not None:
 				prefs.playback_follow_cursor = save[117]
 			if len(save) > 118 and save[118] is not None:
@@ -67655,9 +67625,6 @@ def main(holder: Holder) -> Iterator[None]:
 	def add_showcase_lyrics_items(menu: Menu) -> None:
 		"""Add the shared lyrics items (fresh MenuItems per menu)"""
 		menu.add(MenuItem(_("Search for Lyrics"), tauon.get_lyric_wiki, tauon.search_lyrics_deco, pass_ref=True, pass_ref_deco=True))
-		menu.add(MenuItem(_("Search GuitarParty"), tauon.guitar_chords.search_guitarparty, pass_ref=True, show_test=tauon.chord_lyrics_paste_show_test))
-		menu.add(MenuItem(_("Paste Chord Lyrics"), tauon.guitar_chords.paste_chord_lyrics, pass_ref=True, show_test=tauon.chord_lyrics_paste_show_test))
-		menu.add(MenuItem(_("Clear Chord Lyrics"), tauon.guitar_chords.clear_chord_lyrics, pass_ref=True, show_test=tauon.chord_lyrics_paste_show_test))
 
 		menu.add(MenuItem(_("Show Lyrics"), tauon.toggle_lyrics, tauon.toggle_lyrics_deco, pass_ref=True, pass_ref_deco=True,
 			check_test=tauon.toggle_lyrics_check))

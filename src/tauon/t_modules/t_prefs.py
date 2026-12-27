@@ -229,7 +229,6 @@ class Prefs:
 	min_to_tray: bool = False
 	start_in_tray: bool = False
 
-	guitar_chords: bool = False
 	prefer_synced_lyrics: bool = True
 	lyrics_language: str = ""  # Key of the last lyric variant picked in the switcher
 	lyrics_text_size: int = 0  # Points added to the lyrics fonts
