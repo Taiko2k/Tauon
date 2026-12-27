@@ -42,7 +42,7 @@ from tauon.t_modules.t_asf import (
 	asf_text_values,
 )
 from tauon.t_modules.t_extra import j_chars
-from tauon.t_modules.t_ratings import POPM_EMAIL, popm_to_rating, rating_to_popm
+from tauon.t_modules.t_ratings import POPM_EMAIL, parse_fmps, popm_to_rating, rating_to_popm
 from tauon.t_modules.t_tagsave import copy_tag_file, file_stamp, replace_file
 from tauon.t_modules.t_tagscan import open_mutagen_file
 
@@ -594,10 +594,8 @@ class TagDocument:
 						return value + "/" + self.tags[key][0]
 			return value
 		if field == "rating":
-			try:
-				return str(round(float(entry.value) * 10))
-			except (ValueError, OverflowError):
-				return ""
+			rating = parse_fmps(entry.value)
+			return "" if rating is None else str(round(rating * 10))
 		return entry.value.replace("\n", "; ")
 
 	def lyric_defaults(self) -> tuple[str, str]:

@@ -504,7 +504,7 @@ def test_written_lyrics_and_rating_are_visible_to_library_scanner(make_audio, ex
 	assert track.rdat == "2024"
 
 
-@pytest.mark.parametrize("raw", [["N/A"], ["0.8", "0.6"], ["nan"], ["inf"]])
+@pytest.mark.parametrize("raw", [["N/A"], ["0.8", "0.6"], ["nan"], ["inf"], ["100"], ["-1"]])
 def test_unreadable_fmps_rating_reads_as_empty(make_audio, raw: list[str]) -> None:
 	path = make_audio("flac")
 	audio = mutagen.File(path)
@@ -512,3 +512,24 @@ def test_unreadable_fmps_rating_reads_as_empty(make_audio, raw: list[str]) -> No
 	audio.save()
 	session = TagEditSession([str(path)])
 	assert session.common_main("rating") == ""
+
+
+def test_fmps_rating_with_a_decimal_comma_is_read(make_audio) -> None:
+	path = make_audio("flac")
+	audio = mutagen.File(path)
+	audio["fmps_rating"] = "0,8"
+	audio.save()
+	assert TagEditSession([str(path)]).common_main("rating") == "8"
+
+
+def test_editing_another_field_keeps_an_unreadable_rating(make_audio) -> None:
+	path = make_audio("flac")
+	audio = mutagen.File(path)
+	audio["fmps_rating"] = "N/A"
+	audio.save()
+	session = TagEditSession([str(path)])
+	session.main_changes = {"title": "New title"}
+	session.write()
+	saved = mutagen.File(path)
+	assert saved["title"] == ["New title"]
+	assert saved["fmps_rating"] == ["N/A"]
