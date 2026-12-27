@@ -434,7 +434,8 @@ def parse_ldd(binary: Path) -> set[tuple[str, Path]]:
 	try:
 		result = run(["ldd", str(binary)], check=False)
 	except FileNotFoundError:
-		return set()
+		# Without it no libraries would be bundled
+		raise RuntimeError("ldd is required to collect Linux library dependencies") from None
 	dependencies: set[tuple[str, Path]] = set()
 	for line in result.stdout.splitlines():
 		match = re.match(r"\s*(\S+)\s+=>\s+(\S+)\s+\(0x", line)
