@@ -462,7 +462,32 @@ std::filesystem::path legacy_portable_directory(const std::filesystem::path& exe
 	return executable.parent_path() / "_internal";
 }
 
+// Locations where user data can't live beside the executable
+bool is_system_install(const std::filesystem::path& executable) {
+#if defined(_WIN32) || defined(__APPLE__)
+	(void)executable;
+	return false;
+#else
+	const std::string path = executable.string();
+	for (const char* prefix : {"/usr/", "/bin/", "/app/", "/snap/", "/nix/store/", "/gnu/store/"}) {
+		if (path.rfind(prefix, 0) == 0) {
+			return true;
+		}
+	}
+	// Usually root's too, but a portable build may have been given to the user
+	if (path.rfind("/opt/", 0) == 0) {
+		const std::filesystem::path directory = executable.parent_path();
+		return access(directory.c_str(), W_OK) != 0 && access((directory / "user-data").c_str(), W_OK) != 0;
+	}
+	return false;
+#endif
+}
+
 bool has_portable_marker(const std::filesystem::path& executable) {
+	// An unrelated program can be called "portable", such as /usr/bin/portable (#2507)
+	if (is_system_install(executable)) {
+		return false;
+	}
 	std::error_code error;
 	return std::filesystem::exists(executable.parent_path() / "portable", error)
 		|| std::filesystem::exists(legacy_portable_directory(executable) / "portable", error);

@@ -83,6 +83,7 @@ add-to-queue Q Alt
 clear-queue Q Shift Alt
 love-playing L Shift Ctrl
 love-selected L Ctrl
+edit-tags T Ctrl Shift
 rate-selected-1 1 Alt
 rate-selected-2 2 Alt
 rate-selected-3 3 Alt

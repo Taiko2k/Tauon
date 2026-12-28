@@ -37,8 +37,7 @@ def main() -> None:
 		mo_dirpath = REPO_ROOT / "src" / "tauon" / "locale" / lang_file.name / "LC_MESSAGES"
 		mo_path = mo_dirpath / "tauon.mo"
 
-		if not mo_path.exists():
-			mo_dirpath.mkdir(parents=True)
+		mo_dirpath.mkdir(parents=True, exist_ok=True)
 
 		if po_path.exists():
 			try:

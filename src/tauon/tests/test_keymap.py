@@ -159,18 +159,24 @@ def test_template_keeps_the_arrow_defaults(tmp_path: Path) -> None:
 	assert not keymap.text_key_bound()
 
 
-def migrate_v84(tmp_path: Path, text: str) -> tuple[str, Mock]:
+def migrate(tmp_path: Path, text: str, db_version: int) -> tuple[str, Mock]:
 	config = tmp_path / "config"
 	config.mkdir()
 	(config / "input.txt").write_text(text, encoding="utf_8")
 	gui = SimpleNamespace(keymaps=Mock())
 	database_migrate(
-		tauon=SimpleNamespace(), db_version=83, master_library={}, legacy_track_misc={}, install_mode=False,
+		tauon=SimpleNamespace(), db_version=db_version, master_library={}, legacy_track_misc={}, install_mode=False,
 		multi_playlist=[], a_cache_dir="", cache_directory=tmp_path, config_directory=config,
 		install_directory=tmp_path, user_directory=tmp_path, gui=gui, gen_codes={}, prefs=SimpleNamespace(),
 		radio_playlists=[], theme=0, p_force_queue=[],
 	)
 	return (config / "input.txt").read_text(encoding="utf_8"), gui.keymaps
+
+
+def migrate_v84(tmp_path: Path, text: str) -> tuple[str, Mock]:
+	# Already lists edit-tags, so the later v86 step leaves the file alone
+	text, keymaps = migrate(tmp_path, "edit-tags\n" + text, 83)
+	return text.removeprefix("edit-tags\n"), keymaps
 
 
 def test_v84_writes_select_bindings_into_old_input_txt(tmp_path: Path) -> None:
@@ -200,3 +206,21 @@ def test_v84_file_loads_the_same_as_defaults(tmp_path: Path) -> None:
 	unmigrated = make_keymap(tmp_path, "cycle-playlist-left Left\n")
 	for function in ("select-up", "select-down", "select-left", "select-right"):
 		assert migrated.describe(function) == unmigrated.describe(function)
+
+
+def test_v86_adds_edit_tags_to_old_input_txt(tmp_path: Path) -> None:
+	original = "# new-thing T Ctrl Shift\nnew-playlist T Ctrl\n"
+	text, keymaps = migrate(tmp_path, original, 85)
+	assert text == original + "edit-tags T Ctrl Shift\n"
+	keymaps.load.assert_called_once()
+	keymap = make_keymap(tmp_path, text)
+	press(keymap, "T", ctrl=True, shift=True)
+	assert keymap.test("edit-tags")
+	assert not keymap.test("new-playlist")
+
+
+@pytest.mark.parametrize("line", ["stop T Ctrl Shift", "stop t shift ctrl", "edit-tags", "edit-tags F6"])
+def test_v86_keeps_bindings_the_user_has(tmp_path: Path, line: str) -> None:
+	text, keymaps = migrate(tmp_path, line + "\n", 85)
+	assert text == line + "\n"
+	keymaps.load.assert_not_called()

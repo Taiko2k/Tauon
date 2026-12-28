@@ -153,6 +153,8 @@ class GeneratorEditBox:
 		# Let a regeneration already running finish so it can't overwrite the restore
 		deadline = time.monotonic() + 3
 		while self.pctl.regen_in_progress and time.monotonic() < deadline:
+			# It waits for this thread to swap its result in
+			self.pctl.run_frame_jobs()
 			time.sleep(0.01)
 		if self.original_code is None:
 			self.pctl.gen_codes.pop(self.playlist_id, None)

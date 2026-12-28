@@ -372,7 +372,8 @@ def library_search_directories() -> list[Path]:
 		Path(sys.base_prefix) / "bin",
 		Path(sys.base_prefix) / "lib",
 	]
-	for package in ("glib-2.0", "gdk-pixbuf-2.0", "pango", "librsvg-2.0", "libnotify"):
+	packages = ("glib-2.0", "gdk-pixbuf-2.0", "pango", "librsvg-2.0", "libnotify")
+	for package in packages if shutil.which("pkg-config") else ():
 		result = run(["pkg-config", "--variable=prefix", package], check=False)
 		if result.returncode == 0 and result.stdout.strip():
 			prefix = Path(result.stdout.strip())
@@ -388,8 +389,10 @@ def locate_shared_library(name: str, search_directories: list[Path]) -> Path | N
 		candidate = directory / name
 		if candidate.is_file():
 			return candidate.resolve()
-	if sys.platform.startswith("linux"):
-		result = run(["ldconfig", "-p"], check=False)
+	# Debian keeps ldconfig in /sbin, which isn't on a normal user's PATH
+	ldconfig = shutil.which("ldconfig") or shutil.which("ldconfig", path="/sbin:/usr/sbin")
+	if sys.platform.startswith("linux") and ldconfig:
+		result = run([ldconfig, "-p"], check=False)
 		for line in result.stdout.splitlines():
 			match = re.match(rf"\s*{re.escape(name)}\s+.*=>\s+(\S+)", line)
 			if match:
@@ -431,7 +434,8 @@ def parse_ldd(binary: Path) -> set[tuple[str, Path]]:
 	try:
 		result = run(["ldd", str(binary)], check=False)
 	except FileNotFoundError:
-		return set()
+		# Without it no libraries would be bundled
+		raise RuntimeError("ldd is required to collect Linux library dependencies") from None
 	dependencies: set[tuple[str, Path]] = set()
 	for line in result.stdout.splitlines():
 		match = re.match(r"\s*(\S+)\s+=>\s+(\S+)\s+\(0x", line)
@@ -454,7 +458,8 @@ def elf_needed(binary: Path) -> list[str]:
 	try:
 		result = run(["objdump", "-p", str(binary)], check=False)
 	except FileNotFoundError:
-		return []
+		# Without it no libraries would be bundled
+		raise RuntimeError("objdump is required to collect Linux library dependencies") from None
 	return re.findall(r"^\s*NEEDED\s+(\S+)", result.stdout, re.MULTILINE)
 
 
@@ -658,7 +663,7 @@ def python_framework_ignore(directory: str, names: list[str]) -> set[str]:
 
 def collect_macos_dependencies(app_root: Path, executable: Path, frameworks: Path) -> None:
 	frameworks.mkdir(parents=True, exist_ok=True)
-	brew_prefix = run(["brew", "--prefix"], check=False).stdout.strip()
+	brew_prefix = run(["brew", "--prefix"], check=False).stdout.strip() if shutil.which("brew") else ""
 	search_roots = [
 		frameworks,
 		REPO_ROOT / "build" / "projectm" / "lib",
