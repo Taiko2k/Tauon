@@ -1059,27 +1059,35 @@ def split_title_brackets(title: str) -> list[tuple[str, bool]]:
 	Only the top-level bracket groups that end the title are bracketed runs
 	("Song (Live) [Remastered]"); one in the middle ("Song (feat. X) Remix")
 	or opening it ("(I Can't Get No) Satisfaction") stays part of the title.
-	An unclosed group runs to the end."""
-	runs: list[tuple[str, bool]] = []
-	depth = 0
-	start = 0
-	dim = False
+	Unpaired brackets are plain text."""
+	groups: list[tuple[int, int]] = []  # Top-level (start, end) of closed groups
+	opened: list[tuple[int, int]] = []  # (position, bracket type) still waiting to close
 	for i, ch in enumerate(title):
 		if ch in _TITLE_OPEN:
-			if depth == 0 and title[:i].strip():
-				if i > start:
-					runs.append((title[start:i], False))
-				start = i
-				dim = True
-			depth += 1
-		elif ch in _TITLE_CLOSE and depth:
-			depth -= 1
-			if depth == 0 and dim:
-				runs.append((title[start:i + 1], True))
-				start = i + 1
-				dim = False
+			opened.append((i, _TITLE_OPEN.index(ch)))
+		elif ch in _TITLE_CLOSE:
+			kind = _TITLE_CLOSE.index(ch)
+			match = next((n for n in range(len(opened) - 1, -1, -1) if opened[n][1] == kind), None)
+			if match is None:
+				continue
+			begin = opened[match][0]
+			del opened[match:]
+			# This group swallows any closed inside it
+			while groups and groups[-1][0] > begin:
+				groups.pop()
+			groups.append((begin, i + 1))
+
+	runs: list[tuple[str, bool]] = []
+	start = 0
+	for begin, end in groups:
+		if not title[:begin].strip():
+			continue
+		if begin > start:
+			runs.append((title[start:begin], False))
+		runs.append((title[begin:end], True))
+		start = end
 	if start < len(title):
-		runs.append((title[start:], dim))
+		runs.append((title[start:], False))
 	# Keep the trailing groups (and the spaces between them) dimmed
 	k = len(runs)
 	while k > 0 and (runs[k - 1][1] or not runs[k - 1][0].strip()):
