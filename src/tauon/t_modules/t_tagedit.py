@@ -60,7 +60,10 @@ MAIN_FIELDS = (
 	"composer",
 	"rating",
 )
-VALUE_FIELDS = {"title", "album", "artist", "albumartist", "genre", "label", "composer"}
+# Main tab fields where a typed " / " adds another value
+SPLIT_FIELDS = {"artist", "albumartist", "genre", "label", "composer"}
+# Title and album keep slashes literal, but several values added in the Misc tab are preserved
+VALUE_FIELDS = SPLIT_FIELDS | {"title", "album"}
 ID3_KEYS = dict(
 	zip(
 		MAIN_FIELDS,

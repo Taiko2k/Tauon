@@ -73,7 +73,7 @@ def test_inline_mixed_values_are_preserved_until_edited(editor: tuple, make_audi
 
 def test_separator_button_inserts_at_caret_and_moves_beside_undo(editor: tuple) -> None:
 	box = editor[0]
-	text = box.boxes["title"]
+	text = box.boxes["artist"]
 	text.set_text("OneTwo")
 	text.cursor_position = text.selection = 3
 	box.inp.mouse_click = True
@@ -88,6 +88,49 @@ def test_separator_button_inserts_at_caret_and_moves_beside_undo(editor: tuple) 
 	separator = next(call for call in calls if call.args[0] == "/")
 	assert undo.args[1] + undo.kwargs["w"] < separator.args[1]
 	assert not any(call.args[0] in ("+1", "Clear") for call in calls)
+
+
+@pytest.mark.parametrize("field", ["title", "album"])
+def test_title_and_album_keep_slashes_literal(editor: tuple, make_audio: Callable, field: str) -> None:
+	box = editor[0]
+	path = make_audio("flac", "slash")
+	box.session = TagEditSession([str(path)])
+	box._load_fields()
+	box.toggle_auto_slashes()
+	box.toggle_auto_slashes()
+	assert box.auto_slashes
+	name = "Just a Gigolo / I Ain't Got Nobody"
+	box.boxes[field].set_text(name)
+	box.boxes["artist"].set_text("One / Two")
+	assert box._flush_fields()
+	box.session.write()
+	tags = TagDocument(path).tags
+	assert tags[field] == [name]
+	assert tags["artist"] == ["One", "Two"]
+
+
+@pytest.mark.parametrize("field", ["title", "album"])
+def test_misc_tab_can_add_a_second_title_or_album(editor: tuple, make_audio: Callable, field: str) -> None:
+	box = editor[0]
+	path = make_audio("flac", "misc")
+	doc = TagDocument(path)
+	doc.set_main(field, "One")
+	doc.save()
+	box.session = TagEditSession([str(path)])
+	box._load_fields()
+	box._add_misc_key(field)
+	box.row_box.set_text("Two")
+	assert box._flush_fields()
+	box.session.write()
+	assert TagDocument(path).tags[field] == ["One", "Two"]
+	# Editing on the main tab keeps the values apart
+	box.session = TagEditSession([str(path)])
+	box.row_key = None
+	box._load_fields()
+	box.boxes[field].set_text(box.boxes[field].text + "!")
+	assert box._flush_fields()
+	box.session.write()
+	assert TagDocument(path).tags[field] == ["One", "Two!"]
 
 
 @pytest.mark.parametrize("extension", ["flac", "ogg", "opus", "m4a", "wv"])
