@@ -1059,7 +1059,8 @@ def split_title_brackets(title: str) -> list[tuple[str, bool]]:
 	Only the top-level bracket groups that end the title are bracketed runs
 	("Song (Live) [Remastered]"); one in the middle ("Song (feat. X) Remix")
 	or opening it ("(I Can't Get No) Satisfaction") stays part of the title.
-	An unclosed group runs to the end."""
+	Unclosed brackets are not bracket groups, so they stay part of the
+	title too."""
 	runs: list[tuple[str, bool]] = []
 	depth = 0
 	start = 0
@@ -1079,7 +1080,8 @@ def split_title_brackets(title: str) -> list[tuple[str, bool]]:
 				start = i + 1
 				dim = False
 	if start < len(title):
-		runs.append((title[start:], dim))
+		# A group still open at the end is not a bracket group.
+		runs.append((title[start:], False))
 	# Keep the trailing groups (and the spaces between them) dimmed
 	k = len(runs)
 	while k > 0 and (runs[k - 1][1] or not runs[k - 1][0].strip()):

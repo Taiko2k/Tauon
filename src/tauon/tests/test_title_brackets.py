@@ -13,12 +13,25 @@ from tauon.t_modules.t_extra import ColourRGBA, contrast_ratio, neutral_ink, rgb
 	("A (b (c) d)", [("A ", False), ("(b (c) d)", True)]),
 	("Song (Live) ", [("Song ", False), ("(Live)", True), (" ", False)]),
 	("A (x) B (Live)", [("A (x) B ", False), ("(Live)", True)]),
-	("Broken (feat", [("Broken ", False), ("(feat", True)]),
 	("曲（Live）", [("曲", False), ("（Live）", True)]),
 	("No brackets", [("No brackets", False)]),
 	("", []),
 ])
 def test_split_title_brackets(title: str, runs: list[tuple[str, bool]]) -> None:
+	assert split_title_brackets(title) == runs
+
+
+@pytest.mark.parametrize(("title", "runs"), [
+	("Broken (feat", [("Broken (feat", False)]),
+	("Song (Live", [("Song (Live", False)]),
+	("A (b (c) d", [("A (b (c) d", False)]),
+	("Song (Live) [Remastered", [("Song (Live) [Remastered", False)]),
+	("Song (Live) (feat", [("Song (Live) (feat", False)]),
+	("Song )", [("Song )", False)]),
+	("Song ) Live", [("Song ) Live", False)]),
+	("Song ) (Live)", [("Song ) ", False), ("(Live)", True)]),
+])
+def test_unclosed_brackets_are_not_dimmed(title: str, runs: list[tuple[str, bool]]) -> None:
 	assert split_title_brackets(title) == runs
 
 
