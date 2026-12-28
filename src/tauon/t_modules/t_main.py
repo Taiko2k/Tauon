@@ -9585,7 +9585,7 @@ class Tauon:
 					box_rect[3] - round(54 * gui.scale),
 				)
 				baseline = graph_rect[1] + graph_rect[3] - round(16 * gui.scale)
-				playlist = self.pctl.default_playlist
+				playlist = self.mini_mode_signal.playlist().playlist_ids
 				if playlist:
 					tracklist_focus = self.mini_mode_signal.focus_position
 					if not self.mini_mode_signal.focus_ready:
@@ -44003,8 +44003,9 @@ class MiniModeSignal:
 		self.focus_position = 0.0
 		self.focus_target = 0.0
 		self.focus_ready = False
+		self.focus_playlist = -1  # uuid_int of the playlist focus_position is in
 		self.light_theme = False
-		self.pending_track_jump: tuple[int, int] | None = None
+		self.pending_track_jump: tuple[int, int, int] | None = None  # Track id, position, playlist uuid_int
 		self.pending_jump_frames = 0
 
 	def _cut_panel(
@@ -44086,8 +44087,15 @@ class MiniModeSignal:
 			self.visual_levels[i] = current
 		return self.visual_levels
 
+	def playlist(self) -> TauonPlaylist:
+		"""The playlist to list titles from: the playing one, or the one being viewed when nothing is playing."""
+		pctl = self.pctl
+		if pctl.playing_object() is not None and 0 <= pctl.active_playlist_playing < len(pctl.multi_playlist):
+			return pctl.multi_playlist[pctl.active_playlist_playing]
+		return pctl.multi_playlist[pctl.active_playlist_viewing]
+
 	def _current_playlist_position(self) -> int:
-		playlist = self.pctl.default_playlist
+		playlist = self.playlist().playlist_ids
 		if not playlist:
 			return -1
 		if 0 <= self.pctl.playlist_playing_position < len(playlist):
@@ -44105,6 +44113,11 @@ class MiniModeSignal:
 	def _update_focus_position(self, current_index: int) -> None:
 		if current_index < 0:
 			return
+		playlist_id = self.playlist().uuid_int
+		if playlist_id != self.focus_playlist:
+			# Rows of another playlist, so there is nothing to glide between
+			self.focus_playlist = playlist_id
+			self.focus_ready = False
 		self.focus_target = float(current_index)
 		if not self.focus_ready:
 			self.focus_position = float(current_index)
@@ -44121,6 +44134,16 @@ class MiniModeSignal:
 
 	def _track_title(self, track: TrackClass) -> str:
 		return track.title or track.filename or "Unknown track"
+
+	def _jump_pending(self) -> None:
+		"""Play the title that was clicked, keeping its playlist as the playing one."""
+		track_id, position, playlist_id = self.pending_track_jump
+		self.pending_track_jump = None
+		self.pctl.jump(track_id, pl_position=position)
+		# jump() assumes the viewed playlist
+		pl = self.pctl.id_to_pl(playlist_id)
+		if pl is not None:
+			self.pctl.active_playlist_playing = pl
 
 	def _render_lyric_feed(
 		self,
@@ -44290,7 +44313,8 @@ class MiniModeSignal:
 		self.ddt.text_background_colour = shell_fill
 
 		track = self.pctl.playing_object()
-		playlist = self.pctl.default_playlist
+		source = self.playlist()
+		playlist = source.playlist_ids
 
 		if self.inp.mouse_wheel != 0 and not lyrics.owns_wheel() and not self.prefs.volume_locked:
 			self.volume_timer.set()
@@ -44396,10 +44420,11 @@ class MiniModeSignal:
 					if self.coll(hit_rect):
 						colour = text_main if not is_current else secondary
 						if self.inp.mouse_click:
-							self.pctl.selected_in_playlist = i
-							self.gui.shift_selection = [i]
+							if source is self.pctl.multi_playlist[self.pctl.active_playlist_viewing]:
+								self.pctl.selected_in_playlist = i
+								self.gui.shift_selection = [i]
 							self.focus_target = float(i)
-							self.pending_track_jump = (playlist[i], i)
+							self.pending_track_jump = (playlist[i], i, source.uuid_int)
 							self.pending_jump_frames = 1
 							self.inp.mouse_click = False
 							clicked_track = True
@@ -44431,9 +44456,7 @@ class MiniModeSignal:
 			if self.pending_jump_frames > 0:
 				self.pending_jump_frames -= 1
 			else:
-				track_id, pl_position = self.pending_track_jump
-				self.pending_track_jump = None
-				self.pctl.jump(track_id, pl_position=pl_position)
+				self._jump_pending()
 
 		bar_gap = round(4 * scale)
 		bar_w = max(round(5 * scale), (graph_rect[2] - bar_gap * (len(levels) - 1)) // len(levels))
@@ -44460,6 +44483,20 @@ class MiniModeSignal:
 			self.ddt.rect((point_x - round(1 * scale), point_y - round(1 * scale), round(3 * scale), round(3 * scale)), point_marker)
 
 		self._corner_marks(graph_rect, primary, round(10 * scale))
+
+		if track is not None:
+			info_x = box_rect[0] + round(20 * scale)
+			info_y = box_rect[1] + round(36 * scale)
+			for text, colour, font in (
+				(track.artist or track.album_artist, text_main, 213),
+				(track.album, text_dim, 211),
+			):
+				if not text:
+					continue
+				# Stop short of the slanted title list
+				list_x = anchor_x + (info_y - 14 * scale - anchor_y) * x_step / y_step
+				self.ddt.text((info_x, info_y), text, colour, font, round(list_x - info_x - 8 * scale), shell_fill)
+				info_y += round(17 * scale)
 
 		if self.coll(box_rect) and self.inp.mouse_click and not clicked_track and not self.coll(tuple(seek_hit)):
 			self.tauon.d_click_timer.set()
