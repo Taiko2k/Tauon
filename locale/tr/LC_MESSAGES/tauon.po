@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "POT-Creation-Date: 2026-11-28 15:45+1300\n"
-"PO-Revision-Date: 2026-12-28 17:15+0300\n"
+"PO-Revision-Date: 2026-12-28 17:28+0300\n"
 "Last-Translator: Nuterutyan <sengul1024@yandex.com>, 2026\n"
 "Language-Team: Turkish <https://hosted.weblate.org/projects/tauon-music-box/"
 "tauon-music-box/tr/>\n"
@@ -9401,7 +9401,6 @@ msgid "Export as CSV"
 msgstr "CSV olarak dışa aktar"
 
 #: src/tauon/t_modules/t_main.py:65430
-#, fuzzy
 msgid "Reload All Folders"
 msgstr "Tüm Klasörleri Yeniden Yükle"
 
@@ -9415,7 +9414,6 @@ msgid "Reset Image Cache"
 msgstr "Resim Önbelleğini Sıfırla"
 
 #: src/tauon/t_modules/t_main.py:65433
-#, fuzzy
 msgid "Clear Artist Cache"
 msgstr "Sanatçıyı Önbelleğini Temizle"
 
@@ -9550,12 +9548,10 @@ msgid "Download Artist Data"
 msgstr "Sanatçı Verisini İndir"
 
 #: src/tauon/t_modules/t_main.py:65578
-#, fuzzy
 msgid "Clear Bio"
 msgstr "Biyografiyi Temizle"
 
 #: src/tauon/t_modules/t_main.py:65579
-#, fuzzy
 msgid "Edit…"
 msgstr "Düzenle…"
 
@@ -9568,45 +9564,38 @@ msgid "ERROR: No backend found"
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:66734 src/tauon/t_modules/t_main.py:66751
-#, fuzzy
 msgid "Various Artists"
 msgstr "Çeşitli Sanatçılar"
 
 #: src/tauon/t_modules/t_main.py:68794
-#, fuzzy
 msgid "Disabled auto theme"
-msgstr ""
+msgstr "Otomatik tema devre dışı bırakıldı"
 
 #: src/tauon/t_modules/t_main.py:68797
-#, fuzzy
 msgid "Enabled auto theme"
-msgstr ""
+msgstr "Otomatik tema etkinleştirildi"
 
 #: src/tauon/t_modules/t_main.py:68842
 msgid "First select a source track by copying it into clipboard"
 msgstr "Önce panoya kopyalayarak bir kaynak parça seçin"
 
 #: src/tauon/t_modules/t_main.py:69220
-#, fuzzy
 msgid "Track already has lyrics"
 msgstr "Parçada sözler zaten mevcut"
 
 #: src/tauon/t_modules/t_main.py:69406
-#, fuzzy
 msgid "Error loading theme file"
-msgstr "Tema dosyasını yüklerken hata"
+msgstr "Tema dosyası yüklenemedi"
 
 #: src/tauon/t_modules/t_main.py:69797
-#, fuzzy
 msgid "Rescan folders complete."
-msgstr "Klasörleri yeniden tarama tamamlandı."
+msgstr "Klasörleri yeniden tarandı."
 
 #: src/tauon/t_modules/t_main.py:70523
 msgid "Add files…"
 msgstr "Dosya ekle…"
 
 #: src/tauon/t_modules/t_main.py:70547
-#, fuzzy
 msgid "Import in progress…"
 msgstr "İçe aktarılıyor…"
 
@@ -9619,7 +9608,6 @@ msgstr ""
 #: src/tauon/t_modules/t_main.py:70924 src/tauon/t_modules/t_main.py:70950
 #: src/tauon/t_modules/t_main.py:70992 src/tauon/t_modules/t_main.py:71006
 #: src/tauon/t_modules/t_main.py:71020 src/tauon/t_modules/t_main.py:71092
-#, fuzzy
 msgid "Copied text to clipboard"
 msgstr "Metin panoya kopyalandı"
 
@@ -9636,7 +9624,6 @@ msgid " of "
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:70968 src/tauon/t_modules/t_main.py:70974
-#, fuzzy
 msgid "File size"
 msgstr "Dosya boyutu"
 
@@ -9696,7 +9683,7 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:71419
 msgid "Quick find"
-msgstr ""
+msgstr "Hızlı arama"
 
 #: src/tauon/t_modules/t_main.py:71523
 msgid "Search Results"
@@ -9747,9 +9734,8 @@ msgstr ""
 
 #: src/tauon/t_modules/t_phazor.py:1305 src/tauon/t_modules/t_phazor.py:1316
 #: src/tauon/t_modules/t_phazor.py:1322
-#, fuzzy
 msgid "Couldn't load the track"
-msgstr "Parça yüklnemedi"
+msgstr "Parça yüklenemedi"
 
 #: src/tauon/t_modules/t_phazor.py:1313
 msgid "The server could not transcode this track"
@@ -9760,12 +9746,10 @@ msgid "Try setting Stream format to Original in this server's settings."
 msgstr ""
 
 #: src/tauon/t_modules/t_phazor.py:1461
-#, fuzzy
 msgid "Multiple tracks could not be loaded"
 msgstr "Çoklu parçalar yüklenemedi"
 
 #: src/tauon/t_modules/t_phazor.py:1982
-#, fuzzy
 msgid "Lost the connection to the server"
 msgstr "Sunucu bağlantısı kaybedildi"
 
@@ -9794,17 +9778,14 @@ msgid "Press play to carry on from here."
 msgstr ""
 
 #: src/tauon/t_modules/t_remote_playlists.py:151
-#, fuzzy
 msgid "Couldn't import some playlists"
 msgstr "Bazı çalma listeleri içe aktarılamadı"
 
 #: src/tauon/t_modules/t_remote_playlists.py:155
-#, fuzzy
 msgid "Imported {count} playlists"
 msgstr "{count} çalma listesi içe aktarıldı"
 
 #: src/tauon/t_modules/t_remote_playlists.py:157
-#, fuzzy
 msgid "Updated {count} playlists"
 msgstr "{count} çalma listesi güncellendi"
 
@@ -9817,12 +9798,10 @@ msgid "Wait for the music import to finish"
 msgstr "Müziklerin içe aktarılmasının bitmesini bekleyin"
 
 #: src/tauon/t_modules/t_remote_playlists.py:184
-#, fuzzy
 msgid "Couldn't load playlists"
 msgstr "Çalma listeleri yüklenemedi"
 
 #: src/tauon/t_modules/t_remote_playlists.py:188
-#, fuzzy
 msgid "No playlists to import"
 msgstr "İçe aktarılacak çalma listesi yok"
 
@@ -9835,12 +9814,10 @@ msgid "It's kept here as an ordinary playlist."
 msgstr "Burada sıradan bir çalma listesi olarak tutuluyor."
 
 #: src/tauon/t_modules/t_server_sync.py:440
-#, fuzzy
 msgid "Error fetching {service} playlist"
 msgstr "{service} çalma listesi getirilirken hata"
 
 #: src/tauon/t_modules/t_server_sync.py:474
-#, fuzzy
 msgid "Couldn't update the playlist on {service}"
 msgstr "{service} üzerinde çalma listesi güncellenemedi"
 
@@ -9849,9 +9826,8 @@ msgid "None of these tracks are from a server"
 msgstr ""
 
 #: src/tauon/t_modules/t_server_sync.py:601
-#, fuzzy
 msgid "Couldn't create the playlist on {service}"
-msgstr "Bağlantı kurulamadı"
+msgstr "{service} üzerinde çalma listesi oluşturulamadı"
 
 #: src/tauon/t_modules/t_server_sync.py:603
 msgid "{N} tracks from elsewhere were left out"
@@ -9859,7 +9835,7 @@ msgstr ""
 
 #: src/tauon/t_modules/t_server_sync.py:606
 msgid "Uploaded a copy to {service}"
-msgstr ""
+msgstr "{service} üzerine bir kopya yüklendi"
 
 #: src/tauon/t_modules/t_server_sync.py:607
 msgid "It's a smart playlist, so later changes stay here."
@@ -9867,16 +9843,15 @@ msgstr ""
 
 #: src/tauon/t_modules/t_server_sync.py:621
 msgid "Uploaded to {service}"
-msgstr ""
+msgstr "{service} üzerine yüklendi"
 
 #: src/tauon/t_modules/t_server_sync.py:622
 msgid "Edits made here are sent to the server."
 msgstr ""
 
 #: src/tauon/t_modules/t_stream.py:364
-#, fuzzy
 msgid "Couldn't connect to the station"
-msgstr "Dosya silinemedi"
+msgstr "İstasyona bağlanılamadı"
 
 #: src/tauon/t_modules/t_stream.py:874
 msgid "Data malformation detected. Stream aborted."
@@ -9885,13 +9860,12 @@ msgstr ""
 #: src/tauon/t_modules/t_subsonic.py:268 src/tauon/t_modules/t_subsonic.py:274
 #: src/tauon/t_modules/t_subsonic.py:280 src/tauon/t_modules/t_subsonic.py:288
 #: src/tauon/t_modules/t_subsonic.py:313
-#, fuzzy
 msgid "Error listing albums from Subsonic server"
-msgstr "PLEX sunucusuna bağlanırken hata oluştu"
+msgstr "Subsonic sunucusundan albümler listelenemedi."
 
 #: src/tauon/t_modules/t_subsonic.py:842
 msgid "See the log for details."
-msgstr ""
+msgstr "Detaylar için loga bakın."
 
 #: src/tauon/t_modules/t_subsonic.py:842
 msgid "The Subsonic server reported an error"
@@ -9902,14 +9876,12 @@ msgstr ""
 #: src/tauon/t_modules/t_subsonic.py:1107
 #: src/tauon/t_modules/t_subsonic.py:1115
 #: src/tauon/t_modules/t_subsonic.py:1384
-#, fuzzy
 msgid "Error connecting to Subsonic server"
-msgstr "PLEX sunucusuna bağlanırken hata oluştu"
+msgstr "Subsonic sunucusuna bağlanılamadı"
 
 #: src/tauon/t_modules/t_subsonic.py:1174
-#, fuzzy
 msgid "Error reading Subsonic directory!"
-msgstr "Spotify başlatılırken hata"
+msgstr "Subsonic dizini okunamadı!"
 
 #: src/tauon/t_modules/t_subsonic.py:1273
 #, fuzzy
@@ -9918,7 +9890,7 @@ msgstr "Klasör çöp kutusuna gönderilemedi."
 
 #: src/tauon/t_modules/t_subsonic.py:1422
 msgid "Subsonic Collection"
-msgstr ""
+msgstr "Subsonic Koleksiyonu"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:186
 msgid "Only local audio files without CUE subtracks can be edited."
@@ -9926,70 +9898,65 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:247
 #: src/tauon/t_modules/t_tagedit_ui.py:254
-#, fuzzy
 msgid "Cannot open tag editor"
-msgstr "Basit etiket düzenleyici"
+msgstr "Etiket düzenleyici açılamadı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:259
 msgid "Reading tags… {N}/{T}"
-msgstr ""
+msgstr "Etiketler okunuyor… {N}/{T}"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:302
-#, fuzzy
 msgid "Could not read {file}"
-msgstr "Dosya silinemedi"
+msgstr "{file} okunamadı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:368
-#, fuzzy
 msgid "Front cover"
-msgstr "Kendiliğinden Yeniden Boyutlandırma"
+msgstr "Ön kapak"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:369
 msgid "Back cover"
-msgstr ""
+msgstr "Arka kapak"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:370
 msgid "Leaflet"
-msgstr ""
+msgstr "Kitapçık"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:371
 msgid "Media"
-msgstr ""
+msgstr "Medya"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:388
 msgid "Image {N}: {T}"
-msgstr ""
+msgstr "Görsel: {N}: {T}"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:399
 #: src/tauon/t_modules/t_tagedit_ui.py:1971
 msgid "All images"
-msgstr ""
+msgstr "Tüm görseller"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:415
 msgid "Could not change embedded artwork"
-msgstr ""
+msgstr "Gömülü kapak resmi değiştirilemedi"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:426
 msgid "Could not preview embedded artwork"
-msgstr ""
+msgstr "Gömülü kapak resmi ön izlenemedi"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:464
-#, fuzzy
 msgid "Could not use that artwork"
-msgstr "Dosya silinemedi"
+msgstr "Kapak resmi kullanılamadı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:506
 msgid "Invalid tag value"
-msgstr ""
+msgstr "Geçersiz etiket değeri"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:641
 msgid "New value"
-msgstr ""
+msgstr "Yeni değer"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:693
-#, fuzzy
 msgid "Cannot remove tag"
-msgstr "Basit etiket düzenleyici"
+msgstr "Etiket kaldırılamadı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:714
 msgid "This tag has a structured value; edit it as a whole."
@@ -10003,7 +9970,7 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:725
 msgid "Cannot add tag value"
-msgstr ""
+msgstr "Etiket değeri eklenemedi"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:804
 msgid "Restore each file's original value in the current track scope."
@@ -10011,21 +9978,19 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:830
 msgid "No tag changes to save."
-msgstr ""
+msgstr "Kaydedilecek etiket değişikliği yok."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:879
-#, fuzzy
 msgid "Could not write tags"
-msgstr "Resim Dosyası Sil"
+msgstr "Etiketler yazılamadı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:895
 msgid "Tags saved, but the library could not be refreshed"
-msgstr ""
+msgstr "Etiketler kaydedildi, fakat kütüphane yenilenemedi"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:897
-#, fuzzy
 msgid "{N} files rewritten"
-msgstr "%d dosya yeniden yazıldı"
+msgstr "{N} dosya yeniden yazıldı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:947
 msgid "No text could be repaired automatically."
@@ -10052,18 +10017,16 @@ msgid "Album gain would be measured across all {N} files in the tag editor."
 msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:974
-#, fuzzy
 msgid "Analyse as one album"
-msgstr "En Çok Oy Alan Albümler"
+msgstr "Tek bir albüm olarak incele"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:975
-#, fuzzy
 msgid "Track gain only"
-msgstr "Parça Yeniden Adlandırma"
+msgstr "Yalnızca parça kazancı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:983
 msgid "Only one track of this album is selected. Analyse it anyway?"
-msgstr ""
+msgstr "Bu albümden yalnızca bir parça seçildi. Yine de incelensin mi?"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:984
 msgid ""
@@ -10108,53 +10071,47 @@ msgstr "Bu parça için söz bulunamadı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1128
 msgid "{N} silent files skipped."
-msgstr ""
+msgstr "{N} sessiz dosya atlandı."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1156
-#, fuzzy
 msgid "Unsynced lyrics"
-msgstr "Sözleri Göster"
+msgstr "Düz şarkı sözleri"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1157
-#, fuzzy
 msgid "Synced lyrics"
-msgstr "Sözleri Göster"
+msgstr "Senkronize şarkı sözleri"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1159
 msgid "BPM"
-msgstr ""
+msgstr "BPM"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1160
-#, fuzzy
 msgid "Copyright"
-msgstr "Kopyala"
+msgstr "Telif hakkı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1161
 msgid "ISRC"
-msgstr ""
+msgstr "ISRC"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1162
 msgid "Language"
-msgstr ""
+msgstr "Dil"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1163
-#, fuzzy
 msgid "Grouping"
-msgstr "Sözleri Aç/Kapat"
+msgstr "Gruplama"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1164
-#, fuzzy
 msgid "Subtitle"
-msgstr "Parça başlığı"
+msgstr "Alt yazı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1170
 msgid "Credits"
-msgstr ""
+msgstr "Jenerik"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1172
-#, fuzzy
 msgid "Original artist"
-msgstr "Parça Yeniden Adlandırma"
+msgstr "Orijinal sanatçı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1173
 msgid "Conductor"
@@ -10162,30 +10119,28 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1174
 msgid "Remixer"
-msgstr ""
+msgstr "Remiksleyen"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1175
-#, fuzzy
 msgid "Lyricist"
-msgstr "Sözler..."
+msgstr "Söz yazarı"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1176
 msgid "Encoded by"
-msgstr ""
+msgstr "Kodlayan"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1180
 #, fuzzy
 msgid "Sort order"
-msgstr "Kaldır"
+msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1212
 msgid "Upgrade ID3 tags to v2.4"
 msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1214
-#, fuzzy
 msgid "Analyse ReplayGain"
-msgstr "ReplayGain"
+msgstr "ReplayGain'i İncele"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1217
 msgid "Automatically split slashes"
@@ -10202,37 +10157,32 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1276
 #: src/tauon/t_modules/t_tagedit_ui.py:1343
-#, fuzzy
 msgid "All selected files"
-msgstr "Dosyaları Sil"
+msgstr "Tüm seçili dosyalar"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1309
-#, fuzzy
 msgid "Choose tracks"
-msgstr "En Uzun Parçalar"
+msgstr "Parçaları seç"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1320
 msgid "Filter by filename or title"
-msgstr ""
+msgstr "Dosya adı ya da başlık ile filtrele"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1343
 msgid "Apply edits to the full selection"
 msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1464
-#, fuzzy
 msgid "Loading album tracks…"
-msgstr "Çalan Klasörü Buraya Taşı"
+msgstr "Albüm parçaları yükleniyor…"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1466
-#, fuzzy
 msgid "Loading more editions…"
-msgstr "Sanatçı Listesi"
+msgstr "Daha fazla sürüm yükleniyor…"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1466
-#, fuzzy
 msgid "Starting fingerprint scan…"
-msgstr "Arkadaş verileri alınıyor…"
+msgstr "Parmak izi taraması başlatılıyor…"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1525
 msgid "Unexpected lookup failure; check the application log."
@@ -10240,22 +10190,20 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1545
 msgid "No selected files match this edition."
-msgstr ""
+msgstr "Hiçbir seçili dosya bu sürümle eşleşmiyor."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1545
 #: src/tauon/t_modules/t_tagedit_ui.py:1559
-#, fuzzy
 msgid "Could not apply this album"
-msgstr "Dosya silinemedi"
+msgstr "Bu albüme uygulanamıyor"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1556
 msgid "{N} matched files loaded into the editor."
 msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1577
-#, fuzzy
 msgid "Untitled"
-msgstr "Başlık"
+msgstr "Başlıksız"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1590
 msgid "Unmatched"
@@ -10263,32 +10211,29 @@ msgstr ""
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1590
 #: src/tauon/t_modules/t_tagedit_ui.py:1727
-#, fuzzy
 msgid "Loading tracks…"
-msgstr "Aranıyor..."
+msgstr "Parçalar yükleniyor…"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1607
 #: src/tauon/t_modules/t_tagedit_ui.py:2766
 msgid "MusicBrainz Scan"
-msgstr ""
+msgstr "MusicBrainz Taraması"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1615
 msgid "{N} selected file(s)"
-msgstr ""
+msgstr "{N} seçili dosya"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1623
 msgid "Select an album to compare tags."
-msgstr ""
+msgstr "Etiketleri karşılaştırmak için bir albüm seçin."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1662
-#, fuzzy
 msgid "No matching album editions found."
-msgstr "Eşleşen sanatçı sonucu bulunamadı"
+msgstr "Eşleşen albüm sürümü bulunamadı."
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1677
-#, fuzzy
 msgid "Retry tracks"
-msgstr "Parçayı Yinele"
+msgstr "Parçaları tekrar dene"
 
 #: src/tauon/t_modules/t_tagedit_ui.py:1685
 msgid "Use this album"
