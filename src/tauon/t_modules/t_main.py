@@ -33085,7 +33085,13 @@ class SearchOverlay:
 		if track_id not in playlist:
 			return
 
-		self.tauon.add_album_to_queue(track_id, playlist.index(track_id), playlist_id)
+		# The result holds the first track that matched, which may be partway through the album
+		position = playlist.index(track_id)
+		folder = album_folder(self.pctl.get_track(track_id))
+		while position > 0 and album_folder(self.pctl.get_track(playlist[position - 1])) == folder:
+			position -= 1
+
+		self.tauon.add_album_to_queue(playlist[position], position, playlist_id)
 
 	def tracks_for_result(self, item: list[int | str | None]) -> list[int]:
 		n = item[0]
@@ -33302,11 +33308,17 @@ class SearchOverlay:
 		if not hover:
 			return
 
+		queue_key = gui.keymaps.hint("add-to-queue")
+		queue_help = (
+			_("middle-click or press {key} (track or album).").format(key=queue_key)
+			if queue_key
+			else _("middle-click (track or album).")
+		)
 		lines = [
 			(_("Go / open:"), _("left-click or press Enter.")),
 			(_("Show / reveal:"), _("right-click or press Shift+Enter.")),
 			(_("Add to current playlist:"), _("Ctrl+left-click.")),
-			(_("Add to queue:"), _("middle-click (track or album).")),
+			(_("Add to queue:"), queue_help),
 		]
 		if self.tauon.tidal.available():
 			lines.append((_("Search TIDAL:"), _("press Tab.")))
@@ -33964,8 +33976,11 @@ class SearchOverlay:
 							pl = self.pctl.id_to_pl(item[3])
 							if pl is not None:
 								self.pctl.switch_playlist(pl)
-				if n in (2,9,) and gui.keymaps.test("add-to-queue") and fade == 1:
-					self.queue_track_result(item[2], item[3])
+				if fade == 1 and n in (1, 2, 9) and gui.keymaps.test("add-to-queue"):
+					if n == 1:
+						self.queue_album_result(item[2], item[3])
+					else:
+						self.queue_track_result(item[2], item[3])
 
 				# ----
 
