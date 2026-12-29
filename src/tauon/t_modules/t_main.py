@@ -444,6 +444,14 @@ from tauon.t_modules.t_wayland_drag import WaylandDragOut  # noqa: E402
 from tauon.t_modules.t_windows_drag import WindowsDragOut  # noqa: E402
 from tauon.t_modules.t_wayland_blur import WaylandBlur  # noqa: E402
 from tauon.t_modules.t_windows_blur import WindowsBlur  # noqa: E402
+from tauon.t_modules.t_mcp import (  # noqa: E402
+	MCP_PORT,
+	MCP_URL,
+	MCPServer,
+	claude_code_command,
+	json_config,
+	new_token,
+)
 from tauon.t_modules.t_webserve import (  # noqa: E402
 	VorbisMonitor,
 	authserve,
@@ -9050,6 +9058,7 @@ class Tauon:
 		self.f_store:                          FunctionStore = FunctionStore()
 		self.tool_tip2.trigger:                        float = 1.8
 		self.undo:                                      Undo = Undo(tauon=self)
+		self.mcp_server:                                MCPServer = MCPServer(self)
 		self.rename_files:                          TextBox2 = TextBox2(tauon=self)
 		self.edit_artist:                           TextBox2 = TextBox2(tauon=self)
 		self.edit_album:                            TextBox2 = TextBox2(tauon=self)
@@ -25800,6 +25809,26 @@ class Tauon:
 			self.pctl.switch_playlist(len(self.pctl.multi_playlist) - 1)
 		return len(self.pctl.multi_playlist) - 1
 
+	def toggle_mcp(self, mode: int = 0) -> bool | None:
+		prefs = self.prefs
+		if mode == 1:
+			return prefs.mcp_enabled
+
+		prefs.mcp_enabled ^= True
+		if not prefs.mcp_enabled:
+			self.mcp_server.stop()
+			return None
+		if not prefs.mcp_token:
+			prefs.mcp_token = new_token()
+		self.start_mcp()
+		return None
+
+	def start_mcp(self) -> None:
+		if not self.mcp_server.start():
+			self.show_message(
+				_("Could not start the MCP server"),
+				_("Another program may be using port {port}.").format(port=MCP_PORT), mode="error")
+
 	def toggle_enable_web(self, mode: int = 0) -> bool | None:
 		prefs = self.prefs
 		gui   = self.gui
@@ -39984,6 +40013,10 @@ class Over:
 		text = _("Discard 1 waiting scrobble?") if waiting == 1 else _("Discard {N} waiting scrobbles?").format(N=waiting)
 		self.show_message(text, _("They will not be sent."), mode="confirm")
 
+	def replace_mcp_token(self) -> None:
+		self.prefs.mcp_token = new_token()
+		self.tauon.toast(_("Token replaced"))
+
 	def settings_body_sharing(self, rows: SettingsRows) -> None:
 		gui = self.gui
 		prefs = self.prefs
@@ -39997,6 +40030,36 @@ class Over:
 				_("Notice: This API is not security hardened."),
 				_("Only enable in a trusted LAN and do not expose port (7814) to the internet"),
 				mode="warning")
+
+		mcp_enabled = rows.switch(
+			tauon.toggle_mcp, _("Enable MCP server"),
+			_("Lets AI assistants on this computer search the library, make and change playlists, and control playback. "
+			"Track details may be sent to the assistant's provider."),
+			keywords="ai llm claude chatgpt agent model context protocol")
+		if mcp_enabled:
+
+			def copy_mcp(text: str) -> None:
+				copy_to_clipboard(text)
+				tauon.toast(_("Copied"))
+
+			if tauon.mcp_server.running:
+				rows.action(_("MCP address"), ((_("Copy"), lambda: copy_mcp(MCP_URL), False),), hint=MCP_URL)
+			else:
+				rows.readout(_("MCP address"), _("Not running"))
+			rows.action(
+				_("Copy setup for AI assistants"),
+				(
+					(_("Config"), lambda: copy_mcp(json_config(prefs.mcp_token)), False),
+					("Claude Code", lambda: copy_mcp(claude_code_command(prefs.mcp_token)), False),
+				),
+				hint=_("Includes a secret token. Keep it private."))
+			rows.action(
+				_("Access token"),
+				(
+					(_("Copy"), lambda: copy_mcp(prefs.mcp_token), False),
+					(_("Replace"), self.replace_mcp_token, False),
+				),
+				hint=_("Replacing it disconnects assistants until they are set up again."))
 
 		listen_along_enabled = rows.switch(tauon.toggle_enable_web, _("Enable Listen Along"), _("Start the web server for remote playback."))
 		if listen_along_enabled:
@@ -59748,7 +59811,8 @@ class Undo:
 			tuple[str, TrackClass, StarRecord | None, int, TrackClass, StarRecord | None, int] |
 			tuple[str, list[int]] |
 			tuple[str, int, list[tuple[int, int]]] |
-			tuple[str, int, list[int], list[int]]
+			tuple[str, int, list[int], list[int]] |
+			tuple[str, int, list[int], list[int], str | None]
 			] = []
 
 	def undo(self) -> None:
@@ -59798,6 +59862,35 @@ class Undo:
 			self.reload_albums()
 			self.tree_view_box.clear_target_pl(i)
 			self.pctl.notify_database_changed()
+		elif job[0] == "contents":
+			_job, uid, ids, pre_sort_ids, code = job
+			i = self.pctl.id_to_pl(uid)
+			if i is None:
+				logging.info("No matching playlist ID to restore contents to")
+				return
+
+			self.pctl.switch_playlist(i)
+			playlist = self.pctl.multi_playlist[i]
+			# Tracks may have left the library since
+			playlist.playlist_ids[:] = [t for t in ids if t in self.pctl.master_library]
+			playlist.pre_sort_ids = pre_sort_ids
+			# The restored list may be shorter
+			last = max(len(playlist.playlist_ids) - 1, 0)
+			self.pctl.playlist_view_position = min(self.pctl.playlist_view_position, last)
+			self.pctl.selected_in_playlist = min(self.pctl.selected_in_playlist, last)
+			self.gui.shift_selection = []
+			if i == self.pctl.active_playlist_playing:
+				track = self.pctl.playing_object()
+				self.pctl.playlist_playing_position = playlist.playlist_ids.index(track.index) \
+					if track and track.index in playlist.playlist_ids else -1
+			if code is None:
+				self.pctl.gen_codes.pop(uid, None)
+			else:
+				self.pctl.gen_codes[uid] = code
+			self.pctl.shuffle_pools.pop(uid, None)
+			self.reload_albums()
+			self.tree_view_box.clear_target_pl(i)
+			self.pctl.notify_database_changed()
 		elif job[0] == "ptt":
 			j, fr, fr_s, fr_scr, to, to_s, to_scr = job
 			for track, star in ((fr, fr_s), (to, to_s)):
@@ -59820,6 +59913,11 @@ class Undo:
 	def bk_order(self, pl_index: int) -> None:
 		playlist = self.pctl.multi_playlist[pl_index]
 		self.e.append(("order", playlist.uuid_int, playlist.playlist_ids[:], playlist.pre_sort_ids[:]))
+
+	def contents_of(self, playlist: TauonPlaylist) -> tuple[str, int, list[int], list[int], str | None]:
+		"""An undo step that puts back a playlist's tracks and smart playlist rules as they are now."""
+		uid = playlist.uuid_int
+		return "contents", uid, playlist.playlist_ids[:], playlist.pre_sort_ids[:], self.pctl.gen_codes.get(uid)
 
 	def bk_playtime_transfer(self, fr: TrackClass, fr_s: StarRecord | None, fr_scr: int, to: TrackClass, to_s: StarRecord | None, to_scr: int) -> None:
 		self.e.append(("ptt", fr, fr_s, fr_scr, to, to_s, to_scr))
@@ -62993,6 +63091,8 @@ def save_prefs(bag: Bag) -> None:
 	cf.update_value("use-system-tray", prefs.use_tray)
 	cf.update_value("use-gamepad", prefs.use_gamepad)
 	cf.update_value("enable-remote-interface", prefs.enable_remote)
+	cf.update_value("enable-mcp-server", prefs.mcp_enabled)
+	cf.update_value("mcp-token", prefs.mcp_token)
 	cf.update_value("release-splash-version", prefs.release_splash_version)
 
 	cf.update_value("enable-mpris", prefs.enable_mpris)
@@ -63502,6 +63602,10 @@ def load_prefs(bag: Bag) -> None:
 	prefs.enable_remote = cf.sync_add(
 		"bool", "enable-remote-interface", prefs.enable_remote,
 		"For use with Tauon Music Remote for Android")
+	prefs.mcp_enabled = cf.sync_add(
+		"bool", "enable-mcp-server", prefs.mcp_enabled,
+		f"Let AI assistants on this computer connect at {MCP_URL}")
+	prefs.mcp_token = cf.sync_add("string", "mcp-token", prefs.mcp_token, "Secret token AI assistants connect with")
 	prefs.release_splash_version = cf.sync_add(
 		"string", "release-splash-version", prefs.release_splash_version,
 		"Records which one-time upgrade splash has already been shown.")
@@ -68616,6 +68720,11 @@ def main(holder: Holder) -> Iterator[None]:
 		sdl3.start_ipc_server(remote_command_handler(tauon))
 	except Exception:
 		logging.exception("Failed to start the command server, launcher commands won't reach this instance")
+
+	if prefs.mcp_enabled:
+		if not prefs.mcp_token:
+			prefs.mcp_token = new_token()
+		tauon.start_mcp()
 
 	if prefs.enable_remote:
 		tauon.start_remote()
