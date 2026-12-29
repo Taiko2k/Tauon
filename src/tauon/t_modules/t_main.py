@@ -47213,12 +47213,18 @@ class StandardPlaylist:
 			bar_top = cy
 			bar_top += gui.artist_panel_offset()
 		# The columns header bar draws translucent over the art background,
-		# so rows scrolled up behind it would show through; crop them out
+		# so rows scrolled up behind it would show through; crop them out.
+		# The crop only covers the bar's own strip: when the artist-info panel
+		# is open the band above it must still blit, or the window shows
+		# through around the bio fill (bar_top already includes the panel).
+		spans = [(cy, ch)]
 		if gui.set_mode and gui.set_bar and not gui.combo_mode:
-			cut = bar_top + gui.set_height - cy
-			cy += cut
-			ch -= cut
-		r = sdl3.FRect(round(cx), round(cy), round(cw), round(ch))
+			bottom = bar_top + gui.set_height
+			spans = []
+			if cy < bar_top:
+				spans.append((cy, bar_top - cy))
+			if bottom < cy + ch:
+				spans.append((max(cy, bottom), cy + ch - max(cy, bottom)))
 		# The texture already carries the tracklist's own translucent panel
 		# fill. Custom Layout paints a base fill across the window before the
 		# widgets draw, so blending over it would stack a second layer and the
@@ -47229,8 +47235,12 @@ class StandardPlaylist:
 			self.ddt.clear_rect((round(cx), round(cy), round(cw), round(ch)))
 		if self.tauon.aero.active:
 			# Candy Factory's playing-row gel sits under the row's text
-			self.tauon.aero.draw_tracklist_under((r.x, r.y, r.w, r.h))
-		sdl3.render_texture(self.renderer, self.gui.tracklist_texture, r, r)
+			self.tauon.aero.draw_tracklist_under((cx, cy, cw, ch))
+		for sy, sh in spans:
+			if sh <= 0:
+				continue
+			r = sdl3.FRect(round(cx), round(sy), round(cw), round(sh))
+			sdl3.render_texture(self.renderer, self.gui.tracklist_texture, r, r)
 
 	def cache_render(self) -> None:
 		self.update_album_rating_hover()
