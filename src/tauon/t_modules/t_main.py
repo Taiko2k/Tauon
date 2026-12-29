@@ -62785,12 +62785,6 @@ def clone_theme_colours(colours: ColoursClass) -> ColoursClass:
 		setattr(clone, key, copy.deepcopy(value))
 	return clone
 
-def get_end_folder(direc: str) -> str:
-	for w in range(len(direc)):
-		if direc[-w - 1] == "\\" or direc[-w - 1] == "/":
-			return direc[-w:]
-	return direc
-
 def set_path(nt: TrackClass, path: str) -> None:
 	ext = path_extension(path)
 	# A move keeps the scanned format, which can differ from a misnamed file's extension
@@ -62799,7 +62793,8 @@ def set_path(nt: TrackClass, path: str) -> None:
 	nt.fullpath = path.replace("\\", "/")
 	nt.filename = os.path.basename(path)
 	nt.parent_folder_path = os.path.dirname(path.replace("\\", "/"))
-	nt.parent_folder_name = get_end_folder(os.path.dirname(path))
+	# The root of a drive has no name of its own, so it goes by its path
+	nt.parent_folder_name = os.path.basename(nt.parent_folder_path) or nt.parent_folder_path
 
 # def pumper(bag: Bag) -> None:
 # 	if bag.macos:
@@ -66064,7 +66059,7 @@ def main(holder: Holder) -> Iterator[None]:
 
 	# Library and loader Variables--------------------------------------------------------
 	db_version: float = 0.0
-	latest_db_version: float = 86
+	latest_db_version: float = 87
 
 	rename_files_previous = ""
 	rename_folder_previous = ""
@@ -66659,9 +66654,6 @@ def main(holder: Holder) -> Iterator[None]:
 					# the v79 migration can spread it into the new fields.
 					if collect_legacy_misc and "misc" in d:
 						legacy_track_misc[nt.index] = d["misc"]
-					# Tracks with a relative path could be saved without a folder name
-					if nt.parent_folder_name is None:
-						nt.parent_folder_name = get_end_folder(nt.parent_folder_path)
 					intern_track_strings(nt)
 					bag.master_library[nt.index] = nt
 			if len(save) > 163 and save[163] is not None:
