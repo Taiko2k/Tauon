@@ -62785,11 +62785,11 @@ def clone_theme_colours(colours: ColoursClass) -> ColoursClass:
 		setattr(clone, key, copy.deepcopy(value))
 	return clone
 
-def get_end_folder(direc: str) -> str | None:
+def get_end_folder(direc: str) -> str:
 	for w in range(len(direc)):
 		if direc[-w - 1] == "\\" or direc[-w - 1] == "/":
 			return direc[-w:]
-	return None
+	return direc
 
 def set_path(nt: TrackClass, path: str) -> None:
 	ext = path_extension(path)
@@ -66659,6 +66659,9 @@ def main(holder: Holder) -> Iterator[None]:
 					# the v79 migration can spread it into the new fields.
 					if collect_legacy_misc and "misc" in d:
 						legacy_track_misc[nt.index] = d["misc"]
+					# Tracks with a relative path could be saved without a folder name
+					if nt.parent_folder_name is None:
+						nt.parent_folder_name = get_end_folder(nt.parent_folder_path)
 					intern_track_strings(nt)
 					bag.master_library[nt.index] = nt
 			if len(save) > 163 and save[163] is not None:

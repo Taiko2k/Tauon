@@ -402,6 +402,29 @@ def test_track_formats_load_across_the_v85_rename(tmp_path: Path, version: int, 
 	assert [library[index].format for index in (1, 2)] == ["JELY", "FLAC"]
 
 
+@pytest.mark.parametrize(("path", "name"), [
+	("./song.mp3", "."),
+	("Music/song.mp3", "Music"),
+	("song.mp3", ""),
+	("/home/me/Music/song.mp3", "Music"),
+])
+def test_set_path_always_gives_a_folder_name(path: str, name: str) -> None:
+	track = t_main.TrackClass()
+	t_main.set_path(track, path)
+	assert track.parent_folder_name == name
+
+
+def test_missing_folder_name_is_restored_on_load(tmp_path: Path) -> None:
+	state = loader_state()
+	state[162] = [
+		{"index": 1, "parent_folder_path": ".", "parent_folder_name": None},
+		{"index": 2, "parent_folder_path": "/m/Album", "parent_folder_name": "Album"},
+	]
+	(tmp_path / "state.p").write_bytes(pickle.dumps(state))
+	library = run_state_loader(tmp_path)["bag"].master_library
+	assert [library[i].parent_folder_name for i in (1, 2)] == [".", "Album"]
+
+
 def test_failed_loads_cannot_repair_or_overwrite_state(tmp_path: Path) -> None:
 	original = pickle.dumps([None] * 10)
 	(tmp_path / "state.p").write_bytes(original)
