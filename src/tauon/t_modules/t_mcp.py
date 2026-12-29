@@ -5,13 +5,13 @@
 Clients POST single JSON-RPC messages to http://127.0.0.1:7813/mcp (the stateless form of
 the Streamable HTTP transport). Every request needs the bearer token from the settings.
 
-Tools only add playlists, or change ones made here that nobody has edited since. Private
-tracks and playlists are never reported, as the assistant may be a cloud service.
+Tools can add playlists and change any that isn't locked, private or tied to a server. Each
+change can be undone in the player. Private tracks and playlists are never reported, as the
+assistant may be a cloud service.
 """
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import logging
@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from tauon.t_modules import t_generator as gen
 from tauon.t_modules.t_db_state import DATABASE_LOCK
@@ -52,13 +52,11 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 
-# Where fingerprints of the playlists made here are kept in view_prefs
-PLAYLISTS_KEY = "mcp-playlists"
-
 INSTRUCTIONS = (
 	"Controls the Tauon music player and searches its local library. Find tracks with search_library, then pass their "
-	"ids to create_playlist. Prefer create_smart_playlist when the request can be written as rules. Only playlists "
-	"listed as editable can be changed; make a new one otherwise."
+	"ids to create_playlist or add_to_playlist. Prefer create_smart_playlist when the request can be written as rules. "
+	"Existing playlists may be the user's own work: only change one they asked you to change, and read it with "
+	"get_playlist before replacing its tracks. Changes can be undone in Tauon with Ctrl+Z until it is closed."
 )
 
 
@@ -213,12 +211,27 @@ class PlayerTools:
 				"List playlists with their ids. Smart playlists include their rules. Only editable ones can be changed.",
 				{}, (), self.list_playlists, read_only=True),
 			Tool(
+				"get_playlist", "Read the tracks of a playlist, in order.",
+				{
+					"playlist_id": playlist_id,
+					"limit": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "description": "Default 50"},
+					"offset": {"type": "integer", "minimum": 0, "description": "Tracks to skip, for paging"},
+				},
+				("playlist_id",), self.get_playlist, read_only=True),
+			Tool(
 				"create_playlist", "Make a new playlist. Never replaces one: a number is added if the name is taken.",
 				{"name": {"type": "string"}, "track_ids": track_ids, "play": play},
 				("name", "track_ids"), self.create_playlist),
 			Tool(
+				"add_to_playlist",
+				"Add tracks to the end of an editable normal playlist. Ones already in it are skipped.",
+				{"playlist_id": playlist_id, "track_ids": track_ids},
+				("playlist_id", "track_ids"), self.add_to_playlist),
+			Tool(
 				"update_playlist",
-				"Replace the tracks of an editable normal playlist, to refresh it instead of making another.",
+				"Replace all the tracks of an editable normal playlist, to reorder it, remove tracks or refresh it. Tracks "
+				"left out are removed. The library is made up of what is in the playlists, so a track left out of its only "
+				"playlist can no longer be found; the result counts these in lost_from_library.",
 				{"playlist_id": playlist_id, "track_ids": track_ids},
 				("playlist_id", "track_ids"), self.update_playlist),
 			Tool(
@@ -388,49 +401,70 @@ class PlayerTools:
 			info["auto_update"] = "auto" in tokens
 		return info
 
-	# Which playlists may be changed -------------------------------------------
+	def get_playlist(self, playlist_id: int, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+		with DATABASE_LOCK:
+			playlist = self.find_playlist(playlist_id)
+			library = self.pctl.master_library
+			tracks = [library[i] for i in playlist.playlist_ids if i in library and not library[i].private]
+			info = self.playlist_info(playlist)
+		return {**info, "tracks": len(tracks), "contents": [self.track_info(t) for t in tracks[offset:offset + limit]]}
 
-	def fingerprint(self, playlist: TauonPlaylist) -> str:
-		"""Changes whenever the user edits a playlist's rules, or the tracks of one without rules."""
-		code = self.pctl.gen_codes.get(playlist.uuid_int)
-		if code:
-			return "rules:" + code
-		return "tracks:" + hashlib.sha256(repr(list(playlist.playlist_ids)).encode()).hexdigest()
+	# Changing playlists -------------------------------------------------------
 
-	def made_here(self) -> dict[int, str]:
-		"""Fingerprints of the playlists made through MCP, by playlist id."""
-		return cast("dict[int, str]", self.prefs.view_prefs.get(PLAYLISTS_KEY, {}))
-
-	def remember(self, playlist: TauonPlaylist) -> None:
-		"""Note a playlist as made here, in its current state."""
-		existing = {pl.uuid_int for pl in self.pctl.multi_playlist}
-		# Replaced rather than changed, as a save may be reading it
-		self.prefs.view_prefs[PLAYLISTS_KEY] = {
-			**{k: v for k, v in self.made_here().items() if k in existing}, playlist.uuid_int: self.fingerprint(playlist)}
+	def find_playlist(self, playlist_id: int) -> TauonPlaylist:
+		playlist = next(
+			(pl for pl in self.pctl.multi_playlist if pl.uuid_int == playlist_id and not pl.private), None)
+		if playlist is None:
+			raise ToolError("No playlist has that id.")
+		return playlist
 
 	def edit_problem(self, playlist: TauonPlaylist) -> str:
 		"""Why a playlist can't be changed, or an empty string."""
 		if playlist.locked:
 			return "The user has locked this playlist."
-		saved = self.made_here().get(playlist.uuid_int)
-		if saved is None:
-			return "This playlist wasn't made through MCP, so it can't be changed. Make a new one instead."
-		if saved != self.fingerprint(playlist):
-			return "The user has edited this playlist since, so it can't be changed. Make a new one instead."
+		# Changes to a linked playlist would reach the server, and new rules would unlink it
+		if not all(gen.is_local(step) for step in gen.parse(self.pctl.gen_codes.get(playlist.uuid_int, ""))):
+			return "This playlist is tied to a server, a streaming service or its own contents. Only the user can change it."
 		return ""
 
 	def editable_playlist(self, playlist_id: int, smart: bool) -> TauonPlaylist:
-		playlist = next(
-			(pl for pl in self.pctl.multi_playlist if pl.uuid_int == playlist_id and not pl.private), None)
-		if playlist is None:
-			raise ToolError("No playlist has that id.")
+		playlist = self.find_playlist(playlist_id)
 		if problem := self.edit_problem(playlist):
 			raise ToolError(problem)
 		if smart and not self.pctl.gen_codes.get(playlist_id):
-			raise ToolError("That is a normal playlist. Use update_playlist.")
+			raise ToolError("That is a normal playlist. Use add_to_playlist or update_playlist.")
 		if not smart and self.pctl.gen_codes.get(playlist_id):
 			raise ToolError("That is a smart playlist. Use update_smart_playlist or refresh_smart_playlist.")
 		return playlist
+
+	def change_playlist(
+		self, playlist_id: int, smart: bool, change: Callable[[TauonPlaylist], None] | None = None,
+	) -> TauonPlaylist:
+		"""Back a playlist up for undo, then change it between frames.
+
+		A list that shrinks mid-draw crashes the tracklist. Don't hold DATABASE_LOCK when calling this,
+		as the main thread may be waiting for it.
+		"""
+		changed: list[TauonPlaylist] = []
+		errors: list[Exception] = []
+
+		def job() -> None:
+			try:
+				with DATABASE_LOCK:
+					playlist = self.editable_playlist(playlist_id, smart)
+					backup = self.tauon.undo.contents_of(playlist)
+					if change is not None:
+						change(playlist)
+					self.tauon.undo.e.append(backup)
+					self.pctl.notify_database_changed()
+				changed.append(playlist)
+			except Exception as e:  # noqa: BLE001
+				errors.append(e)
+
+		self.tauon.run_between_frames(job)
+		if errors:
+			raise errors[0]
+		return changed[0]
 
 	# Playback -----------------------------------------------------------------
 
@@ -466,13 +500,14 @@ class PlayerTools:
 
 	# Playlists ----------------------------------------------------------------
 
-	def known_ids(self, track_ids: list[int]) -> tuple[list[int], list[int]]:
+	def known_ids(self, track_ids: list[int], repeats: bool = False) -> tuple[list[int], list[int]]:
+		"""Split ids into those in the library and those not, dropping repeats unless they are wanted."""
 		visible = self.visible_tracks()
-		ids = list(dict.fromkeys(track_ids))
-		known = [i for i in ids if i in visible]
+		unique = list(dict.fromkeys(track_ids))
+		known = [i for i in (track_ids if repeats else unique) if i in visible]
 		if not known:
 			raise ToolError("None of those track ids are in the library. Get ids from search_library.")
-		return known, [i for i in ids if i not in visible]
+		return known, [i for i in unique if i not in visible]
 
 	def add_playlist(self, name: str, track_ids: list[int], code: str = "") -> TauonPlaylist:
 		title = " ".join(name.split())[:MAX_TITLE]
@@ -483,7 +518,6 @@ class PlayerTools:
 			if code:
 				self.pctl.gen_codes[playlist.uuid_int] = code
 			self.pctl.multi_playlist.append(playlist)
-			self.remember(playlist)
 			self.pctl.notify_database_changed()
 		return playlist
 
@@ -496,14 +530,35 @@ class PlayerTools:
 			self.play_playlist(playlist)
 		return {**self.playlist_info(playlist), "unknown_track_ids": unknown}
 
+	def add_to_playlist(self, playlist_id: int, track_ids: list[int]) -> dict[str, Any]:
+		known, unknown = self.known_ids(track_ids)
+		added: list[int] = []
+
+		def add(playlist: TauonPlaylist) -> None:
+			present = set(playlist.playlist_ids)
+			added.extend(i for i in known if i not in present)
+			if not added:
+				raise ToolError(
+					"Nothing to add: those tracks are already in the playlist"
+					+ (f", or not in the library: {unknown}" if unknown else "."))
+			playlist.playlist_ids.extend(added)
+
+		playlist = self.change_playlist(playlist_id, smart=False, change=add)
+		self.refresh_views(playlist_id)
+		return {**self.playlist_info(playlist), "added": len(added), "unknown_track_ids": unknown}
+
 	def update_playlist(self, playlist_id: int, track_ids: list[int]) -> dict[str, Any]:
 		pctl = self.pctl
-		known, unknown = self.known_ids(track_ids)
-		with DATABASE_LOCK:
-			playlist = self.editable_playlist(playlist_id, smart=False)
+		known, unknown = self.known_ids(track_ids, repeats=True)
+		before = self.visible_tracks()
+
+		def replace(playlist: TauonPlaylist) -> None:
 			index = pctl.multi_playlist.index(playlist)
+			# The assistant can't see private tracks, so it can't have meant to remove them
+			library = pctl.master_library
+			new = known + [i for i in playlist.playlist_ids if i in library and library[i].private]
 			# In place: default_playlist is this same list while it's in view
-			playlist.playlist_ids[:] = known
+			playlist.playlist_ids[:] = new
 			playlist.pre_sort_ids = []
 			playlist.position = 0
 			playlist.selected = 0
@@ -513,13 +568,17 @@ class PlayerTools:
 				self.gui.shift_selection = [0]
 			if index == pctl.active_playlist_playing:
 				track = pctl.playing_object()
-				pctl.playlist_playing_position = known.index(track.index) if track and track.index in known else -1
-			pctl.shuffle_pools.pop(playlist_id, None)
-			self.remember(playlist)
-			pctl.notify_database_changed()
+				pctl.playlist_playing_position = new.index(track.index) if track and track.index in new else -1
+
+		playlist = self.change_playlist(playlist_id, smart=False, change=replace)
+		self.refresh_views(playlist_id)
+		lost = len(before.keys() - self.visible_tracks().keys())
+		return {**self.playlist_info(playlist), "unknown_track_ids": unknown, "lost_from_library": lost}
+
+	def refresh_views(self, playlist_id: int) -> None:
+		self.pctl.shuffle_pools.pop(playlist_id, None)
 		self.tauon.tree_view_box.clear_target_pl(0, playlist_id)
 		self.tauon.reload()
-		return {**self.playlist_info(playlist), "unknown_track_ids": unknown}
 
 	# Smart playlists ----------------------------------------------------------
 
@@ -591,17 +650,15 @@ class PlayerTools:
 		return info
 
 	def update_smart_playlist(self, playlist_id: int, rules: str, auto_update: bool | None = None) -> dict[str, Any]:
-		with DATABASE_LOCK:
-			playlist = self.editable_playlist(playlist_id, smart=True)
-			if auto_update is None:
-				auto_update = "auto" in gen.tokenize(self.pctl.gen_codes[playlist_id])[0]
-			self.pctl.gen_codes[playlist_id] = self.check_rules(rules, auto_update)
-			self.remember(playlist)
-			self.pctl.notify_database_changed()
-		return self.fill(playlist)
+		def set_rules(_playlist: TauonPlaylist) -> None:
+			codes = self.pctl.gen_codes
+			auto = "auto" in gen.tokenize(codes[playlist_id])[0] if auto_update is None else auto_update
+			codes[playlist_id] = self.check_rules(rules, auto)
+
+		return self.fill(self.change_playlist(playlist_id, smart=True, change=set_rules))
 
 	def refresh_smart_playlist(self, playlist_id: int) -> dict[str, Any]:
-		return self.fill(self.editable_playlist(playlist_id, smart=True))
+		return self.fill(self.change_playlist(playlist_id, smart=True))
 
 
 def handle_message(tools: PlayerTools, version: str, message: object) -> dict[str, Any] | None:
@@ -678,8 +735,6 @@ class MCPServer:
 		self.port = port
 		self.tools = PlayerTools(tauon)
 		self.httpd: LoopbackHTTPServer | None = None
-		# Added now so that later changes never resize view_prefs while a save reads it
-		tauon.prefs.view_prefs.setdefault(PLAYLISTS_KEY, {})
 
 	@property
 	def running(self) -> bool:

@@ -97,6 +97,11 @@ class Player:
 			setattr(tauon, name, lambda name=name: getattr(t_main.Tauon, name)(tauon))
 		self.regenerated: list[str] = []
 		tauon.regenerate_playlist = self.regenerate
+		pctl.id_to_pl = lambda uid: t_main.PlayerCtl.id_to_pl(pctl, uid)
+		pctl.playlist_view_position = pctl.selected_in_playlist = 0
+		tauon.run_between_frames = lambda job: job()
+		tauon.swap_playlist_ids = lambda ids, new: t_main.Tauon.swap_playlist_ids(tauon, ids, new)
+		tauon.undo = t_main.Undo(tauon)
 		self.server = t_mcp.MCPServer(tauon, port=0)
 		self.server.poll_interval = 0.01
 		self.tools = self.server.tools
@@ -319,20 +324,79 @@ def test_update_survives_while_in_view(player: Player) -> None:
 	player.call("update_playlist", playlist_id=made, track_ids=[1])
 
 
-def test_only_own_unedited_playlists_change(player: Player) -> None:
+def test_any_playlist_can_change_and_be_undone(player: Player) -> None:
 	library = player.pctl.multi_playlist[0]
-	with pytest.raises(t_mcp.ToolError, match="wasn't made through MCP"):
-		player.call("update_playlist", playlist_id=library.uuid_int, track_ids=[1])
+	library.pre_sort_ids = [4, 3, 2, 1]
+	# The private track is kept, and repeats are allowed
+	changed = player.call("update_playlist", playlist_id=library.uuid_int, track_ids=[3, 1, 3])
+	assert library.playlist_ids == [3, 1, 3, 4]
+	assert changed["editable"]
+	# Track 2 was in no other playlist
+	assert changed["lost_from_library"] == 1
+	player.pctl.multi_playlist.append(player.tauon.pl_gen(title="Other", playlist_ids=[2]))
+	added = player.call("add_to_playlist", playlist_id=library.uuid_int, track_ids=[1, 2, 99])
+	assert library.playlist_ids == [3, 1, 3, 4, 2]
+	assert (added["added"], added["unknown_track_ids"]) == (1, [99])
 
-	made = player.playlist(player.call("create_playlist", name="Mix", track_ids=[1, 2])["playlist_id"])
-	made.locked = True
+	player.pctl.selected_in_playlist = player.pctl.playlist_view_position = 4
+	player.tauon.undo.undo()
+	assert library.playlist_ids == [3, 1, 3, 4]
+	assert player.pctl.selected_in_playlist == player.pctl.playlist_view_position == 3
+	player.tauon.undo.undo()
+	assert library.playlist_ids == [1, 2, 3, 4]
+	assert library.pre_sort_ids == [4, 3, 2, 1]
+	assert player.pctl.default_playlist is library.playlist_ids
+
+
+def test_adding_nothing_new_leaves_no_undo_step(player: Player) -> None:
+	with pytest.raises(t_mcp.ToolError, match="already"):
+		player.call("add_to_playlist", playlist_id=player.pctl.multi_playlist[0].uuid_int, track_ids=[1])
+	assert player.tauon.undo.e == []
+
+
+@pytest.mark.parametrize("tool", ["update_playlist", "add_to_playlist"])
+def test_protected_playlists_stay_as_they_are(player: Player, tool: str) -> None:
+	library, diary = player.pctl.multi_playlist
+	library.locked = True
 	with pytest.raises(t_mcp.ToolError, match="locked"):
-		player.call("update_playlist", playlist_id=made.uuid_int, track_ids=[3])
-	made.locked = False
-	made.playlist_ids.append(3)
-	with pytest.raises(t_mcp.ToolError, match="edited"):
-		player.call("update_playlist", playlist_id=made.uuid_int, track_ids=[3])
-	assert made.playlist_ids == [1, 2, 3]
+		player.call(tool, playlist_id=library.uuid_int, track_ids=[3])
+	library.locked = False
+	player.pctl.gen_codes[library.uuid_int] = 'plex"1"'
+	with pytest.raises(t_mcp.ToolError, match="tied to a server"):
+		player.call(tool, playlist_id=library.uuid_int, track_ids=[3])
+	with pytest.raises(t_mcp.ToolError, match="No playlist"):
+		player.call(tool, playlist_id=diary.uuid_int, track_ids=[3])
+	assert (library.playlist_ids, diary.playlist_ids) == ([1, 2, 3, 4], [5])
+	assert player.tauon.undo.e == []
+
+
+def test_changes_wait_for_the_main_thread_without_the_lock(player: Player) -> None:
+	"""The main thread may want DATABASE_LOCK before it gets round to the change."""
+	free: list[bool] = []
+
+	def main_thread(job: Any) -> None:
+		def run() -> None:
+			free.append(t_mcp.DATABASE_LOCK.acquire(timeout=1))
+			if free[-1]:
+				job()
+				t_mcp.DATABASE_LOCK.release()
+		thread = threading.Thread(target=run)
+		thread.start()
+		thread.join()
+
+	player.tauon.run_between_frames = main_thread
+	library = player.pctl.multi_playlist[0]
+	player.call("update_playlist", playlist_id=library.uuid_int, track_ids=[2])
+	assert free == [True]
+	assert library.playlist_ids == [2, 4]
+
+
+def test_get_playlist(player: Player) -> None:
+	library, diary = player.pctl.multi_playlist
+	got = player.call("get_playlist", playlist_id=library.uuid_int, limit=2, offset=1)
+	assert ([t["id"] for t in got["contents"]], got["tracks"]) == ([2, 3], 3)
+	with pytest.raises(t_mcp.ToolError):
+		player.call("get_playlist", playlist_id=diary.uuid_int)
 
 
 def test_smart_playlist_life(player: Player) -> None:
@@ -350,10 +414,6 @@ def test_smart_playlist_life(player: Player) -> None:
 
 	with pytest.raises(t_mcp.ToolError, match="smart playlist"):
 		player.call("update_playlist", playlist_id=made_id, track_ids=[1])
-	player.pctl.gen_codes[made_id] = "a l"
-	for tool, args in (("update_smart_playlist", {"rules": "a"}), ("refresh_smart_playlist", {})):
-		with pytest.raises(t_mcp.ToolError, match="edited"):
-			player.call(tool, playlist_id=made_id, **args)
 
 
 def test_rules_run_through_the_real_generator(player: Player) -> None:
@@ -364,7 +424,6 @@ def test_rules_run_through_the_real_generator(player: Player) -> None:
 	tauon.generator_box.active = False
 	player.pctl.get_track = player.pctl.master_library.__getitem__
 	tauon.regenerate_playlist = lambda silent, id: t_main.Tauon._regenerate_playlist(tauon, -1, silent, id)
-	player.pctl.id_to_pl = lambda uid: [p.uuid_int for p in player.pctl.multi_playlist].index(uid)
 
 	made = player.call("create_smart_playlist", name="Loved", rules="a l")
 	assert player.playlist(made["playlist_id"]).playlist_ids == [1]
@@ -375,11 +434,26 @@ def test_rules_run_through_the_real_generator(player: Player) -> None:
 	assert empty["note"] == "The rules match no tracks."
 
 
-def test_user_smart_playlist_is_left_alone(player: Player) -> None:
+def test_user_smart_playlist_can_change_and_be_undone(player: Player) -> None:
 	library = player.pctl.multi_playlist[0]
 	player.pctl.gen_codes[library.uuid_int] = "a l"
-	with pytest.raises(t_mcp.ToolError, match="wasn't made"):
-		player.call("refresh_smart_playlist", playlist_id=library.uuid_int)
+	with pytest.raises(t_mcp.ToolError):
+		player.call("update_smart_playlist", playlist_id=library.uuid_int, rules="wibble")
+	assert player.tauon.undo.e == []
+	player.call("update_smart_playlist", playlist_id=library.uuid_int, rules="a st")
+	assert player.pctl.gen_codes[library.uuid_int] == "a st"
+	player.tauon.undo.undo()
+	assert player.pctl.gen_codes[library.uuid_int] == "a l"
+	assert library.playlist_ids == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("code", ['jelly"x"', "self st"])
+def test_tied_smart_playlists_are_left_alone(player: Player, code: str) -> None:
+	library = player.pctl.multi_playlist[0]
+	player.pctl.gen_codes[library.uuid_int] = code
+	for tool, args in (("update_smart_playlist", {"rules": "a"}), ("refresh_smart_playlist", {})):
+		with pytest.raises(t_mcp.ToolError, match="tied"):
+			player.call(tool, playlist_id=library.uuid_int, **args)
 	assert player.regenerated == []
 
 
@@ -399,13 +473,6 @@ def test_refresh_waits_its_turn(player: Player, monkeypatch: pytest.MonkeyPatch)
 	made = player.call("create_smart_playlist", name="X", rules="a")
 	assert player.regenerated == []
 	assert player.tauon.gui.regen_queue == [made["playlist_id"]]
-
-
-def test_forgets_deleted_playlists(player: Player) -> None:
-	first = player.call("create_playlist", name="A", track_ids=[1])["playlist_id"]
-	player.pctl.multi_playlist.remove(player.playlist(first))
-	second = player.call("create_playlist", name="B", track_ids=[1])["playlist_id"]
-	assert set(player.tauon.prefs.view_prefs[t_mcp.PLAYLISTS_KEY]) == {second}
 
 
 # Rules reference --------------------------------------------------------------

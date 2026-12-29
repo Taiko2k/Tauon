@@ -40033,7 +40033,7 @@ class Over:
 
 		mcp_enabled = rows.switch(
 			tauon.toggle_mcp, _("Enable MCP server"),
-			_("Lets AI assistants on this computer search the library, make playlists and control playback. "
+			_("Lets AI assistants on this computer search the library, make and change playlists, and control playback. "
 			"Track details may be sent to the assistant's provider."),
 			keywords="ai llm claude chatgpt agent model context protocol")
 		if mcp_enabled:
@@ -59811,7 +59811,8 @@ class Undo:
 			tuple[str, TrackClass, StarRecord | None, int, TrackClass, StarRecord | None, int] |
 			tuple[str, list[int]] |
 			tuple[str, int, list[tuple[int, int]]] |
-			tuple[str, int, list[int], list[int]]
+			tuple[str, int, list[int], list[int]] |
+			tuple[str, int, list[int], list[int], str | None]
 			] = []
 
 	def undo(self) -> None:
@@ -59861,6 +59862,35 @@ class Undo:
 			self.reload_albums()
 			self.tree_view_box.clear_target_pl(i)
 			self.pctl.notify_database_changed()
+		elif job[0] == "contents":
+			_job, uid, ids, pre_sort_ids, code = job
+			i = self.pctl.id_to_pl(uid)
+			if i is None:
+				logging.info("No matching playlist ID to restore contents to")
+				return
+
+			self.pctl.switch_playlist(i)
+			playlist = self.pctl.multi_playlist[i]
+			# Tracks may have left the library since
+			playlist.playlist_ids[:] = [t for t in ids if t in self.pctl.master_library]
+			playlist.pre_sort_ids = pre_sort_ids
+			# The restored list may be shorter
+			last = max(len(playlist.playlist_ids) - 1, 0)
+			self.pctl.playlist_view_position = min(self.pctl.playlist_view_position, last)
+			self.pctl.selected_in_playlist = min(self.pctl.selected_in_playlist, last)
+			self.gui.shift_selection = []
+			if i == self.pctl.active_playlist_playing:
+				track = self.pctl.playing_object()
+				self.pctl.playlist_playing_position = playlist.playlist_ids.index(track.index) \
+					if track and track.index in playlist.playlist_ids else -1
+			if code is None:
+				self.pctl.gen_codes.pop(uid, None)
+			else:
+				self.pctl.gen_codes[uid] = code
+			self.pctl.shuffle_pools.pop(uid, None)
+			self.reload_albums()
+			self.tree_view_box.clear_target_pl(i)
+			self.pctl.notify_database_changed()
 		elif job[0] == "ptt":
 			j, fr, fr_s, fr_scr, to, to_s, to_scr = job
 			for track, star in ((fr, fr_s), (to, to_s)):
@@ -59883,6 +59913,11 @@ class Undo:
 	def bk_order(self, pl_index: int) -> None:
 		playlist = self.pctl.multi_playlist[pl_index]
 		self.e.append(("order", playlist.uuid_int, playlist.playlist_ids[:], playlist.pre_sort_ids[:]))
+
+	def contents_of(self, playlist: TauonPlaylist) -> tuple[str, int, list[int], list[int], str | None]:
+		"""An undo step that puts back a playlist's tracks and smart playlist rules as they are now."""
+		uid = playlist.uuid_int
+		return "contents", uid, playlist.playlist_ids[:], playlist.pre_sort_ids[:], self.pctl.gen_codes.get(uid)
 
 	def bk_playtime_transfer(self, fr: TrackClass, fr_s: StarRecord | None, fr_scr: int, to: TrackClass, to_s: StarRecord | None, to_scr: int) -> None:
 		self.e.append(("ptt", fr, fr_s, fr_scr, to, to_s, to_scr))
