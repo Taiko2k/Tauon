@@ -40,6 +40,8 @@
 
 For macOS DMG see the [releases](https://github.com/Taiko2k/TauonMusicBox/releases) page.
 
+It is also installable via Homebrew: `brew install --cask tauon`
+
 ### Windows
 
 For Windows installer see the [releases](https://github.com/Taiko2k/TauonMusicBox/releases) page.

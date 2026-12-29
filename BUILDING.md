@@ -105,7 +105,9 @@ dependencies.
 data in `user-data` next to it. Installer builds must not include it. The
 launcher moves data left in `_internal/user-data` by older (PyInstaller)
 portable builds there on first launch, and still honours their
-`_internal/portable` marker.
+`_internal/portable` marker. On Linux the marker is ignored in system locations
+such as `/usr`, where an unrelated program may be called `portable`, and in
+`/opt` unless the folder is writable.
 
 Bundles are per-architecture: CI builds macOS arm64, Windows x86-64, and Linux
 x86-64 and arm64. A Linux bundle runs only on hosts with at least the build

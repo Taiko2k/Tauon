@@ -1059,27 +1059,35 @@ def split_title_brackets(title: str) -> list[tuple[str, bool]]:
 	Only the top-level bracket groups that end the title are bracketed runs
 	("Song (Live) [Remastered]"); one in the middle ("Song (feat. X) Remix")
 	or opening it ("(I Can't Get No) Satisfaction") stays part of the title.
-	An unclosed group runs to the end."""
-	runs: list[tuple[str, bool]] = []
-	depth = 0
-	start = 0
-	dim = False
+	Unpaired brackets are plain text."""
+	groups: list[tuple[int, int]] = []  # Top-level (start, end) of closed groups
+	opened: list[tuple[int, int]] = []  # (position, bracket type) still waiting to close
 	for i, ch in enumerate(title):
 		if ch in _TITLE_OPEN:
-			if depth == 0 and title[:i].strip():
-				if i > start:
-					runs.append((title[start:i], False))
-				start = i
-				dim = True
-			depth += 1
-		elif ch in _TITLE_CLOSE and depth:
-			depth -= 1
-			if depth == 0 and dim:
-				runs.append((title[start:i + 1], True))
-				start = i + 1
-				dim = False
+			opened.append((i, _TITLE_OPEN.index(ch)))
+		elif ch in _TITLE_CLOSE:
+			kind = _TITLE_CLOSE.index(ch)
+			match = next((n for n in range(len(opened) - 1, -1, -1) if opened[n][1] == kind), None)
+			if match is None:
+				continue
+			begin = opened[match][0]
+			del opened[match:]
+			# This group swallows any closed inside it
+			while groups and groups[-1][0] > begin:
+				groups.pop()
+			groups.append((begin, i + 1))
+
+	runs: list[tuple[str, bool]] = []
+	start = 0
+	for begin, end in groups:
+		if not title[:begin].strip():
+			continue
+		if begin > start:
+			runs.append((title[start:begin], False))
+		runs.append((title[begin:end], True))
+		start = end
 	if start < len(title):
-		runs.append((title[start:], dim))
+		runs.append((title[start:], False))
 	# Keep the trailing groups (and the spaces between them) dimmed
 	k = len(runs)
 	while k > 0 and (runs[k - 1][1] or not runs[k - 1][0].strip()):
@@ -1577,8 +1585,50 @@ def get_artist_strip_feat(track_object: TrackClass) -> str:
 	return artist_name
 
 
+def _artist_credit(text: str, names: list[str] | None) -> str:
+	"""An artist field as tagged, or the first name when it's only a joined list like "A; B"."""
+	if not text:
+		return names[0] if names else ""
+	for separator in (";", "·", "•", " / ", "|", "\\") if names else ():
+		pieces = [piece.strip() for piece in text.split(separator)]
+		if len(pieces) > 1 and all(piece in names for piece in pieces):
+			return pieces[0]
+	return text
+
+
+def get_scrobble_artist(track: TrackClass, prefer_album_artist: bool) -> str:
+	"""The one artist name to scrobble a track under: the track artist as tagged, or the album artist if preferred.
+
+	A various artists album always goes by its track artists.
+	"""
+	artist = _artist_credit(track.artist, track.artists)
+	album_artist = _artist_credit(track.album_artist, getattr(track, "album_artists", None))
+	if album_artist.lower() in ("va", "various", "various artists"):
+		album_artist = ""
+	return album_artist or artist if prefer_album_artist else artist or album_artist
+
+
+_REMASTERED = (
+	r"(?:(?:\d{4}|digital(?:ly)?|version|edition)\s+(?:-\s+)?)*remaster(?:ed)?"
+	r"(?:\s+(?:in\s+)?(?:\d{4}|version|edition))*")
+_REMASTERED_SUFFIX = re.compile(
+	rf"(?:\s*[(\[]\s*{_REMASTERED}\s*[)\]]|\s+[-\u2013\u2014/]\s+{_REMASTERED})\s*$", re.IGNORECASE)
+
+
+def strip_remastered(text: str) -> str:
+	"""A title without a trailing "(Remastered)", "[2011 Remaster]" or " - Remastered 2009"."""
+	if "remaster" not in text.lower():
+		return text
+	return _REMASTERED_SUFFIX.sub("", text).rstrip() or text
+
+
+def get_scrobble_title(title: str, strip: bool) -> str:
+	"""A track or album title as it's scrobbled."""
+	return strip_remastered(title) if strip else title
+
+
 def lastfm_artist_names(track_object: TrackClass) -> list[str]:
-	"""Artist names a last.fm entry for this track may be filed under, scrobble artist first."""
+	"""Artist names a last.fm entry for this track may be filed under."""
 	names: list[str] = []
 	for name in (get_artist_strip_feat(track_object), track_object.artist, *(track_object.artists or ())):
 		if name and name not in names:
@@ -1621,10 +1671,12 @@ def apply_scrobble_counts(
 	tracks: Iterable[TrackClass],
 	counts: dict[tuple[str, str], int],
 	artist_names: Callable[[TrackClass], Iterable[str]],
+	strip: bool = False,
 ) -> int:
 	"""Set lfm_scrobbles from lowercased (artist, title) play counts.
 
-	A track's count is the sum over every distinct name artist_names gives it.
+	A track's count is the sum over every distinct name artist_names gives it. With strip, plays
+	scrobbled without its "(Remastered)" count too.
 	Tracks with no match keep their old value. Returns how many were updated.
 	"""
 	if not counts:
@@ -1632,11 +1684,11 @@ def apply_scrobble_counts(
 	titles = {title for _artist, title in counts}
 	updated = 0
 	for track in tracks:
-		title = track.title.lower()
-		if title not in titles:
+		found = {title.lower() for title in (track.title, get_scrobble_title(track.title, strip))} & titles
+		if not found:
 			continue
 		names = {name.lower() for name in artist_names(track) if name}
-		total = sum(counts.get((name, title), 0) for name in names)
+		total = sum(counts.get((name, title), 0) for name in names for title in found)
 		if total:
 			track.lfm_scrobbles = total
 			updated += 1

@@ -5,6 +5,7 @@ from collections.abc import Callable
 import mutagen
 import pytest
 from mutagen.apev2 import APEv2
+from mutagen.asf import ASFDWordAttribute, ASFTags
 from mutagen.id3 import ID3, POPM, TCON, TDAT, TIME, TYER
 from mutagen.mp4 import MP4FreeForm
 
@@ -248,3 +249,43 @@ def test_reverting_secondary_year_alias_restores_main_date_edit(make_audio: Call
 	session.rollback_field(year)
 	assert not session.changed
 	assert session.common_main("originaldate") == "1999"
+
+
+@pytest.mark.parametrize("extension", ["mp3", "wav", "aiff", "flac", "ogg", "opus", "wv"])
+@pytest.mark.parametrize("disc", ["A", "B/2", "Side 1"])
+def test_discs_can_be_lettered(make_audio: Callable, extension: str, disc: str) -> None:
+	path = make_audio(extension)
+	session = TagEditSession([str(path)])
+	session.main_changes = {"discnumber": disc}
+	assert session.write() == 1
+	assert TagDocument(path).main_value("discnumber") == disc
+
+
+def test_mp4_discs_must_be_numbers(make_audio: Callable) -> None:
+	paths = [make_audio("flac"), make_audio("m4a")]
+	before = [path.read_bytes() for path in paths]
+	session = TagEditSession(list(map(str, paths)))
+	session.main_changes = {"discnumber": "A"}
+	with pytest.raises(ValueError, match="MP4 disc numbers"):
+		session.write()
+	assert [path.read_bytes() for path in paths] == before
+
+
+@pytest.mark.parametrize(("field", "value"), [
+	("tracknumber", "A"), ("tracknumber", "70000"), ("discnumber", "70000"), ("discnumber", " "),
+	("discnumber", "A/B"), ("discnumber", "A/"), ("discnumber", "/2"), ("discnumber", "1/2/3"),
+])
+def test_bad_track_and_disc_numbers_are_refused(make_audio: Callable, field: str, value: str) -> None:
+	doc = TagDocument(make_audio("flac"))
+	with pytest.raises(ValueError, match="numbers must be"):
+		doc.set_main(field, value)
+
+
+@pytest.mark.parametrize("disc", ["A", "A/2"])
+def test_asf_integer_disc_becomes_text(disc: str) -> None:
+	doc = object.__new__(TagDocument)
+	doc.family = "ASF"
+	doc.tags = ASFTags()
+	doc.tags["WM/PartOfSet"] = [ASFDWordAttribute(1)]
+	doc.set_main("discnumber", disc)
+	assert list(map(str, doc.tags["WM/PartOfSet"])) == [disc]

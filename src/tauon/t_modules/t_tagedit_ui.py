@@ -29,7 +29,15 @@ from tauon.t_modules.t_musicbrainz_lookup import (
 	stage_album,
 )
 from tauon.t_modules.t_rgscan import Measurement, ScanCancelledError, ScanError, measure_all, replaygain_entries
-from tauon.t_modules.t_tagedit import ARTWORK_TYPES, MAIN_FIELDS, VALUE_FIELDS, TagChanges, TagEditSession, TagEntry
+from tauon.t_modules.t_tagedit import (
+	ARTWORK_TYPES,
+	MAIN_FIELDS,
+	SPLIT_FIELDS,
+	VALUE_FIELDS,
+	TagChanges,
+	TagEditSession,
+	TagEntry,
+)
 
 if TYPE_CHECKING:
 	from tauon.t_modules.t_main import Menu, Tauon, TrackClass
@@ -70,7 +78,7 @@ class TransEditBox:
 			box.tap_to_type = True  # title is focused on open: no on-screen keyboard until tapped
 		self.auto_slashes = getattr(getattr(tauon, "prefs", None), "tag_editor_auto_slashes", True)
 		for field in VALUE_FIELDS:
-			self.boxes[field].auto_slash_conversion = self.auto_slashes
+			self.boxes[field].auto_slash_conversion = self.auto_slashes and field in SPLIT_FIELDS
 		self.loading = False
 		self.load_cancel = threading.Event()
 		self.load_lock = threading.Lock()
@@ -1230,7 +1238,7 @@ class TransEditBox:
 
 	def toggle_auto_slashes(self) -> None:
 		self.auto_slashes = not self.auto_slashes
-		for field in VALUE_FIELDS:
+		for field in SPLIT_FIELDS:
 			box = self.boxes[field]
 			box.normalize_input()
 			box.auto_slash_conversion = self.auto_slashes
@@ -1863,9 +1871,9 @@ class TransEditBox:
 		control_width = 0
 		if self._field_edited(field):
 			control_width += round(25 * scale)
-			if self._rollback_button(x + width - round((49 if field in VALUE_FIELDS else 23) * scale), y):
+			if self._rollback_button(x + width - round((49 if field in SPLIT_FIELDS else 23) * scale), y):
 				self._rollback_field(field, main=True)
-		if field in VALUE_FIELDS:
+		if field in SPLIT_FIELDS:
 			control_width += round(24 * scale)
 			if self.draw.button(
 				"/",
@@ -2420,7 +2428,7 @@ class TransEditBox:
 		y += input_height + round(5 * scale)
 		self.ddt.text(
 			(x, y),
-			_("<tn> track number, <artist>, <albumartist>, <title>, <album>, <date>, <genre>, <ext>"),
+			_("<tn> track number, <disc>, <artist>, <albumartist>, <title>, <album>, <date>, <genre>, <ext>"),
 			self.label_colour, 11, max_w=width, bg=bg)
 		y += round(26 * scale)
 

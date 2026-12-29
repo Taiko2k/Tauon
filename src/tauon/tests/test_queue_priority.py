@@ -68,6 +68,27 @@ def test_queue_add_actions_prioritize_manual_items_and_show_correct_toast(action
 	assert pctl.force_queue[0].type == (QueueType.ALBUM if action == "album" else QueueType.TRACK)
 
 
+@pytest.mark.parametrize("matched", [21, 25, 30])
+def test_album_search_result_queues_from_first_track(matched: int) -> None:
+	tauon = make_tauon()
+	pctl = tauon.pctl
+	pctl.force_queue.clear()
+	playlist = pctl.multi_playlist[0].playlist_ids
+	for track_id in playlist:
+		pctl.master_library[track_id].parent_folder_path = "/music/other"
+	for track_id in range(21, 31):
+		# A disc set counts as one album
+		pctl.master_library[track_id].parent_folder_path = f"/music/album/CD{1 if track_id < 26 else 2}"
+	search = SearchOverlay.__new__(SearchOverlay)
+	search.pctl = pctl
+	search.tauon = tauon
+	search.prefs = tauon.prefs
+	search.queue_album_result(matched, 100)
+	item = pctl.force_queue[0]
+	assert item.type == QueueType.ALBUM
+	assert (item.track_id, item.position) == (21, playlist.index(21))
+
+
 def test_multiple_manual_additions_preserve_selection_order_and_play_before_auto_items() -> None:
 	tauon = make_tauon()
 	pctl = tauon.pctl

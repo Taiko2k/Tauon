@@ -84,7 +84,7 @@ def make_track_end(pctl: PlayerCtl) -> PlayerCtl:
 	pctl.lfm_scrobbler = SimpleNamespace(a_sc=False, start_queue=Mock())
 	pctl.multi_playlist[0].persist_time_positioning = False
 	for track in pctl.master_library.values():
-		track.is_network = False
+		track.is_network = track.is_cue = track.is_embed_cue = False
 	pctl.commit = None
 	pctl.ab_repeat_a = pctl.ab_repeat_b = -1
 	pctl.playing_length = 100
@@ -108,3 +108,88 @@ def test_stop_after_album_still_stops_where_the_album_loops() -> None:
 	assert pctl.stop_mode == StopMode.OFF
 	assert playing(pctl) == 6
 	assert pctl.playing_state == PlayingState.PLAYING
+
+
+def join_discs(pctl: PlayerCtl) -> PlayerCtl:
+	"""Make the first two folders CD1 and CD2 of one album."""
+	for track_id in (1, 2, 3, 4, 5, 6):
+		track = pctl.master_library[track_id]
+		track.parent_folder_path = "/music/Set/CD1" if track_id < 4 else "/music/Set/CD2"
+		track.album = "Set"
+	return pctl
+
+
+@pytest.mark.parametrize(("start", "following", "previous"), [(3, 4, 2), (6, 1, 5), (1, 2, 6), (7, 7, 7)])
+def test_a_disc_set_repeats_as_one_album(start: int, following: int, previous: int) -> None:
+	pctl = join_discs(repeat_album(playing=start))
+	pctl.advance()
+	assert playing(pctl) == following
+	pctl = join_discs(repeat_album(playing=start))
+	pctl.back()
+	assert playing(pctl) == previous
+
+
+def test_discs_named_in_the_album_tag_repeat_as_one_album() -> None:
+	pctl = repeat_album(playing=6)
+	for track_id in (1, 2, 3, 4, 5, 6):
+		pctl.master_library[track_id].album = "Set (Disc 1)" if track_id < 4 else "Set (Disc 2)"
+	pctl.advance()
+	assert playing(pctl) == 1
+
+
+def test_same_named_editions_do_not_join() -> None:
+	pctl = repeat_album(playing=6)
+	for track_id in (1, 2, 3, 4, 5, 6):
+		pctl.master_library[track_id].album = "Set"
+	pctl.advance()
+	assert playing(pctl) == 4
+
+
+@pytest.mark.parametrize("true_shuffle", [True, False])
+def test_shuffled_repeat_covers_every_disc_and_nothing_else(true_shuffle: bool) -> None:
+	pctl = join_discs(repeat_album(playing=1))
+	pctl.random_mode = True
+	pctl.prefs.true_shuffle = true_shuffle
+	played = set()
+	for _ in range(12 if true_shuffle else 200):
+		pctl.advance()
+		played.add(playing(pctl))
+	assert played == {1, 2, 3, 4, 5, 6}
+
+
+@pytest.mark.parametrize("mode", [StopMode.ALBUM, StopMode.ALBUM_PERSIST])
+@pytest.mark.parametrize(("start", "stops"), [(3, False), (6, True)])
+def test_stop_after_album_waits_for_the_last_disc(mode: StopMode, start: int, stops: bool) -> None:
+	pctl = make_track_end(join_discs(repeat_album(playing=start, repeat=False)))
+	pctl.stop_mode = mode
+	pctl.stop = Mock()
+	pctl.start_commit = Mock()
+	pctl.test_progress()
+	assert pctl.stop.called == stops
+	if not stops:
+		pctl.start_commit.assert_called_once_with(4)
+
+
+@pytest.mark.parametrize("mode", [StopMode.ALBUM, StopMode.ALBUM_PERSIST])
+def test_stop_after_album_still_splits_a_mixed_folder_by_album_name(mode: StopMode) -> None:
+	pctl = make_track_end(repeat_album(playing=5, repeat=False))
+	pctl.master_library[6].album = "Another"
+	pctl.stop_mode = mode
+	pctl.stop = Mock()
+	pctl.test_progress()
+	pctl.stop.assert_called_once()
+
+
+def test_album_shuffle_plays_a_disc_set_through() -> None:
+	pctl = join_discs(repeat_album(playing=3, repeat=False))
+	pctl.random_mode = pctl.album_shuffle_mode = True
+	pctl.advance()
+	assert playing(pctl) == 4
+
+
+def test_album_shuffle_never_starts_at_a_later_disc() -> None:
+	for _ in range(30):
+		pctl = join_discs(repeat_album([*ALBUMS, [8]], playing=7, repeat=False))
+		pctl.random_mode = pctl.album_shuffle_mode = True
+		pctl.advance()
+		assert playing(pctl) in (1, 8)

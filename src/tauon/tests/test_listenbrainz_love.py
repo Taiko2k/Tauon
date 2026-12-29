@@ -9,7 +9,8 @@ from tauon.t_modules import t_main
 
 
 def make_lb(url: str = "") -> t_main.ListenBrainz:
-	prefs = SimpleNamespace(enable_lb=True, lb_token="tok", listenbrainz_url=url)
+	prefs = SimpleNamespace(
+		enable_lb=True, lb_token="tok", listenbrainz_url=url, scrobble_album_artist=False, scrobble_strip_remastered=False)
 	tauon = SimpleNamespace(bag=None, prefs=prefs, t_title="Tauon", n_version="1", show_message=Mock())
 	return t_main.ListenBrainz(tauon)
 

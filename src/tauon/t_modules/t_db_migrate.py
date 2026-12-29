@@ -379,4 +379,30 @@ def database_migrate(
 		# the tracks; the save after migrating writes the new name.
 		logging.info("Updating database to version 85")
 
+	if db_version <= 85:  # noqa: PLR2004
+		logging.info("Updating database to version 86")
+		# Add the new edit-tags shortcut, unless the user has bound its keys or the function
+		keymap_file = config_directory / "input.txt"
+		if install_directory != config_directory and keymap_file.is_file():
+			try:
+				lines = keymap_file.read_text(encoding="utf_8").splitlines()
+				binds = [line.lower().split() for line in lines if line.strip() and line[0] not in " #"]
+				taken = any(
+					bind[0] == "edit-tags" or (bind[1:2] == ["t"] and set(bind[2:]) == {"ctrl", "shift"})
+					for bind in binds
+				)
+				if not taken:
+					keymap_file.write_text("\n".join([*lines, "edit-tags T Ctrl Shift"]) + "\n", encoding="utf_8")
+					gui.keymaps.maps.clear()
+					gui.keymaps.load()
+			except Exception:
+				logging.exception("Failed to add the edit-tags binding to input.txt")
+
+	if db_version <= 86:  # noqa: PLR2004
+		logging.info("Updating database to version 87")
+		# Tracks with no separator in their folder path were saved without a folder name
+		for track in master_library.values():
+			if track.parent_folder_name is None:
+				track.parent_folder_name = track.parent_folder_path
+
 	return master_library, multi_playlist, p_force_queue, theme, prefs, gui, gen_codes, radio_playlists
