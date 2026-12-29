@@ -103,6 +103,21 @@
 
   <releases>
 
+    <release version="15.3.0" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Added built-in MCP server for AI assistants</li>
+          <li>Added settings to scrobble the album artist and leave out remastered tags</li>
+          <li>Added edit tags shortcut</li>
+          <li>Added support for lettered disc numbers</li>
+          <li>Scrobbles now use the track artist as tagged</li>
+          <li>Repeat album, stop after album and album shuffle now treat a disc set as one album</li>
+          <li>Fixed possible crashes when smart playlists update or the database is cleaned</li>
+          <li>Fixed crash on tracks without a folder name</li>
+        </ul>
+      </description>
+    </release>
+
     <release version="15.2.0" date="2026-12-18">
       <description>
         <ul>

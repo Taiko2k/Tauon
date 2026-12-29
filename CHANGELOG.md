@@ -2,6 +2,17 @@
 Changelog
 ---------
 
+### v15.3.0
+
+ - Added built-in MCP server for AI assistants
+ - Added settings to scrobble the album artist and leave out remastered tags
+ - Added edit tags shortcut
+ - Added support for lettered disc numbers
+ - Scrobbles now use the track artist as tagged
+ - Repeat album, stop after album and album shuffle now treat a disc set as one album
+ - Fixed possible crashes when smart playlists update or the database is cleaned
+ - Fixed crash on tracks without a folder name
+
 ### v15.2.0
 
  - Audio format is now detected from file contents rather than the extension
