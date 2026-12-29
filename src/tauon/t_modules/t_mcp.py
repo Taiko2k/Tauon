@@ -55,7 +55,8 @@ INVALID_PARAMS = -32602
 INSTRUCTIONS = (
 	"Controls the Tauon music player and searches its local library. Find tracks with search_library, then pass their "
 	"ids to create_playlist or add_to_playlist. Prefer create_smart_playlist when the request can be written as rules. "
-	"To play something already in the library use play_track, rather than making a playlist for it. "
+	"To play something already in the library use play_track, or add_to_queue to leave the current track playing, "
+	"rather than making a playlist for it. "
 	"Existing playlists may be the user's own work: only change one they asked you to change, and read it with "
 	"get_playlist before replacing its tracks. Only delete a playlist the user asked you to delete. Changes can be undone in Tauon with Ctrl+Z until it is closed."
 )
@@ -190,6 +191,16 @@ class PlayerTools:
 						"description": "Row in the playlist, counting from 1, as get_playlist gives it"},
 				},
 				(), self.play_track),
+			Tool(
+				"add_to_queue",
+				"Queue tracks to play after the current one, without interrupting it. Doesn't start playback if stopped.",
+				{
+					"track_ids": track_ids,
+					"next": {
+						"type": "boolean",
+						"description": "Put them ahead of what is already queued. Default false, which adds them after it"},
+				},
+				("track_ids",), self.add_to_queue),
 			Tool(
 				"set_playback_modes",
 				"Set shuffle and repeat. Leave out a mode to keep it as it is.",
@@ -539,6 +550,31 @@ class PlayerTools:
 				"position": row + 1}
 
 		return self.between_frames(play)
+
+	def add_to_queue(self, track_ids: list[int], next: bool = False) -> dict[str, Any]:  # noqa: A002
+		from tauon.t_modules.t_main import MenuTrackRef  # noqa: PLC0415  # Circular at import time
+
+		self.refuse_lockdown()
+		known, unknown = self.known_ids(track_ids, repeats=True)
+
+		def add() -> None:
+			refs = []
+			for track_id in known:
+				playlist = self.playlist_with(track_id)
+				refs.append(MenuTrackRef(track_id, playlist.playlist_ids.index(track_id), playlist.uuid_int))
+			if next:
+				# Each goes to the front, so the last one in ends up first
+				for ref in reversed(refs):
+					self.tauon.add_to_queue_next(ref)
+			else:
+				for ref in refs:
+					self.tauon.add_to_queue(ref)
+
+		self.between_frames(add)
+		state = self.get_state()
+		return {
+			"added": len(known), "unknown_track_ids": unknown, "state": state["state"],
+			"queue_length": state["queue_length"], "queue": state["queue"]}
 
 	def playable(self, track_id: int) -> bool:
 		track = self.pctl.master_library.get(track_id)

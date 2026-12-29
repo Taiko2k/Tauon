@@ -85,12 +85,16 @@ class Player:
 		pctl.try_reload_playlist_from_file = MagicMock()
 		tauon.prefs = SimpleNamespace(
 			mcp_token=TOKEN, view_prefs={}, shuffle_lock=False, always_auto_update_playlists=False, album_mode=False,
-			auto_goto_playing=False)
+			auto_goto_playing=False, stop_end_queue=False)
 		pctl.prefs = tauon.prefs
 		tauon.gui.radio_view = False
 		tauon.gui.showcase_mode = False
 		tauon.gui.rename_playlist_box = False
 		tauon.gui.gallery_positions = {}
+		pctl.queue_priority_position = lambda: t_main.PlayerCtl.queue_priority_position(pctl)
+		pctl.add_to_queue = lambda item: t_main.PlayerCtl.add_to_queue(pctl, item)
+		tauon.add_to_queue = lambda ref: t_main.Tauon.add_to_queue(tauon, ref)
+		tauon.add_to_queue_next = lambda ref: t_main.Tauon.add_to_queue_next(tauon, ref)
 		pctl.delete_playlist = lambda index, **kw: t_main.PlayerCtl.delete_playlist(pctl, index, **kw)
 		pctl.delete_playlist_force = lambda index: t_main.PlayerCtl.delete_playlist_force(pctl, index)
 		tauon.pl_is_locked = lambda index: pctl.multi_playlist[index].locked
@@ -363,6 +367,31 @@ def test_play_track_refusals(player: Player) -> None:
 	with pytest.raises(t_mcp.ToolError, match="Lockdown"):
 		player.call("play_track", track_id=1)
 	player.pctl.jump.assert_not_called()
+
+
+def test_add_to_queue(player: Player) -> None:
+	queue = player.pctl.force_queue
+	result = player.call("add_to_queue", track_ids=[1, 2, 99])
+	assert (result["added"], result["unknown_track_ids"], result["state"]) == (2, [99], "stopped")
+	assert [t["id"] for t in result["queue"]] == [1, 2]
+	assert (queue[1].position, queue[1].playlist_id) == (1, player.pctl.multi_playlist[0].uuid_int)
+	# Later additions go after these but ahead of automatic ones
+	queue.append(t_main.queue_item_gen(3, 2, queue[0].playlist_id, auto_queued=True))
+	player.call("add_to_queue", track_ids=[3])
+	assert [i.track_id for i in queue] == [1, 2, 3, 3]
+	assert [i.auto_queued for i in queue] == [False, False, False, True]
+	player.call("add_to_queue", track_ids=[2, 1], next=True)
+	assert [i.track_id for i in queue] == [2, 1, 1, 2, 3, 3]
+	player.pctl.jump.assert_not_called()
+
+
+def test_add_to_queue_refusals(player: Player) -> None:
+	with pytest.raises(t_mcp.ToolError, match="None of those"):
+		player.call("add_to_queue", track_ids=[4, 5, 99])
+	player.tauon.prefs.shuffle_lock = True
+	with pytest.raises(t_mcp.ToolError, match="Lockdown"):
+		player.call("add_to_queue", track_ids=[1])
+	assert player.pctl.force_queue == []
 
 
 def test_update_survives_while_in_view(player: Player) -> None:
