@@ -27,13 +27,15 @@ from tauon.t_modules.t_playlist_folders import PlaylistFolders
 
 
 class Track:
-	__slots__ = ("fullpath", "genres", "index", "title")
+	__slots__ = ("fullpath", "genres", "index", "parent_folder_name", "parent_folder_path", "title")
 
 	def __init__(self, index: int) -> None:
 		self.index = index
 		self.title = f"Track {index}"
 		self.genres = ["Rock"]
 		self.fullpath = "/unavailable/track.flac"
+		self.parent_folder_path = "/unavailable"
+		self.parent_folder_name = "unavailable"
 
 
 @dataclass
@@ -206,37 +208,47 @@ def test_repair_handles_empty_library_and_empty_expanded_album() -> None:
 	assert pctl.selected_in_playlist == -1
 
 
+def migrate(tmp_path: Path, pctl: SimpleNamespace, version: int) -> None:
+	database_migrate(
+		tauon=SimpleNamespace(pctl=pctl),
+		db_version=version,
+		master_library=pctl.master_library,
+		legacy_track_misc={},
+		install_mode=False,
+		multi_playlist=pctl.multi_playlist,
+		a_cache_dir="",
+		cache_directory=tmp_path,
+		config_directory=tmp_path,
+		install_directory=tmp_path,
+		user_directory=tmp_path,
+		gui=SimpleNamespace(),
+		gen_codes={},
+		prefs=pctl.prefs,
+		radio_playlists=[],
+		theme=0,
+		p_force_queue=pctl.force_queue,
+	)
+
+
 def test_migration_repairs_v79_and_leaves_v80_alone(tmp_path: Path) -> None:
 	pctl = make_player()
 	del pctl.master_library[2]
-	tauon = SimpleNamespace(pctl=pctl)
-
-	def migrate(version: int) -> None:
-		database_migrate(
-			tauon=tauon,
-			db_version=version,
-			master_library=pctl.master_library,
-			legacy_track_misc={},
-			install_mode=False,
-			multi_playlist=pctl.multi_playlist,
-			a_cache_dir="",
-			cache_directory=tmp_path,
-			config_directory=tmp_path,
-			install_directory=tmp_path,
-			user_directory=tmp_path,
-			gui=SimpleNamespace(),
-			gen_codes={},
-			prefs=pctl.prefs,
-			radio_playlists=[],
-			theme=0,
-			p_force_queue=pctl.force_queue,
-		)
-
-	migrate(79)
+	migrate(tmp_path, pctl, 79)
 	assert pctl.default_playlist == [1, 1, 3]
 	pctl.default_playlist.append(999)
-	migrate(80)
+	migrate(tmp_path, pctl, 80)
 	assert pctl.default_playlist[-1] == 999
+
+
+@pytest.mark.parametrize("version", [85, 86])
+def test_v87_fills_in_missing_folder_names(tmp_path: Path, version: int) -> None:
+	pctl = make_player()
+	for track_id, folder in ((1, "."), (2, "Music")):
+		track = pctl.master_library[track_id]
+		track.parent_folder_path = folder
+		track.parent_folder_name = None
+	migrate(tmp_path, pctl, version)
+	assert [pctl.master_library[i].parent_folder_name for i in (1, 2, 3)] == [".", "Music", "unavailable"]
 
 
 def test_recovery_backups_preserve_both_original_files(tmp_path: Path) -> None:
@@ -400,6 +412,20 @@ def test_track_formats_load_across_the_v85_rename(tmp_path: Path, version: int, 
 	(tmp_path / "state.p").write_bytes(pickle.dumps(state))
 	library = run_state_loader(tmp_path, latest_db_version=85)["bag"].master_library
 	assert [library[index].format for index in (1, 2)] == ["JELY", "FLAC"]
+
+
+@pytest.mark.parametrize(("path", "name"), [
+	("./song.mp3", "."),
+	("Music/song.mp3", "Music"),
+	("song.mp3", ""),
+	("/home/me/Music/song.mp3", "Music"),
+	("Artist\\Album\\song.mp3", "Album"),
+	("/song.mp3", "/"),
+])
+def test_set_path_always_gives_a_folder_name(path: str, name: str) -> None:
+	track = t_main.TrackClass()
+	t_main.set_path(track, path)
+	assert track.parent_folder_name == name
 
 
 def test_failed_loads_cannot_repair_or_overwrite_state(tmp_path: Path) -> None:

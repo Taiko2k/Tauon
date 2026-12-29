@@ -398,4 +398,11 @@ def database_migrate(
 			except Exception:
 				logging.exception("Failed to add the edit-tags binding to input.txt")
 
+	if db_version <= 86:  # noqa: PLR2004
+		logging.info("Updating database to version 87")
+		# Tracks with no separator in their folder path were saved without a folder name
+		for track in master_library.values():
+			if track.parent_folder_name is None:
+				track.parent_folder_name = track.parent_folder_path
+
 	return master_library, multi_playlist, p_force_queue, theme, prefs, gui, gen_codes, radio_playlists
