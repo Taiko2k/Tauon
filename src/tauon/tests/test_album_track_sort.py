@@ -69,3 +69,40 @@ def test_different_albums_keep_their_order() -> None:
 	other.album = "Other"
 	tracks.append(other)
 	assert _sort(tracks, [2, 1, 0]) == [("Other", 1), ("CD1", 1), ("CD1", 2)]
+
+
+def _one_folder(discs: list[str]) -> list[TrackClass]:
+	return [
+		_track(i * 2 + number - 1, "m/Album", number, disc, f"{disc}{number}.flac")
+		for i, disc in enumerate(discs) for number in (1, 2)]
+
+
+def _sorted_names(discs: list[str], order: list[int]) -> tuple[list[str], list[str]]:
+	"""Filenames after the album sort, and after sorting by track number alone."""
+	tracks = _one_folder(discs)
+	library = {track.index: track for track in tracks}
+	pctl = SimpleNamespace(master_library=library)
+	pctl.index_key = lambda index: PlayerCtl.index_key(pctl, index)
+	by_album = list(order)
+	Tauon.sort_album_tracks(SimpleNamespace(pctl=pctl), by_album)
+	by_track = sorted(order, key=pctl.index_key)
+	return [library[i].filename for i in by_album], [library[i].filename for i in by_track]
+
+
+def test_lettered_sides_stay_together() -> None:
+	expected = ["A1.flac", "A2.flac", "B1.flac", "B2.flac"]
+	assert _sorted_names(["A", "B"], [2, 0, 3, 1]) == (expected, expected)
+	# Case doesn't split a side
+	tracks = _one_folder(["a", "B"])
+	tracks[1].disc_number = "A"
+	assert [t for _folder, t in _sort(tracks, [2, 0, 3, 1])] == [1, 2, 1, 2]
+
+
+def test_lettered_sides_follow_numbered_discs() -> None:
+	expected = ["21.flac", "22.flac", "101.flac", "102.flac", "A1.flac", "A2.flac"]
+	assert _sorted_names(["A", "10", "2"], range(6)) == (expected, expected)
+
+
+def test_numbers_inside_disc_names_sort_naturally() -> None:
+	expected = ["Side 21.flac", "Side 22.flac", "Side 101.flac", "Side 102.flac"]
+	assert _sorted_names(["Side 10", "Side 2"], range(4)) == (expected, expected)

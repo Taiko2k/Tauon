@@ -3178,20 +3178,13 @@ class PlayerCtl:
 		if "/" in d:
 			d = d.split("/", maxsplit=1)[0]
 
-		# Make sure the value for disc number is an int, make 1 if 0, otherwise ignore
+		# A disc number below 1 counts as 1. Text, such as a record's side A, sorts after numbers.
+		d = d.strip().casefold()
 		if d:
 			try:
-				dd = int(d)
-				if dd < 2:
-					dd = 1
-				d = str(dd)
+				d = str(max(int(d), 1))
 			except ValueError:
-				logging.debug(f"Failed to parse disc_number '{tr.disc_number}' as int, using an empty string instead")
-				d = ""
-			except Exception:
-				logging.exception(f"Unknown exception parsing disc_number '{tr.disc_number}' as int")
-				d = ""
-
+				pass
 
 		# Add the disc number for sorting by CD, make it '1' if there isn't one
 		if s or d:
@@ -24552,12 +24545,13 @@ class Tauon:
 		library = self.pctl.master_library
 		index_key = self.pctl.index_key
 
-		def album_track_key(index: int) -> tuple[int, list[int | str], list[int | str] | Literal["a"]]:
+		def album_track_key(
+			index: int,
+		) -> tuple[tuple[int, list[int | str]], list[int | str], list[int | str] | Literal["a"]]:
 			# Disc, then folder, then track: discs tagged alike keep their folders together (#1063)
 			track = library[index]
-			disc = disc_key(track)
 			return (
-				max(int(disc), 1) if disc.isdigit() else 1,
+				disc_sort_key(track),
 				[tryint(c) for c in re.split(r"(\d+)", track.parent_folder_path.lower())],
 				index_key(index),
 			)
@@ -44561,6 +44555,15 @@ def disc_key(track: TrackClass) -> str:
 	"""Disc number without a /total or leading zeros, so "01", "1" and "1/2" match."""
 	number = track_disc(track).split("/")[0].strip()
 	return number.lstrip("0") or number
+
+
+def disc_sort_key(track: TrackClass) -> tuple[int, list[int | str]]:
+	"""Orders numbered discs first, then lettered ones such as a record's sides. No disc counts as 1."""
+	disc = disc_key(track)
+	try:
+		return 0, [max(int(disc or 1), 1)]
+	except ValueError:
+		return 1, [tryint(c) for c in re.split(r"(\d+)", disc.casefold())]
 
 
 def album_artist_key(track: TrackClass) -> str:
