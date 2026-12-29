@@ -64135,87 +64135,37 @@ def template_extension(tr: TrackClass, filename: bool) -> str:
 	"""What <ext> stands for: the format, or the file's own extension when naming a file."""
 	return (path_extension(tr.fullpath) if filename else "") or tr.format
 
+_TEMPLATE_CODES = {"n": "tn", "a": "artist", "t": "title", "c": "composer", "d": "date", "b": "album", "x": "ext"}
+
 def parse_template2(string: str, track_object: TrackClass, strict: bool = False, filename: bool = False) -> str:
-	temp = ""
-	out = ""
+	"""Fill in a rename template's <word> and %x codes, giving a filename safe name.
 
-	mode = 0
-
-	for c in string:
-		if mode == 0:
-			if c == "<":
-				mode = 1
-			else:
-				out += c
-
-		elif c == ">":
-			test = re_template_word(temp, track_object, filename)
-			if strict:
-				assert test
-			out += test
-
-			mode = 0
-			temp = ""
-
-		else:
-			temp += c
-
-	if "<und" in string:
-		out = out.replace(" ", "_")
-	return parse_template(out, track_object, strict=strict, filename=filename)
-
-def parse_template(
-	string: str, track_object: TrackClass, up_ext: bool = False, strict: bool = False, filename: bool = False,
-) -> str:
-	set = 0
-	underscore = False
+	Done in one pass, so a tag that itself contains a % or < is left as it is.
+	Strict raises AssertionError if a tag is missing.
+	"""
 	output = ""
+	underscore = "<und" in string
 
-	while set < len(string):
-		if string[set] == "%" and set < len(string) - 1:
-			set += 1
-			if string[set] == "n":
-				if len(str(track_object.track_number)) < 2:
-					output += "0"
-				if strict:
-					assert str(track_object.track_number)
-				output += str(track_object.track_number)
-			elif string[set] == "a":
-				if up_ext and track_object.album_artist:  # Context of renaming a folder
-					output += track_object.album_artist
-				else:
-					if strict:
-						assert track_object.artist
-					output += track_object.artist
-			elif string[set] == "t":
-				if strict:
-					assert track_object.title
-				output += track_object.title
-			elif string[set] == "c":
-				if strict:
-					assert track_object.composer
-				output += track_object.composer
-			elif string[set] == "d":
-				if strict:
-					assert track_object.date
-				output += track_object.date
-			elif string[set] == "b":
-				if strict:
-					assert track_object.album
-				output += track_object.album
-			elif string[set] == "x":
-				if up_ext:
-					output += template_extension(track_object, filename).upper()
-				else:
-					output += "." + template_extension(track_object, filename).lower()
-			elif string[set] == "u":
-				underscore = True
-		else:
-			output += string[set]
-		set += 1
+	# An unclosed < drops the rest of the template
+	for match in re.finditer(r"<(?P<word>[^>]*)>|%(?P<code>[^<])|<.*|(?P<text>.)", string, re.DOTALL):
+		word, code, text = match["word"], match["code"], match["text"]
+		if text is not None:
+			output += text
+		elif word is not None:
+			value = re_template_word(word, track_object, filename)
+			if strict:
+				assert value
+			output += value
+		elif code == "u":
+			underscore = True
+		elif code in _TEMPLATE_CODES:
+			value = re_template_word(_TEMPLATE_CODES[code], track_object, filename)
+			if strict:
+				assert value
+				assert code != "n" or str(track_object.track_number)
+			output += "." + value if code == "x" else value
 
-	output = output.rstrip(" -").lstrip(" -")
-
+	output = output.strip(" -")
 	if underscore:
 		output = output.replace(" ", "_")
 
