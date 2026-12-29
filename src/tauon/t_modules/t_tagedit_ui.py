@@ -2428,7 +2428,7 @@ class TransEditBox:
 		y += input_height + round(5 * scale)
 		self.ddt.text(
 			(x, y),
-			_("<tn> track number, <artist>, <albumartist>, <title>, <album>, <date>, <genre>, <ext>"),
+			_("<tn> track number, <disc>, <artist>, <albumartist>, <title>, <album>, <date>, <genre>, <ext>"),
 			self.label_colour, 11, max_w=width, bg=bg)
 		y += round(26 * scale)
 

@@ -46,3 +46,26 @@ def test_a_missing_tag_is_an_error_only_when_strict(track: t_main.TrackClass, te
 	with pytest.raises(AssertionError):
 		name(template, track)
 	assert name(template, track, strict=False) == ""
+
+
+@pytest.mark.parametrize(("disc", "plain", "padded"), [
+	("1", "1", "01"),
+	("1/2", "1", "01"),
+	("02", "02", "02"),
+	("12", "12", "12"),
+	(1, "1", "01"),
+	("A", "A", "A"),
+])
+def test_disc_number(track: t_main.TrackClass, disc: str | int, plain: str, padded: str) -> None:
+	track.disc_number = disc
+	assert name("<disc>-<tn> <title>.<ext>", track) == f"{plain}-03 Song.flac"
+	assert name("<discnumber>-<tn> <title>.<ext>", track) == f"{plain}-03 Song.flac"
+	assert name("<dn>-<tn> <title>.<ext>", track) == f"{padded}-03 Song.flac"
+
+
+@pytest.mark.parametrize("disc", ["", "0", 0, "/2"])
+@pytest.mark.parametrize("word", ["<disc>", "<dn>"])
+def test_no_disc_number_counts_as_missing(track: t_main.TrackClass, disc: str | int, word: str) -> None:
+	track.disc_number = disc
+	with pytest.raises(AssertionError):
+		name(f"{word}-<title>", track)

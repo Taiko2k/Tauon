@@ -64109,6 +64109,13 @@ def re_template_word(word: str, tr: TrackClass, filename: bool = False) -> str:
 	if word == "sn" or word == "singlenumber" or word == "singletracknumber" or word == "s":
 		return str(tr.track_number)
 
+	if word in ("disc", "discnumber", "dn"):
+		# Some files store it as "1/2", and 0 stands for none
+		number = str(tr.disc_number).split("/")[0].strip()
+		if not number.strip("0"):
+			return ""
+		return number.zfill(2) if word == "dn" and number.isdigit() else number
+
 	if word == "d" or word == "date" or word == "year":
 		return str(tr.date)
 
