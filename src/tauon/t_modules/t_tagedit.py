@@ -275,6 +275,11 @@ def detect_mojibake_encoding(
 	return None
 
 
+def is_tag_number(text: str) -> bool:
+	"""Whether text is a number that fits every format's track and disc fields."""
+	return text.isdecimal() and int(text) <= 65535
+
+
 class TagDocument:
 	def __init__(self, path: str | Path) -> None:
 		self.path = Path(path).resolve(strict=True)
@@ -642,8 +647,16 @@ class TagDocument:
 				self._set_native_entry(native, text)
 			return
 		if field in ("tracknumber", "discnumber") and text:
-			if not re.fullmatch(r"\d+(?:/\d+)?", text) or any(int(item) > 65535 for item in text.split("/")):
-				raise ValueError("Track and disc numbers must be 0-65535, optionally number/total.")
+			number, separator, total = text.partition("/")
+			numeric = is_tag_number(number)
+			# Record and tape sides are often lettered, but MP4 can only store a number
+			named_disc = field == "discnumber" and self.family != "MP4" and number.strip() and not number.isdecimal()
+			if not (numeric or named_disc) or (separator and not is_tag_number(total)):
+				if field == "tracknumber":
+					raise ValueError("Track numbers must be 0-65535, optionally number/total.")
+				if self.family == "MP4":
+					raise ValueError("MP4 disc numbers must be 0-65535, optionally number/total.")
+				raise ValueError("Disc numbers must be 0-65535 or text such as A, optionally with /total.")
 			if self.family == "MP4":
 				parts = [int(item) for item in text.split("/")]
 				self.tags[key] = [(parts[0], parts[1] if len(parts) == 2 else 0)]
@@ -704,7 +717,8 @@ class TagDocument:
 				elif native.lower() == "wm/originalreleaseyear":
 					value = text[:4]
 				if (
-					"/" in value
+					value
+					and not value.isdecimal()
 					and self.tags.get(native)
 					and all(isinstance(item.value, int) for item in self.tags[native])
 				):

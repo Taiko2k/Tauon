@@ -193,7 +193,7 @@ def test_invalid_batch_value_leaves_every_file_untouched(make_audio) -> None:
 	before = [path.read_bytes() for path in paths]
 	session = TagEditSession(list(map(str, paths)))
 	session.main_changes = {"tracknumber": "bad"}
-	with pytest.raises(ValueError, match="Track and disc"):
+	with pytest.raises(ValueError, match="Track numbers"):
 		session.write()
 	assert [path.read_bytes() for path in paths] == before
 
