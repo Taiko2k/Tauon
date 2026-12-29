@@ -313,6 +313,53 @@ def test_play_jumps_to_the_new_playlist(player: Player) -> None:
 	player.pctl.jump.assert_called_once_with(3, 0)
 
 
+@pytest.mark.parametrize(("args", "track", "playlist", "row"), [
+	({"track_id": 2}, 2, 0, 1),
+	({"track_id": 3, "playlist_id": "Mix"}, 3, 2, 0),
+	({"playlist_id": "Mix", "position": 2}, 1, 2, 1),
+	({"playlist_id": "Mix", "position": 3, "track_id": 3}, 3, 2, 2),
+	({"playlist_id": "Mix"}, 3, 2, 0),
+])
+def test_play_track(player: Player, args: dict[str, Any], track: int, playlist: int, row: int) -> None:
+	mix = player.tauon.pl_gen(title="Mix", playlist_ids=[3, 1, 3])
+	player.pctl.multi_playlist.append(mix)
+	if "playlist_id" in args:
+		args = {**args, "playlist_id": mix.uuid_int}
+	result = player.call("play_track", **args)
+	assert (result["track"]["id"], result["position"]) == (track, row + 1)
+	assert player.pctl.active_playlist_viewing == playlist
+	player.pctl.jump.assert_called_once_with(track, row)
+	assert len(player.pctl.multi_playlist) == 3
+
+
+def test_play_track_prefers_the_playlist_in_view(player: Player) -> None:
+	player.pctl.multi_playlist.append(player.tauon.pl_gen(title="Mix", playlist_ids=[3, 1]))
+	player.pctl.switch_playlist(2)
+	assert player.call("play_track", track_id=1)["playlist"] == "Mix"
+
+
+def test_play_track_refusals(player: Player) -> None:
+	library, diary = (p.uuid_int for p in player.pctl.multi_playlist)
+	for args, message in (
+		({}, "Give track_id"),
+		({"track_id": 1, "position": 1}, "needs a playlist_id"),
+		({"track_id": 99}, "No playlist has"),
+		({"track_id": 4}, "No playlist has"),
+		({"track_id": 5}, "No playlist has"),
+		({"playlist_id": diary, "position": 1}, "No playlist has that id"),
+		({"playlist_id": library, "position": 4}, "private"),
+		({"playlist_id": library, "position": 5}, "only has"),
+		({"playlist_id": library, "position": 1, "track_id": 2}, "different track"),
+		({"playlist_id": library, "position": 0}, "at least 1"),
+	):
+		with pytest.raises(t_mcp.ToolError, match=message):
+			player.call("play_track", **args)
+	player.tauon.prefs.shuffle_lock = True
+	with pytest.raises(t_mcp.ToolError, match="Lockdown"):
+		player.call("play_track", track_id=1)
+	player.pctl.jump.assert_not_called()
+
+
 def test_update_survives_while_in_view(player: Player) -> None:
 	"""The old list used to be written back when leaving a playlist that was replaced while in view."""
 	made = player.call("create_playlist", name="Mix", track_ids=[1, 2], play=True)["playlist_id"]
@@ -394,7 +441,7 @@ def test_changes_wait_for_the_main_thread_without_the_lock(player: Player) -> No
 def test_get_playlist(player: Player) -> None:
 	library, diary = player.pctl.multi_playlist
 	got = player.call("get_playlist", playlist_id=library.uuid_int, limit=2, offset=1)
-	assert ([t["id"] for t in got["contents"]], got["tracks"]) == ([2, 3], 3)
+	assert ([(t["position"], t["id"]) for t in got["contents"]], got["tracks"]) == ([(2, 2), (3, 3)], 3)
 	with pytest.raises(t_mcp.ToolError):
 		player.call("get_playlist", playlist_id=diary.uuid_int)
 

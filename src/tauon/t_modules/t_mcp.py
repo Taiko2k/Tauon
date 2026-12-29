@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from tauon.t_modules import t_generator as gen
 from tauon.t_modules.t_db_state import DATABASE_LOCK
@@ -55,6 +55,7 @@ INVALID_PARAMS = -32602
 INSTRUCTIONS = (
 	"Controls the Tauon music player and searches its local library. Find tracks with search_library, then pass their "
 	"ids to create_playlist or add_to_playlist. Prefer create_smart_playlist when the request can be written as rules. "
+	"To play something already in the library use play_track, rather than making a playlist for it. "
 	"Existing playlists may be the user's own work: only change one they asked you to change, and read it with "
 	"get_playlist before replacing its tracks. Changes can be undone in Tauon with Ctrl+Z until it is closed."
 )
@@ -176,6 +177,19 @@ class PlayerTools:
 				"control_playback", "Play, pause, stop, or move to the next or previous track.",
 				{"action": {"type": "string", "enum": ["play", "pause", "stop", "next", "previous"]}},
 				("action",), self.control_playback),
+			Tool(
+				"play_track",
+				"Play a track, replacing what is playing now, then carry on through its playlist. Give a track_id, a "
+				"playlist_id with a position, or both ids to choose which playlist it plays from. A playlist_id alone plays "
+				"from the start.",
+				{
+					"track_id": {"type": "integer", "description": "From search_library or get_playlist"},
+					"playlist_id": playlist_id,
+					"position": {
+						"type": "integer", "minimum": 1,
+						"description": "Row in the playlist, counting from 1, as get_playlist gives it"},
+				},
+				(), self.play_track),
 			Tool(
 				"set_playback_modes",
 				"Set shuffle and repeat. Leave out a mode to keep it as it is.",
@@ -405,9 +419,12 @@ class PlayerTools:
 		with DATABASE_LOCK:
 			playlist = self.find_playlist(playlist_id)
 			library = self.pctl.master_library
-			tracks = [library[i] for i in playlist.playlist_ids if i in library and not library[i].private]
+			tracks = [
+				(row, library[i]) for row, i in enumerate(playlist.playlist_ids, 1)
+				if i in library and not library[i].private]
 			info = self.playlist_info(playlist)
-		return {**info, "tracks": len(tracks), "contents": [self.track_info(t) for t in tracks[offset:offset + limit]]}
+		contents = [{"position": row, **self.track_info(track)} for row, track in tracks[offset:offset + limit]]
+		return {**info, "tracks": len(tracks), "contents": contents}
 
 	# Changing playlists -------------------------------------------------------
 
@@ -440,31 +457,38 @@ class PlayerTools:
 	def change_playlist(
 		self, playlist_id: int, smart: bool, change: Callable[[TauonPlaylist], None] | None = None,
 	) -> TauonPlaylist:
-		"""Back a playlist up for undo, then change it between frames.
+		"""Back a playlist up for undo, then change it."""
+		def job() -> TauonPlaylist:
+			playlist = self.editable_playlist(playlist_id, smart)
+			backup = self.tauon.undo.contents_of(playlist)
+			if change is not None:
+				change(playlist)
+			self.tauon.undo.e.append(backup)
+			self.pctl.notify_database_changed()
+			return playlist
+
+		return self.between_frames(job)
+
+	def between_frames[T](self, job: Callable[[], T]) -> T:
+		"""Run something on the main thread between frames, and return or raise what it does.
 
 		A list that shrinks mid-draw crashes the tracklist. Don't hold DATABASE_LOCK when calling this,
 		as the main thread may be waiting for it.
 		"""
-		changed: list[TauonPlaylist] = []
+		results: list[T] = []
 		errors: list[Exception] = []
 
-		def job() -> None:
+		def run() -> None:
 			try:
 				with DATABASE_LOCK:
-					playlist = self.editable_playlist(playlist_id, smart)
-					backup = self.tauon.undo.contents_of(playlist)
-					if change is not None:
-						change(playlist)
-					self.tauon.undo.e.append(backup)
-					self.pctl.notify_database_changed()
-				changed.append(playlist)
+					results.append(job())
 			except Exception as e:  # noqa: BLE001
 				errors.append(e)
 
-		self.tauon.run_between_frames(job)
+		self.tauon.run_between_frames(run)
 		if errors:
 			raise errors[0]
-		return changed[0]
+		return results[0]
 
 	# Playback -----------------------------------------------------------------
 
@@ -490,13 +514,65 @@ class PlayerTools:
 		if self.prefs.shuffle_lock:
 			raise ToolError("The player is in Shuffle Lockdown. The user has to leave it first.")
 
-	def play_playlist(self, playlist: TauonPlaylist) -> None:
+	def play_track(
+		self, track_id: int | None = None, playlist_id: int | None = None, position: int | None = None,
+	) -> dict[str, Any]:
+		if track_id is None and playlist_id is None:
+			raise ToolError("Give track_id, playlist_id or both.")
+		if position is not None and playlist_id is None:
+			raise ToolError("position needs a playlist_id.")
+		self.refuse_lockdown()
+
+		def play() -> dict[str, Any]:
+			playlist = self.find_playlist(playlist_id) if playlist_id is not None else self.playlist_with(cast("int", track_id))
+			row = self.find_row(playlist, track_id, position)
+			self.play_row(playlist, row)
+			track = self.pctl.master_library[playlist.playlist_ids[row]]
+			return {
+				"track": self.track_info(track), "playlist_id": playlist.uuid_int, "playlist": playlist.title,
+				"position": row + 1}
+
+		return self.between_frames(play)
+
+	def playable(self, track_id: int) -> bool:
+		track = self.pctl.master_library.get(track_id)
+		return track is not None and not track.private
+
+	def playlist_with(self, track_id: int) -> TauonPlaylist:
+		"""A playlist holding the track: the one in view, else the one playing, else the first."""
+		pctl = self.pctl
+		order = [pctl.active_playlist_viewing, pctl.active_playlist_playing, *range(len(pctl.multi_playlist))]
+		for index in order if self.playable(track_id) else ():
+			if 0 <= index < len(pctl.multi_playlist):
+				playlist = pctl.multi_playlist[index]
+				if not playlist.private and track_id in playlist.playlist_ids:
+					return playlist
+		raise ToolError("No playlist has a track with that id. Get ids from search_library.")
+
+	def find_row(self, playlist: TauonPlaylist, track_id: int | None, position: int | None) -> int:
+		"""Index of the track to play, or raise saying why there isn't one."""
+		ids = playlist.playlist_ids
+		if position is not None:
+			if position > len(ids):
+				raise ToolError(f"That playlist only has {len(ids)} tracks.")
+			row = position - 1
+			if not self.playable(ids[row]):
+				raise ToolError("The track at that position is private or missing.")
+			if track_id is not None and ids[row] != track_id:
+				raise ToolError("A different track is at that position now. Read the playlist again.")
+			return row
+		for row, i in enumerate(ids):
+			if (track_id is None or i == track_id) and self.playable(i):
+				return row
+		raise ToolError("That playlist has nothing to play." if track_id is None else "That track isn't in that playlist.")
+
+	def play_row(self, playlist: TauonPlaylist, row: int) -> None:
+		"""Show a playlist and play from a row of it. Main thread, between frames."""
 		if self.gui.radio_view:
 			# Switching playlists there would switch station lists
 			self.tauon.exit_combo()
-		with DATABASE_LOCK:
-			self.pctl.switch_playlist(self.pctl.multi_playlist.index(playlist))
-			self.pctl.jump(playlist.playlist_ids[0], 0)
+		self.pctl.switch_playlist(self.pctl.multi_playlist.index(playlist))
+		self.pctl.jump(playlist.playlist_ids[row], row)
 
 	# Playlists ----------------------------------------------------------------
 
@@ -527,7 +603,7 @@ class PlayerTools:
 		known, unknown = self.known_ids(track_ids)
 		playlist = self.add_playlist(name, known)
 		if play:
-			self.play_playlist(playlist)
+			self.between_frames(lambda: self.play_row(playlist, 0))
 		return {**self.playlist_info(playlist), "unknown_track_ids": unknown}
 
 	def add_to_playlist(self, playlist_id: int, track_ids: list[int]) -> dict[str, Any]:
@@ -646,7 +722,7 @@ class PlayerTools:
 		playlist = self.add_playlist(name, [], self.check_rules(rules, auto_update))
 		info = self.fill(playlist)
 		if play and playlist.playlist_ids:
-			self.play_playlist(playlist)
+			self.between_frames(lambda: self.play_row(playlist, 0))
 		return info
 
 	def update_smart_playlist(self, playlist_id: int, rules: str, auto_update: bool | None = None) -> dict[str, Any]:
