@@ -47210,27 +47210,31 @@ class StandardPlaylist:
 			cy = gui.panelY
 			cw = gui.plw
 			ch = self.window_size[1] - gui.panelY - gui.panelBY
-			bar_top = cy
-			bar_top += gui.artist_panel_offset()
-		# The columns header bar draws translucent over the art background,
-		# so rows scrolled up behind it would show through; crop them out
+			bar_top = cy + gui.artist_panel_offset()
+		# The columns header bar draws translucent over the art background, so
+		# rows scrolled up behind it would show through; leave out its strip.
+		# The artist-info panel above it only fills an inset box, so that part
+		# is still needed.
+		spans = [(cy, cy + ch)]
 		if gui.set_mode and gui.set_bar and not gui.combo_mode:
-			cut = bar_top + gui.set_height - cy
-			cy += cut
-			ch -= cut
-		r = sdl3.FRect(round(cx), round(cy), round(cw), round(ch))
-		# The texture already carries the tracklist's own translucent panel
-		# fill. Custom Layout paints a base fill across the window before the
-		# widgets draw, so blending over it would stack a second layer and the
-		# tracklist would read darker there than in the preset layouts; clear
-		# the region so both end up with the one fill. (Not over an art
-		# background, where the art below is meant to show through.)
-		if self.prefs.transparent_mode and not gui.have_art_bg:
-			self.ddt.clear_rect((round(cx), round(cy), round(cw), round(ch)))
-		if self.tauon.aero.active:
-			# Candy Factory's playing-row gel sits under the row's text
-			self.tauon.aero.draw_tracklist_under((r.x, r.y, r.w, r.h))
-		sdl3.render_texture(self.renderer, self.gui.tracklist_texture, r, r)
+			spans = [(cy, bar_top), (bar_top + gui.set_height, cy + ch)]
+		for top, bottom in spans:
+			x, y, w, h = round(cx), round(top), round(cw), round(bottom) - round(top)
+			if h <= 0:
+				continue
+			# The texture already carries the tracklist's own translucent panel
+			# fill. Custom Layout paints a base fill across the window before the
+			# widgets draw, so blending over it would stack a second layer and the
+			# tracklist would read darker there than in the preset layouts; clear
+			# the region so both end up with the one fill. (Not over an art
+			# background, where the art below is meant to show through.)
+			if self.prefs.transparent_mode and not gui.have_art_bg:
+				self.ddt.clear_rect((x, y, w, h))
+			if self.tauon.aero.active:
+				# Candy Factory's playing-row gel sits under the row's text
+				self.tauon.aero.draw_tracklist_under((x, y, w, h))
+			r = sdl3.FRect(x, y, w, h)
+			sdl3.render_texture(self.renderer, gui.tracklist_texture, r, r)
 
 	def cache_render(self) -> None:
 		self.update_album_rating_hover()
