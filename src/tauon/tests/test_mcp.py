@@ -89,6 +89,11 @@ class Player:
 		pctl.prefs = tauon.prefs
 		tauon.gui.radio_view = False
 		tauon.gui.showcase_mode = False
+		tauon.gui.rename_playlist_box = False
+		tauon.gui.gallery_positions = {}
+		pctl.delete_playlist = lambda index, **kw: t_main.PlayerCtl.delete_playlist(pctl, index, **kw)
+		pctl.delete_playlist_force = lambda index: t_main.PlayerCtl.delete_playlist_force(pctl, index)
+		tauon.pl_is_locked = lambda index: pctl.multi_playlist[index].locked
 		tauon.gui.regen_queue = []
 		tauon.check_auto_update_okay.return_value = False
 		for name in (
@@ -436,6 +441,64 @@ def test_changes_wait_for_the_main_thread_without_the_lock(player: Player) -> No
 	player.call("update_playlist", playlist_id=library.uuid_int, track_ids=[2])
 	assert free == [True]
 	assert library.playlist_ids == [2, 4]
+
+
+@pytest.mark.parametrize("code", [None, "a l"])
+def test_delete_and_undo(player: Player, code: str | None) -> None:
+	mix = player.tauon.pl_gen(title="Mix", playlist_ids=[3, 1])
+	player.pctl.multi_playlist.append(mix)
+	if code:
+		player.pctl.gen_codes[mix.uuid_int] = code
+	result = player.call("delete_playlist", playlist_id=mix.uuid_int)
+	assert result == {"deleted": "Mix", "tracks": 2, "lost_from_library": 0}
+	assert [p.title for p in player.pctl.multi_playlist] == ["Library", "Diary"]
+	assert mix.uuid_int not in player.pctl.gen_codes
+	player.tauon.undo.undo()
+	assert player.pctl.multi_playlist[2] is mix
+	assert mix.playlist_ids == [3, 1]
+	# The rules used to be lost
+	assert player.pctl.gen_codes.get(mix.uuid_int) == code
+
+
+def test_delete_counts_tracks_leaving_the_library(player: Player) -> None:
+	result = player.call("delete_playlist", playlist_id=player.pctl.multi_playlist[0].uuid_int)
+	assert result["lost_from_library"] == 3
+
+
+def test_delete_refusals(player: Player) -> None:
+	library, diary = player.pctl.multi_playlist
+	with pytest.raises(t_mcp.ToolError, match="No playlist"):
+		player.call("delete_playlist", playlist_id=diary.uuid_int)
+	library.locked = True
+	with pytest.raises(t_mcp.ToolError, match="locked"):
+		player.call("delete_playlist", playlist_id=library.uuid_int)
+	library.locked = False
+	player.pctl.gen_codes[library.uuid_int] = "air"
+	with pytest.raises(t_mcp.ToolError, match="tied"):
+		player.call("delete_playlist", playlist_id=library.uuid_int)
+	player.pctl.gen_codes.clear()
+	player.tauon.gui.rename_playlist_box = True
+	with pytest.raises(t_mcp.ToolError, match="renaming"):
+		player.call("delete_playlist", playlist_id=library.uuid_int)
+	assert len(player.pctl.multi_playlist) == 2
+	assert player.tauon.undo.e == []
+
+
+@pytest.mark.parametrize("leaves", [True, False])
+def test_delete_spares_radio_stations(player: Player, leaves: bool) -> None:
+	gui = player.tauon.gui
+	gui.radio_view = True
+	player.pctl.radio_playlists = ["Stations"]
+	if leaves:
+		player.tauon.exit_combo.side_effect = lambda: setattr(gui, "radio_view", False)
+	library = player.pctl.multi_playlist[0]
+	if leaves:
+		player.call("delete_playlist", playlist_id=library.uuid_int)
+	else:
+		with pytest.raises(t_mcp.ToolError, match="radio view"):
+			player.call("delete_playlist", playlist_id=library.uuid_int)
+	assert (library in player.pctl.multi_playlist) is not leaves
+	assert player.pctl.radio_playlists == ["Stations"]
 
 
 def test_get_playlist(player: Player) -> None:

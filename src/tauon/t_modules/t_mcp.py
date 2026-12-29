@@ -57,7 +57,7 @@ INSTRUCTIONS = (
 	"ids to create_playlist or add_to_playlist. Prefer create_smart_playlist when the request can be written as rules. "
 	"To play something already in the library use play_track, rather than making a playlist for it. "
 	"Existing playlists may be the user's own work: only change one they asked you to change, and read it with "
-	"get_playlist before replacing its tracks. Changes can be undone in Tauon with Ctrl+Z until it is closed."
+	"get_playlist before replacing its tracks. Only delete a playlist the user asked you to delete. Changes can be undone in Tauon with Ctrl+Z until it is closed."
 )
 
 
@@ -271,6 +271,12 @@ class PlayerTools:
 				"refresh_smart_playlist",
 				"Run an editable smart playlist's rules again, picking up library changes and reshuffling if it shuffles.",
 				{"playlist_id": playlist_id}, ("playlist_id",), self.refresh_smart_playlist),
+			Tool(
+				"delete_playlist",
+				"Delete an editable playlist, normal or smart, if the user asked for it to go. The user can bring it back with "
+				"Ctrl+Z until Tauon is closed. No files are deleted, but tracks in no other playlist leave the library; the "
+				"result counts these in lost_from_library.",
+				{"playlist_id": playlist_id}, ("playlist_id",), self.delete_playlist),
 		]
 
 	@staticmethod
@@ -566,11 +572,16 @@ class PlayerTools:
 				return row
 		raise ToolError("That playlist has nothing to play." if track_id is None else "That track isn't in that playlist.")
 
+	def leave_radio_view(self) -> None:
+		"""Playlist functions act on the station lists while the radio view is open."""
+		if self.gui.radio_view:
+			self.tauon.exit_combo()
+			if self.gui.radio_view:
+				raise ToolError("The radio view is open. The user has to leave it first.")
+
 	def play_row(self, playlist: TauonPlaylist, row: int) -> None:
 		"""Show a playlist and play from a row of it. Main thread, between frames."""
-		if self.gui.radio_view:
-			# Switching playlists there would switch station lists
-			self.tauon.exit_combo()
+		self.leave_radio_view()
 		self.pctl.switch_playlist(self.pctl.multi_playlist.index(playlist))
 		self.pctl.jump(playlist.playlist_ids[row], row)
 
@@ -650,6 +661,23 @@ class PlayerTools:
 		self.refresh_views(playlist_id)
 		lost = len(before.keys() - self.visible_tracks().keys())
 		return {**self.playlist_info(playlist), "unknown_track_ids": unknown, "lost_from_library": lost}
+
+	def delete_playlist(self, playlist_id: int) -> dict[str, Any]:
+		before = self.visible_tracks()
+
+		def delete() -> dict[str, Any]:
+			playlist = self.find_playlist(playlist_id)
+			if problem := self.edit_problem(playlist):
+				raise ToolError(problem)
+			if self.gui.rename_playlist_box:
+				raise ToolError("The user is renaming a playlist. Try again when they have finished.")
+			self.leave_radio_view()
+			self.pctl.delete_playlist_force(self.pctl.multi_playlist.index(playlist))
+			return {"deleted": playlist.title, "tracks": len(playlist.playlist_ids)}
+
+		result = self.between_frames(delete)
+		self.pctl.shuffle_pools.pop(playlist_id, None)
+		return {**result, "lost_from_library": len(before.keys() - self.visible_tracks().keys())}
 
 	def refresh_views(self, playlist_id: int) -> None:
 		self.pctl.shuffle_pools.pop(playlist_id, None)

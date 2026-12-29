@@ -59809,7 +59809,7 @@ class Undo:
 		self.tree_view_box: TreeView = tauon.tree_view_box
 		self.e: list[
 			tuple[str, TrackClass, StarRecord | None, int, TrackClass, StarRecord | None, int] |
-			tuple[str, list[int]] |
+			tuple[str, TauonPlaylist, str | None] |
 			tuple[str, int, list[tuple[int, int]]] |
 			tuple[str, int, list[int], list[int]] |
 			tuple[str, int, list[int], list[int], str | None]
@@ -59823,7 +59823,10 @@ class Undo:
 		job = self.e.pop()
 
 		if job[0] == "playlist":
-			self.pctl.multi_playlist.append(job[1])
+			_job, playlist, code = job
+			self.pctl.multi_playlist.append(playlist)
+			if code is not None:
+				self.pctl.gen_codes[playlist.uuid_int] = code
 			self.pctl.switch_playlist(len(self.pctl.multi_playlist) - 1)
 		elif job[0] == "tracks":
 			uid = job[1]
@@ -59904,7 +59907,9 @@ class Undo:
 		self.gui.request_tracklist_redraw()
 
 	def bk_playlist(self, pl_index: int) -> None:
-		self.e.append(("playlist", self.pctl.multi_playlist[pl_index]))
+		playlist = self.pctl.multi_playlist[pl_index]
+		# Deleting a playlist drops its rules
+		self.e.append(("playlist", playlist, self.pctl.gen_codes.get(playlist.uuid_int)))
 
 	def bk_tracks(self, pl_index: int, indis: list[tuple[int, int]]) -> None:
 		uid = self.pctl.multi_playlist[pl_index].uuid_int
