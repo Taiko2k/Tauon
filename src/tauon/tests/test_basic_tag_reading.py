@@ -6,6 +6,8 @@ import os
 os.environ["SDL_DISABLE_METADATA"] = "1"
 os.environ["SDL_DOC_GENERATOR"] = "0"
 
+import base64
+import io
 import shutil
 import struct
 import subprocess
@@ -14,7 +16,10 @@ from types import SimpleNamespace
 
 import mutagen
 import pytest
+from mutagen.flac import Picture
 from mutagen.id3 import COMM, TALB, TCOM, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TRCK
+from mutagen.mp4 import MP4Cover
+from PIL import Image
 
 from tauon.t_modules import t_main
 
@@ -54,6 +59,45 @@ FORMATS = {
 	"wv": ([], 44100),
 	"aiff": ([], 44100),
 }
+
+
+def png_bytes(colour: tuple[int, int, int]) -> bytes:
+	buffer = io.BytesIO()
+	Image.new("RGB", (8, 8), colour).save(buffer, "PNG")
+	return buffer.getvalue()
+
+
+FRONT_PNG = png_bytes((220, 30, 30))
+BACK_PNG = png_bytes((20, 40, 220))
+
+
+def picture_block(data: bytes, picture_type: int) -> bytes:
+	mime = b"image/png"
+	return (
+		struct.pack(">I", picture_type)
+		+ struct.pack(">I", len(mime)) + mime
+		+ struct.pack(">I", 0)
+		+ struct.pack(">IIII", 8, 8, 24, 0)
+		+ struct.pack(">I", len(data)) + data
+	)
+
+
+def flac_picture(data: bytes, picture_type: int) -> Picture:
+	picture = Picture()
+	picture.type = picture_type
+	picture.mime = "image/png"
+	picture.width = picture.height = 8
+	picture.depth = 24
+	picture.data = data
+	return picture
+
+
+def embedded_art(path: Path, ext: str) -> bytes | None:
+	art = object.__new__(t_main.AlbumArt)
+	art.prefs = SimpleNamespace(precache=False)
+	art.tauon = SimpleNamespace(cachement=None)
+	track = SimpleNamespace(format=ext.upper(), fullpath=str(path))
+	return art.get_embed(track)
 
 
 def encode(path: Path, rate: int, args: list[str], meta: dict[str, str] | None) -> bool:
@@ -298,3 +342,26 @@ def test_wav_info_itrk_wins_over_iprt(tmp_path: Path, info: list[tuple[bytes, st
 	path = tmp_path / "parts.wav"
 	riff_wav(path, info)
 	assert scan(path).track_number == "3"
+
+
+@pytest.mark.parametrize("ext", ["flac", "ogg", "opus", "m4a"])
+def test_front_cover_wins_over_later_back_cover(tagged: dict[str, Path], tmp_path: Path, ext: str) -> None:
+	path = tmp_path / f"covers.{ext}"
+	shutil.copy(get(tagged, ext), path)
+	audio = mutagen.File(path)
+	if ext == "flac":
+		audio.clear_pictures()
+		audio.add_picture(flac_picture(FRONT_PNG, 3))
+		audio.add_picture(flac_picture(BACK_PNG, 4))
+	elif ext == "m4a":
+		audio["covr"] = [
+			MP4Cover(FRONT_PNG, imageformat=MP4Cover.FORMAT_PNG),
+			MP4Cover(BACK_PNG, imageformat=MP4Cover.FORMAT_PNG),
+		]
+	else:
+		audio.tags["metadata_block_picture"] = [
+			base64.b64encode(picture_block(FRONT_PNG, 3)).decode(),
+			base64.b64encode(picture_block(BACK_PNG, 4)).decode(),
+		]
+	audio.save()
+	assert embedded_art(path, ext) == FRONT_PNG
