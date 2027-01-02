@@ -24,6 +24,8 @@ There is additional parsing logic in in Tauon.tag_scan()
 
 from __future__ import annotations
 
+import base64
+import binascii
 import io
 import logging
 import os
@@ -487,10 +489,9 @@ def parse_mbids_from_vorbis(obj: Ape | Flac | Opus, key: str, value: str | bytes
 	return False
 
 
-def parse_picture_block(f: BufferedReader) -> bytes:
-	a = f.read(4)
-	a = int.from_bytes(a, byteorder="big")
-	# logging.info("Picture type: " + str(a))
+def parse_picture_block_parts(f: BufferedReader) -> tuple[int, bytes]:
+	picture_type = int.from_bytes(f.read(4), byteorder="big")
+	# logging.info("Picture type: " + str(picture_type))
 
 	a = f.read(4)
 	b = int.from_bytes(a, byteorder="big")
@@ -527,7 +528,18 @@ def parse_picture_block(f: BufferedReader) -> bytes:
 	a = int.from_bytes(a, byteorder="big")
 	# logging.info("Bin len: " + str(a))
 
-	return f.read(a)
+	return picture_type, f.read(a)
+
+
+def parse_picture_block(f: BufferedReader) -> bytes:
+	return parse_picture_block_parts(f)[1]
+
+
+def encoded_picture_block_type(data: bytes) -> int:
+	try:
+		return int.from_bytes(base64.b64decode(data[:8])[:4], byteorder="big")
+	except (binascii.Error, ValueError):
+		return -1
 
 
 def parse_wavpack_header(header_data: bytes, dsd_multiplier: int | None = None) -> tuple[int, float] | None:
@@ -621,6 +633,7 @@ class TrackFile:
 		# fmt:off
 		self.file: BufferedReader | None = None
 		self.has_picture = False
+		self._picture_type: int | None = None
 
 		self.picture       = ""
 		self.filepath      = ""
@@ -1231,7 +1244,10 @@ class Flac(TrackFile):
 				# f.seek(z[2], 1)
 
 			if z[1] == 6 and get_picture:
-				self.picture = parse_picture_block(f)
+				picture_type, picture = parse_picture_block_parts(f)
+				if picture_type == 3 or self._picture_type != 3:
+					self.picture = picture
+					self._picture_type = picture_type
 				self.has_picture = True
 			else:
 				f.read(z[2])
@@ -1413,8 +1429,11 @@ class Opus(TrackFile):
 					elif a == "metadata_block_picture":
 						logging.info("Tag Scanner: Found picture in OGG/OPUS file.")
 						logging.info(f"      In file: {self.filepath}")
+						picture_type = encoded_picture_block_type(b)
+						if picture_type == 3 or self._picture_type != 3:
+							self.picture = b
+							self._picture_type = picture_type
 						self.has_picture = True
-						self.picture = b
 						# logging.info(b)
 
 					elif a == "replaygain_track_gain":
@@ -2135,7 +2154,9 @@ class M4a(TrackFile):
 			if name == b"covr":
 				self.has_picture = True
 				if get_picture:
-					self.picture = meta_get(f, size)
+					first = int.from_bytes(f.read(4), byteorder="big")
+					f.seek(-4, 1)
+					self.picture = meta_get(f, first + 8 if 16 <= first <= size - 8 else size)
 
 			if name == b"trkn":
 				self.track_number = int(meta_get(f, size)[3])  # We'll just grab that
