@@ -2102,9 +2102,8 @@ msgid "Could not connect to the server"
 msgstr "Sunucuya bağlanılamadı"
 
 #: src/tauon/t_modules/t_jellyfin.py:639
-#, fuzzy
 msgid "Error fetching Jellyfin playlist"
-msgstr ""
+msgstr "Jellyfin çalma listesi çekilemedi"
 
 #: src/tauon/t_modules/t_jellyfin.py:827
 msgid "Error connecting to Jellyfin"
@@ -2120,16 +2119,15 @@ msgstr "Jellyfin'e erişirken hata"
 
 #: src/tauon/t_modules/t_jellyfin.py:922
 msgid "Jellyfin Collection"
-msgstr ""
+msgstr "Jellyfin Koleksiyonu"
 
 #: src/tauon/t_modules/t_main.py:1495
 msgid "Couldn't write rating to file"
 msgstr "Dosyaya derecelendirme yazılamadı"
 
 #: src/tauon/t_modules/t_main.py:1518
-#, fuzzy
 msgid "Also write ratings into your music file tags on disk?"
-msgstr ""
+msgstr "Derecelendirmeler müzik dosyanızdaki etiketlere de yazılsın mı?"
 
 #: src/tauon/t_modules/t_main.py:1519
 msgid ""
@@ -2139,11 +2137,11 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:1744
 msgid "Mouse back"
-msgstr ""
+msgstr "Fare geri"
 
 #: src/tauon/t_modules/t_main.py:1746
 msgid "Mouse forward"
-msgstr ""
+msgstr "Fare ileri"
 
 #: src/tauon/t_modules/t_main.py:3075
 msgid "Rescanning folders…"
@@ -2288,11 +2286,11 @@ msgstr "{N} beğenilen parçadan, yerel veri tabanında eşleşme bulunamadı"
 
 #: src/tauon/t_modules/t_main.py:6370 src/tauon/t_modules/t_main.py:6388
 msgid "There was an error submitting data to ListenBrainz"
-msgstr ""
+msgstr "ListenBrainz'e veri gönderirken bir hata oluştu"
 
 #: src/tauon/t_modules/t_main.py:6379
 msgid "How did this even happen."
-msgstr "Nasıl böyle olabildi."
+msgstr "Nasıl böyle olabildi lan."
 
 #: src/tauon/t_modules/t_main.py:6379
 msgid "ListenBrainz is enabled but there is no token."
@@ -2305,7 +2303,7 @@ msgstr "Panoda kopyalanmış yazı bulunmuyor"
 
 #: src/tauon/t_modules/t_main.py:6406
 msgid "That is not a valid token."
-msgstr "Bu geçerli bir token değil."
+msgstr "Bu token geçerli değil."
 
 #: src/tauon/t_modules/t_main.py:6671
 msgid "day"
@@ -2324,9 +2322,8 @@ msgid "No Chromecast devices found"
 msgstr "Chromecast cihazı bulunamadı"
 
 #: src/tauon/t_modules/t_main.py:6677
-#, fuzzy
 msgid "End Cast"
-msgstr ""
+msgstr "Yayını Sonlandır"
 
 #: src/tauon/t_modules/t_main.py:6679
 msgid "Web server stopped."
@@ -2363,9 +2360,8 @@ msgid "Unknown exception trying to parse playlist"
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:10406
-#, fuzzy
 msgid "Error importing XSPF playlist."
-msgstr "XSPF çalma listesi içe aktarırken hata"
+msgstr "XSPF çalma listesi içe aktarılamadı."
 
 #: src/tauon/t_modules/t_main.py:10406
 msgid "Sorry about that."
@@ -2393,7 +2389,7 @@ msgstr "A/B Yinele"
 
 #: src/tauon/t_modules/t_main.py:10804
 msgid "Set B Marker"
-msgstr ""
+msgstr "B İşaretleyicisini Ayarla"
 
 #: src/tauon/t_modules/t_main.py:10806
 msgid "Clear A/B"
@@ -2416,14 +2412,12 @@ msgid "Make Compact Size"
 msgstr "Sıkıştırılmış Boyut Yap"
 
 #: src/tauon/t_modules/t_main.py:11002
-#, fuzzy
 msgid "Can't open folder of a network track."
-msgstr ""
+msgstr "Ağ parçasının klasörü açılamadı."
 
 #: src/tauon/t_modules/t_main.py:11039
-#, fuzzy
 msgid "No item is currently playing"
-msgstr ""
+msgstr "Şu anda çalan bir şey yok"
 
 #: src/tauon/t_modules/t_main.py:11062
 #, fuzzy
@@ -2431,17 +2425,14 @@ msgid "This track is a networked track."
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:11066
-#, fuzzy
 msgid "The source folder does not exist."
-msgstr "Kaynak klasörü mevcut değil"
+msgstr "Kaynak klasörü mevcut değil."
 
 #: src/tauon/t_modules/t_main.py:11070
-#, fuzzy
 msgid "The destination folder does not exist."
-msgstr "Hedef klasör mevcut değil"
+msgstr "Hedef klasör mevcut değil."
 
 #: src/tauon/t_modules/t_main.py:11074
-#, fuzzy
 msgid "The destination and source folders are the same."
 msgstr "Kaynak klasörü ile hedef klasörü aynı."
 
@@ -2451,10 +2442,9 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:11085 src/tauon/t_modules/t_main.py:14473
 msgid "Better not do anything to that folder!"
-msgstr ""
+msgstr "Bu klasöre dokunmasak iyi olur!"
 
 #: src/tauon/t_modules/t_main.py:11090 src/tauon/t_modules/t_main.py:14478
-#, fuzzy
 msgid "Folder size safety limit reached! (3GB)"
 msgstr "Klasör boyutu sınırına ulaşıldı! (3GB)"
 
@@ -2488,11 +2478,11 @@ msgstr "Panel Sözlerin Altında"
 
 #: src/tauon/t_modules/t_main.py:11322
 msgid "Enable Milkdrop Visualiser"
-msgstr ""
+msgstr "Milkdrop Görselleştiricisini Etkinleştir"
 
 #: src/tauon/t_modules/t_main.py:11324
 msgid "Disable Milkdrop Visualiser"
-msgstr ""
+msgstr "Milkdrop Görselleştiricisini Devre Dışı Bırak"
 
 #: src/tauon/t_modules/t_main.py:11328
 msgid "Disable Wide Mode"
@@ -2515,11 +2505,11 @@ msgstr "Şarkı Sözlerinin Gösterilmesini Tercih Et"
 
 #: src/tauon/t_modules/t_main.py:11351
 msgid "MilkDrop visualiser is not available"
-msgstr ""
+msgstr "MilkDrop görselleştiricisi mevcut değil"
 
 #: src/tauon/t_modules/t_main.py:11358
 msgid "Downloading Milkdrop presets"
-msgstr ""
+msgstr "Milkdrop ön ayarları indiriliyor"
 
 #: src/tauon/t_modules/t_main.py:11359 src/tauon/t_modules/t_main.py:20725
 msgid "Starting download…"
@@ -2527,40 +2517,36 @@ msgstr "İndirme başlatılıyor…"
 
 #: src/tauon/t_modules/t_main.py:11360
 msgid "Milkdrop will still be enabled."
-msgstr ""
+msgstr "Milkdrop etkin kalacak."
 
 #: src/tauon/t_modules/t_main.py:11390
-#, fuzzy
 msgid "Restart Tauon if presets are not visible yet."
-msgstr ""
+msgstr "Ön ayarlar görünmüyorsa Tauon'u yeniden başlatın."
 
 #: src/tauon/t_modules/t_main.py:11420 src/tauon/t_modules/t_main.py:11461
-#, fuzzy
 msgid "Preset download cancelled"
-msgstr ""
+msgstr "Ön ayar indirme iptal edildi"
 
 #: src/tauon/t_modules/t_main.py:11421 src/tauon/t_modules/t_main.py:11462
 #: src/tauon/t_modules/t_main.py:11504
 msgid "Milkdrop visualiser enabled."
-msgstr ""
+msgstr "Milkdrop görselleştiricisi etkinleştirildi."
 
 #: src/tauon/t_modules/t_main.py:11445
-#, fuzzy
 msgid "Downloading preset pack…"
-msgstr ""
+msgstr "Ön ayar paketi indiriliyor…"
 
 #: src/tauon/t_modules/t_main.py:11448 src/tauon/t_modules/t_main.py:11493
-#, fuzzy
 msgid "Extracting presets…"
-msgstr ""
+msgstr "Ön ayarlar ayıklanıyor…"
 
 #: src/tauon/t_modules/t_main.py:11468
 msgid "Preset package contains an unsafe path"
-msgstr ""
+msgstr "Ön ayar paketi güvensiz bir yol içeriyor"
 
 #: src/tauon/t_modules/t_main.py:11503
 msgid "Presets ready"
-msgstr ""
+msgstr "Ön ayarlar hazır"
 
 #: src/tauon/t_modules/t_main.py:11505 src/tauon/t_modules/t_main.py:20816
 msgid "Download completed"
@@ -2572,7 +2558,7 @@ msgstr "İndirme başarısız"
 
 #: src/tauon/t_modules/t_main.py:11517
 msgid "No presets loaded. Download preset pack? (~5MB)"
-msgstr ""
+msgstr "Hiç ön ayar yüklenmemiş. Ön ayar paketi indirilsin mi? (~5MB)"
 
 #: src/tauon/t_modules/t_main.py:11615
 msgid "There are no lyric sources enabled."
@@ -2580,7 +2566,7 @@ msgstr "Hiçbir söz kaynağı etkinleştirilmemiş."
 
 #: src/tauon/t_modules/t_main.py:11616
 msgid "Turn one on in Settings › Library › Lyrics."
-msgstr ""
+msgstr "Birini Ayarlar › Kütüphane › Şarkı sözleri üzerinden etkinleştirin"
 
 #: src/tauon/t_modules/t_main.py:11625
 msgid "Let's be polite and try later."
@@ -2603,7 +2589,7 @@ msgstr "Bu parça için söz bulunamadı"
 
 #: src/tauon/t_modules/t_main.py:11730
 msgid "Insufficient metadata to get lyrics"
-msgstr ""
+msgstr "Şarkı sözlerini getirmek için yeterli üstveri yok"
 
 #: src/tauon/t_modules/t_main.py:11797
 msgid "Cleared lyrics in Tauon only"
@@ -2611,7 +2597,7 @@ msgstr "Sözler yalnızca Tauon için temizlendi"
 
 #: src/tauon/t_modules/t_main.py:11798
 msgid "The .txt file was kept because \"Save lyrics edits to tags\" is off."
-msgstr ""
+msgstr ".txt dosyası korundu çünkü \"Şarkı sözü düzenlemelerini etiketlere kaydet\" kapalı."
 
 #: src/tauon/t_modules/t_main.py:11806
 msgid "Could not delete lyrics file"
@@ -2675,11 +2661,11 @@ msgstr "Dosyaya şarkı sözleri yazılamadı"
 
 #: src/tauon/t_modules/t_main.py:11962
 msgid "We don't know how to write lyrics to the filetype: "
-msgstr ""
+msgstr "Bu dosya türüne nasıl şarkı sözü yazacağımızı bilmiyoruz: "
 
 #: src/tauon/t_modules/t_main.py:11963 src/tauon/t_modules/t_main.py:11981
 msgid "(We still saved to the internal database)"
-msgstr ""
+msgstr "(Yine de dahili veri tabanına kaydettik)"
 
 #: src/tauon/t_modules/t_main.py:11980
 msgid "File doesn't exist or is not accessible"
@@ -2691,15 +2677,13 @@ msgid "Saving network images not implemented"
 msgstr "Ağ parçalarının düzenlenmesi önerilmez!"
 
 #: src/tauon/t_modules/t_main.py:12011
-#, fuzzy
 msgid "No embedded album art found in file."
-msgstr "Tamamlanmamış albüm bulunamadı."
+msgstr "Dosya içerisinde gömülü albüm kapağı bulunamadı."
 
 #: src/tauon/t_modules/t_main.py:12011 src/tauon/t_modules/t_main.py:12033
 #: src/tauon/t_modules/t_main.py:28751
-#, fuzzy
 msgid "Image save error."
-msgstr "Resim kaydetme hatası."
+msgstr "Görsel kaydetme hatası."
 
 #: src/tauon/t_modules/t_main.py:12033
 msgid "A mysterious error occurred"
@@ -2726,9 +2710,8 @@ msgid "Searching fanart.tv for cover art…"
 msgstr "Kapak resmi için fanart.tv aranıyor…"
 
 #: src/tauon/t_modules/t_main.py:12200
-#, fuzzy
 msgid "Could not detect downloaded filetype."
-msgstr ""
+msgstr "İndirilen dosya türü algılanamadı."
 
 #: src/tauon/t_modules/t_main.py:12206
 msgid "Cover art downloaded from fanart.tv"
@@ -2792,25 +2775,24 @@ msgstr "Gömülü Sil | Parça"
 
 #: src/tauon/t_modules/t_main.py:12397
 msgid "This will erase any embedded image in {N} files. Are you sure?"
-msgstr ""
+msgstr "{N} dosyalarındaki tüm gömülü görseller silinecek. Emin misiniz?"
 
 #: src/tauon/t_modules/t_main.py:12437 src/tauon/t_modules/t_main.py:12481
 msgid "There are no tracks in this playlist. Nothing to export"
-msgstr ""
+msgstr "Bu çalma listesinde hiç parça yok. Neyi dışa aktarayım"
 
 #: src/tauon/t_modules/t_main.py:12448 src/tauon/t_modules/t_main.py:12492
-#, fuzzy
 msgid "Cannot use relative paths"
-msgstr ""
+msgstr "Göreceli yollar kullanılamaz"
 
 #: src/tauon/t_modules/t_main.py:12449 src/tauon/t_modules/t_main.py:12493
 msgid ""
 "One or more tracks are stored on a separate drive from the playlist file."
-msgstr ""
+msgstr "Çalma listesi dosyasında bir veya birden fazla parça ayrı bir sürücüde bulunuyor."
 
 #: src/tauon/t_modules/t_main.py:12544
 msgid "Playlist is locked to prevent accidental erasure"
-msgstr ""
+msgstr "Yanlışlıkla bir şeyler silinmemesi için çalma listesi kilitlendi"
 
 #: src/tauon/t_modules/t_main.py:12590 src/tauon/t_modules/t_main.py:12624
 #: src/tauon/t_modules/t_main.py:12959 src/tauon/t_modules/t_main.py:12976
@@ -2836,9 +2818,8 @@ msgid "Could not open a folder picker"
 msgstr "Klasör seçici açılamadı"
 
 #: src/tauon/t_modules/t_main.py:12660 src/tauon/t_modules/t_main.py:24595
-#, fuzzy
 msgid "Could not access! Possible insufficient Flatpak permissions."
-msgstr "Uygulama bilgisayarda bulunamadı VEYA yetersiz Flatpak izinleri."
+msgstr "Erişilemedi! Muhtemelen Flatpak yetkilerinin yetersizliğidir."
 
 #: src/tauon/t_modules/t_main.py:12661 src/tauon/t_modules/t_main.py:12677
 #: src/tauon/t_modules/t_main.py:24596 src/tauon/t_modules/t_main.py:24603
@@ -2847,11 +2828,11 @@ msgstr "Detaylar için, {link}"
 
 #: src/tauon/t_modules/t_main.py:12676 src/tauon/t_modules/t_main.py:24602
 msgid "The target may be lost on reboot without necessary Flatpak permissions."
-msgstr ""
+msgstr "Gerekli Flatpak yetkileri olmazsa hedef yeniden başlatma sonrasında kaybolabilir."
 
 #: src/tauon/t_modules/t_main.py:12679 src/tauon/t_modules/t_main.py:24605
 msgid "Path may be transient! Continue? Press \"No\" for more information."
-msgstr ""
+msgstr "Dosya yolu geçici olabilir! Devam edilsin mi? Daha fazla bilgi için \"Hayır\"a tıklayın."
 
 #: src/tauon/t_modules/t_main.py:12686
 msgid "No music found"
@@ -2862,13 +2843,12 @@ msgid "Imported 1 track"
 msgstr "1 parça içe aktarıldı"
 
 #: src/tauon/t_modules/t_main.py:12690
-#, fuzzy
 msgid "Imported {N} tracks"
 msgstr "{N} parça içe aktarıldı"
 
 #: src/tauon/t_modules/t_main.py:12713
 msgid "This includes the conversion of a lossy codec to a lossless one!"
-msgstr ""
+msgstr "Bu kayıplı bir kodeğin kayıpsız bir kodeğe dönüştürülmesini içeriyor!"
 
 #: src/tauon/t_modules/t_main.py:12821
 msgid "Playlist:"
@@ -2908,7 +2888,7 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:12859
 msgid "MP3 bitrates (kbps):"
-msgstr ""
+msgstr "MP3 bit oranları (kbps)"
 
 #: src/tauon/t_modules/t_main.py:12873 src/tauon/t_modules/t_main.py:12892
 msgid "Others"
@@ -2916,7 +2896,7 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:12878
 msgid "OGG bitrates (kbps):"
-msgstr ""
+msgstr "OGG bit oranları (kbps)"
 
 #: src/tauon/t_modules/t_main.py:12916
 msgid "Top Artists"
@@ -3013,21 +2993,22 @@ msgstr "İndirilenler Çalma Listesi Olarak Ayarlama"
 
 #: src/tauon/t_modules/t_main.py:13425
 msgid "Set Use Persistent Time"
-msgstr ""
+msgstr "Kalınan Süreyi Hatırlamayı Aç"
 
 #: src/tauon/t_modules/t_main.py:13427
 msgid "Un-set Use Persistent Time"
-msgstr ""
+msgstr "Kalınan Süreyi Hatırlamayı Kapa"
+
+msgid "Mark Playlist as Private"
+msgstr "Çalma Listesini Gizli Olarak İşaretle"
 
 #: src/tauon/t_modules/t_main.py:13468 src/tauon/t_modules/t_main.py:16070
-#, fuzzy
 msgid "Export complete."
-msgstr "Spotify içe aktarma tamamlandı"
+msgstr "Dışa aktarma tamamlandı."
 
 #: src/tauon/t_modules/t_main.py:13468 src/tauon/t_modules/t_main.py:16070
-#, fuzzy
 msgid "Saved as: "
-msgstr "Sözleri Göster"
+msgstr "Kaydedildi: "
 
 #: src/tauon/t_modules/t_main.py:13513 src/tauon/t_modules/t_main.py:65046
 #: src/tauon/t_modules/t_main.py:65047
@@ -3141,9 +3122,8 @@ msgstr "Ters Çevrilmiş Albümler"
 
 #: src/tauon/t_modules/t_main.py:14113 src/tauon/t_modules/t_main.py:37025
 #: src/tauon/t_modules/t_main.py:65088 src/tauon/t_modules/t_main.py:65089
-#, fuzzy
 msgid "Duplicate"
-msgstr ""
+msgstr "Yinelenenler"
 
 #: src/tauon/t_modules/t_main.py:14129
 msgid "Filepath Sorted"
@@ -3529,20 +3509,19 @@ msgstr "Disk Numarası"
 #: src/tauon/t_modules/t_main.py:15629 src/tauon/t_modules/t_main.py:65098
 #: src/tauon/t_modules/t_main.py:65099
 msgid "Has Lyrics"
-msgstr "Sözlüler"
+msgstr "Şarkı Sözü İçerenler"
 
 #: src/tauon/t_modules/t_main.py:15630
 msgid "Is CUE Sheet"
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:15631
-#, fuzzy
 msgid "Internal Track ID"
-msgstr ""
+msgstr "Dahili Parça Kimliği"
 
 #: src/tauon/t_modules/t_main.py:15632
 msgid "File Changed"
-msgstr "Dosya Değiştirildi"
+msgstr "Değiştirilmiş Dosyalar"
 
 #: src/tauon/t_modules/t_main.py:15637
 msgid "Auto Resize"
@@ -3774,24 +3753,22 @@ msgid "A regen is already in progress…"
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:20231
-#, fuzzy
 msgid "No duplicates were found"
-msgstr "Tamamlanmamış albüm bulunamadı."
+msgstr "Hiç yinelenen bulunmadı"
 
 #: src/tauon/t_modules/t_main.py:20233
-#, fuzzy
 msgid "{N} duplicates removed"
-msgstr "Tamamlanmamış albüm bulunamadı."
+msgstr "{N} yinelenen kaldırıldı"
 
 #: src/tauon/t_modules/t_main.py:20240
 msgid ""
 "You can now add/remove albums to this playlist by right clicking in gallery "
 "of any playlist"
-msgstr ""
+msgstr "Artık bu çalma listesine albümleri herhangi bir çalma listesinin galerisindeyken sağ tıklayarak ekleyebilir veya kaldırabilirsiniz"
 
 #: src/tauon/t_modules/t_main.py:20241
 msgid "To exit this mode, click \"Disengage\" from main MENU"
-msgstr ""
+msgstr "Bu moddan çıkmak için, ana menüde \"Devre Dışı Bırak\"a tıklayın"
 
 #: src/tauon/t_modules/t_main.py:20331 src/tauon/t_modules/t_main.py:20333
 msgid "No artist image found."
@@ -3815,12 +3792,11 @@ msgstr "Yeni Klasör"
 
 #: src/tauon/t_modules/t_main.py:20581
 msgid "Unpin from Top Panel"
-msgstr ""
+msgstr "Üst Paneldeki Sabitlemeyi Kaldır"
 
 #: src/tauon/t_modules/t_main.py:20581 src/tauon/t_modules/t_main.py:64970
-#, fuzzy
 msgid "Pin to Top Panel"
-msgstr "Çalma listesinde sanatçı yok"
+msgstr "Üst Panele Sabitle"
 
 #: src/tauon/t_modules/t_main.py:20656
 msgid "Unlock"
@@ -3840,15 +3816,13 @@ msgstr "FFmpeg kurulmayacak."
 
 #: src/tauon/t_modules/t_main.py:20751 src/tauon/t_modules/t_main.py:20780
 #: src/tauon/t_modules/t_main.py:20803
-#, fuzzy
 msgid "FFmpeg download cancelled"
-msgstr "Resim silinemedi."
+msgstr "FFmpeg indirmesi iptal edildi"
 
 #: src/tauon/t_modules/t_main.py:20752 src/tauon/t_modules/t_main.py:20781
 #: src/tauon/t_modules/t_main.py:20804
-#, fuzzy
 msgid "FFmpeg was not installed."
-msgstr ""
+msgstr "FFmpeg kurulmamıştı."
 
 #: src/tauon/t_modules/t_main.py:20765
 msgid "Downloading FFmpeg…"
@@ -3860,17 +3834,15 @@ msgstr "İndirme doğrulanıyor…"
 
 #: src/tauon/t_modules/t_main.py:20775
 msgid "Download completed but checksum failed"
-msgstr ""
+msgstr "İndirme tamamlandı fakat sağlama toplamı başarısız oldu"
 
 #: src/tauon/t_modules/t_main.py:20784
-#, fuzzy
 msgid "Extracting FFmpeg…"
 msgstr "FFmpeg Ayıklanıyor…"
 
 #: src/tauon/t_modules/t_main.py:20815
-#, fuzzy
 msgid "FFmpeg fetch complete"
-msgstr ""
+msgstr "FFmpeg veri çekme tamamlandı"
 
 #: src/tauon/t_modules/t_main.py:20956
 msgid "Disable Columns"
@@ -4227,7 +4199,7 @@ msgstr "Çalma dışa aktarıldı"
 
 #: src/tauon/t_modules/t_main.py:30806
 msgid "Merged {N} duplicate tracks"
-msgstr "{N} kopya parça birleştirildi"
+msgstr "{N} yinelenen parça birleştirildi"
 
 #: src/tauon/t_modules/t_main.py:30807
 #, fuzzy
@@ -4368,9 +4340,8 @@ msgid "No results found"
 msgstr "Sonuç bulunamadı"
 
 #: src/tauon/t_modules/t_main.py:32309
-#, fuzzy
 msgid "Duplicate tracks found"
-msgstr "Tamamlanmamış albüm bulunamadı."
+msgstr "Yinelenen parçalar bulundu"
 
 #: src/tauon/t_modules/t_main.py:32311
 msgid "This action would add a duplicate track."
@@ -4382,11 +4353,11 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:32314
 msgid "Add duplicates"
-msgstr "Kopyaları ekle"
+msgstr "Yinelenenleri ekle"
 
 #: src/tauon/t_modules/t_main.py:32315
 msgid "Skip duplicates"
-msgstr "Kopyaları atla"
+msgstr "Yinelenenleri atla"
 
 #: src/tauon/t_modules/t_main.py:32453
 msgid "Could not move 1 file to the trash"
@@ -4515,7 +4486,7 @@ msgstr "Tema dosyası kaydedilemedi"
 
 #: src/tauon/t_modules/t_main.py:34104
 msgid "Duplicated theme"
-msgstr "Kopya tema"
+msgstr "Çoğaltılmış tema"
 
 #: src/tauon/t_modules/t_main.py:34109
 msgid "Only user themes can be deleted"
@@ -4584,7 +4555,7 @@ msgstr "Hesap bağlı değil."
 
 #: src/tauon/t_modules/t_main.py:34920
 msgid "Scrobble playback and sync loves."
-msgstr ""
+msgstr "Çaldıklarınızı skroplayın ve beğenilerinizi eşitleyin."
 
 #: src/tauon/t_modules/t_main.py:34928 src/tauon/t_modules/t_main.py:35047
 #: src/tauon/t_modules/t_main.py:35360 src/tauon/t_modules/t_main.py:36155
@@ -4629,7 +4600,7 @@ msgstr "Kullanıcı beğenilenlerini al"
 
 #: src/tauon/t_modules/t_main.py:34973
 msgid "Clear local loves"
-msgstr "Yerel beğenileri temizle"
+msgstr "Yerel beğenileri sil"
 
 #: src/tauon/t_modules/t_main.py:34981
 msgid "Get friend loves"
@@ -4637,7 +4608,7 @@ msgstr "Arkadaş beğenilerini al"
 
 #: src/tauon/t_modules/t_main.py:34982
 msgid "Clear friend loves"
-msgstr "Arkadaş beğenilerini temizle"
+msgstr "Arkadaş beğenilerini sil"
 
 #: src/tauon/t_modules/t_main.py:34990 src/tauon/t_modules/t_main.py:35424
 msgid "Get scrobble counts"
@@ -4645,7 +4616,7 @@ msgstr "Skroplama miktarını al"
 
 #: src/tauon/t_modules/t_main.py:34991 src/tauon/t_modules/t_main.py:35425
 msgid "Clear counts"
-msgstr "Skroplama miktarını temizle"
+msgstr "Skroplama miktarını sil"
 
 #: src/tauon/t_modules/t_main.py:35000 src/tauon/t_modules/t_main.py:35067
 #: src/tauon/t_modules/t_main.py:35277
@@ -4999,7 +4970,7 @@ msgstr "Çıkış"
 
 #: src/tauon/t_modules/t_main.py:35999 src/tauon/t_modules/t_main.py:48051
 msgid "Playback"
-msgstr "Oynatma"
+msgstr "Çalma"
 
 #: src/tauon/t_modules/t_main.py:36000
 msgid "ReplayGain"
@@ -5125,11 +5096,11 @@ msgstr "Stereo çıkışa zorla"
 
 #: src/tauon/t_modules/t_main.py:36046 src/tauon/t_modules/t_main.py:36764
 msgid "Custom device buffer"
-msgstr ""
+msgstr "Özel cihaz arabelleği"
 
 #: src/tauon/t_modules/t_main.py:36047 src/tauon/t_modules/t_main.py:36768
 msgid "Device buffer"
-msgstr ""
+msgstr "Cihaz arabelleği"
 
 #: src/tauon/t_modules/t_main.py:36048 src/tauon/t_modules/t_main.py:36789
 msgid "Direct DSD output"
@@ -5162,11 +5133,11 @@ msgstr "Çalma listesi sonu eylemi"
 
 #: src/tauon/t_modules/t_main.py:36055 src/tauon/t_modules/t_main.py:36856
 msgid "Block suspend"
-msgstr "Sistemin uyumasını önle"
+msgstr "Sistemin askıya alınmasını önle"
 
 #: src/tauon/t_modules/t_main.py:36056 src/tauon/t_modules/t_main.py:36861
 msgid "Resume on restart"
-msgstr "Yeniden başlatmada sürdür"
+msgstr "Yeniden başlatılınca çalmayı sürdür"
 
 #: src/tauon/t_modules/t_main.py:36057 src/tauon/t_modules/t_main.py:36851
 msgid "Skip bans in shuffle"
@@ -5196,11 +5167,11 @@ msgstr "Sıkıştırmaya izin ver"
 
 #: src/tauon/t_modules/t_main.py:36063 src/tauon/t_modules/t_main.py:36918
 msgid "Enable EQ"
-msgstr "Ekolayzırı Etkinleştir"
+msgstr "Ekolayzırı etkinleştir"
 
 #: src/tauon/t_modules/t_main.py:36064 src/tauon/t_modules/t_main.py:36799
 msgid "Headphone crossfeed (bs2b)"
-msgstr ""
+msgstr "Kulaklık çapraz besleme (bs2b)"
 
 #: src/tauon/t_modules/t_main.py:36065 src/tauon/t_modules/t_main.py:36811
 msgid "Crossfeed preset"
@@ -5356,7 +5327,7 @@ msgstr "Galeri görsel boyutu ve başlıklar"
 
 #: src/tauon/t_modules/t_main.py:36104 src/tauon/t_modules/t_main.py:37251
 msgid "Tracklist columns, font size and row height"
-msgstr "Parça listesi sütunları, yazı tipi boyutu ve satır yüksekliği"
+msgstr "Parça listesi sütunları, yazı boyutu ve satır yüksekliği"
 
 #: src/tauon/t_modules/t_main.py:36105 src/tauon/t_modules/t_main.py:37252
 msgid "Track menu search links"
@@ -5412,19 +5383,19 @@ msgstr "Radyoyu kaydet"
 
 #: src/tauon/t_modules/t_main.py:36119 src/tauon/t_modules/t_main.py:37321
 msgid "Display separator"
-msgstr ""
+msgstr "Sanatçı ayırıcı"
 
 #: src/tauon/t_modules/t_main.py:36120 src/tauon/t_modules/t_main.py:37334
 msgid "Split on semicolon"
-msgstr ""
+msgstr "Noktalı virgül ile ayır"
 
 #: src/tauon/t_modules/t_main.py:36121 src/tauon/t_modules/t_main.py:37336
 msgid "Split on middle dot"
-msgstr ""
+msgstr "Nokta ile ayır"
 
 #: src/tauon/t_modules/t_main.py:36122 src/tauon/t_modules/t_main.py:37338
 msgid "Split on bullet"
-msgstr ""
+msgstr "Madde işareti ile ayır"
 
 #: src/tauon/t_modules/t_main.py:36124 src/tauon/t_modules/t_main.py:37354
 msgid "Save opus as .ogg"
@@ -5448,7 +5419,7 @@ msgstr "Çıktı klasörüne kaydet"
 
 #: src/tauon/t_modules/t_main.py:36130 src/tauon/t_modules/t_main.py:37363
 msgid "Save and overwrite files in place"
-msgstr ""
+msgstr "Dosyaları yerinde kaydet ve üzerine yaz"
 
 #: src/tauon/t_modules/t_main.py:36131 src/tauon/t_modules/t_main.py:37378
 msgid "Target folder"
@@ -5468,7 +5439,7 @@ msgstr "Dosyaları dönüştür"
 
 #: src/tauon/t_modules/t_main.py:36135 src/tauon/t_modules/t_main.py:37391
 msgid "Bypass low bitrate"
-msgstr ""
+msgstr "Düşük bit oranını atla"
 
 #: src/tauon/t_modules/t_main.py:36136 src/tauon/t_modules/t_main.py:37549
 msgid "Layout"
@@ -5476,7 +5447,7 @@ msgstr "Düzen"
 
 #: src/tauon/t_modules/t_main.py:36139 src/tauon/t_modules/t_main.py:37587
 msgid "Use padding"
-msgstr ""
+msgstr "İç boşluklar kullan"
 
 #: src/tauon/t_modules/t_main.py:36140 src/tauon/t_modules/t_main.py:37589
 msgid "Include album titles"
@@ -5562,7 +5533,7 @@ msgstr "Tuş eşleme dosyasını aç"
 
 #: src/tauon/t_modules/t_main.py:36169 src/tauon/t_modules/t_main.py:37852
 msgid "Enable gamepad input"
-msgstr "Oyun kolu girişini etkinleştir"
+msgstr "Oyun kumandası girişini etkinleştir"
 
 #: src/tauon/t_modules/t_main.py:36170 src/tauon/t_modules/t_main.py:37866
 msgid "Export playlists to"
@@ -5587,6 +5558,12 @@ msgstr "Şarkı sözü düzenlemelerini etiketlere kaydet"
 #: src/tauon/t_modules/t_main.py:36175 src/tauon/t_modules/t_main.py:37895
 msgid "Enable debug mode"
 msgstr "Hata ayıklama modunu etkinleştir"
+
+msgid "Software rendering"
+msgstr "Yazılımsal işleme"
+
+msgid "Draw without the GPU. Disables the MilkDrop visualiser."
+msgstr "Ekran kartını kullanmadan çizer. MilkDrop görselleştiricisini devre dışı bırakır."
 
 #: src/tauon/t_modules/t_main.py:36176 src/tauon/t_modules/t_main.py:37901
 msgid "Toggle Console"
@@ -5680,7 +5657,7 @@ msgid "Interface font"
 msgstr "Arayüz yazı tipi"
 
 msgid "Filter fonts"
-msgstr "Yazı tiplerini filtrele"
+msgstr "Yazı tiplerinde ara"
 
 #: src/tauon/t_modules/t_main.py:36813 src/tauon/t_modules/t_main.py:71208
 #: src/tauon/t_modules/t_tagedit_ui.py:2402
@@ -5953,19 +5930,19 @@ msgstr "Hiçbiri seçilmedi"
 
 #: src/tauon/t_modules/t_main.py:37377 src/tauon/t_modules/t_main.py:37397
 msgid "Right click tab > Misc… > Set as sync playlist"
-msgstr ""
+msgstr "Sekmeye sağ tıkla > Çeşitli… > Eşitleme çalma listesi yap"
 
 #: src/tauon/t_modules/t_main.py:37384
 msgid "A mounted music folder was found!"
-msgstr ""
+msgstr "Bağlı bir müzik dizini bulundu!"
 
 #: src/tauon/t_modules/t_main.py:37386
 msgid "Could not auto-detect mounted device path."
-msgstr ""
+msgstr "Bağlı aygıt yolu otomatik algılanamadı"
 
 #: src/tauon/t_modules/t_main.py:37386
 msgid "Make sure the device is mounted and path is accessible."
-msgstr ""
+msgstr "Aygıtın bağlı olduğundan ve yolun erişilebilir olduğundan emin olun."
 
 #: src/tauon/t_modules/t_main.py:37388
 msgid "Detect"
@@ -6046,9 +6023,8 @@ msgid "{N} albums"
 msgstr "{N} albüm"
 
 #: src/tauon/t_modules/t_main.py:37595
-#, fuzzy
 msgid "only {N} in the playlist"
-msgstr ""
+msgstr "çalma listesinde yalnızca {N} tane var"
 
 #: src/tauon/t_modules/t_main.py:37597
 msgid "Chart size"
@@ -6169,7 +6145,7 @@ msgstr "Şarkı"
 
 #: src/tauon/t_modules/t_main.py:37816
 msgid "Global search also matches lyrics text"
-msgstr ""
+msgstr "Genel arama şarkı sözü metnini de eşleştirir"
 
 #: src/tauon/t_modules/t_main.py:37825
 msgid "API source"
@@ -6266,7 +6242,7 @@ msgstr ""
 
 #: src/tauon/t_modules/t_main.py:38009
 msgid "Right-click the MilkDrop visualiser"
-msgstr ""
+msgstr "MilkDrop görselleştiricisine sağ tıklayın"
 
 #: src/tauon/t_modules/t_main.py:38010
 msgid "Right-click the track info in the side panel"
@@ -7754,7 +7730,7 @@ msgstr "Hiçbir şey çalınmıyor"
 
 #: src/tauon/t_modules/t_main.py:53869
 msgid "Choose a station to start listening"
-msgstr ""
+msgstr "Dinlemeye başlamak için bir istasyon seçin"
 
 #: src/tauon/t_modules/t_main.py:53900
 msgid "CONNECTING"
@@ -7770,22 +7746,20 @@ msgid "Website"
 msgstr ""
 
 #: src/tauon/t_modules/t_main.py:55330
-#, fuzzy
 msgid "No MilkDrop presets found"
-msgstr ""
+msgstr "MilkDrop ön ayarı bulunamadı"
 
 #: src/tauon/t_modules/t_main.py:55475
-#, fuzzy
 msgid "Filter presets…"
-msgstr ""
+msgstr "Ön ayarlarda ara…"
 
 #: src/tauon/t_modules/t_main.py:55504
 msgid "{count} of {total}"
-msgstr ""
+msgstr "{total} içinden {count}"
 
 #: src/tauon/t_modules/t_main.py:55528
 msgid "No favorite presets yet"
-msgstr ""
+msgstr "Henüz beğenilen ön ayar yok"
 
 #: src/tauon/t_modules/t_main.py:55530
 #, fuzzy
@@ -8616,7 +8590,7 @@ msgstr "Katmanı Yeniden Boyutlandırılamaz Yap"
 
 #: src/tauon/t_modules/t_main.py:64453
 msgid "Load Template…"
-msgstr ""
+msgstr "Şablon Yükle…"
 
 #: src/tauon/t_modules/t_main.py:64457
 msgid "Rename Layout…"
@@ -8680,11 +8654,11 @@ msgstr "Satır başına albüm"
 
 #: src/tauon/t_modules/t_main.py:64636
 msgid "Spacing"
-msgstr ""
+msgstr "Boşluklandırma"
 
 #: src/tauon/t_modules/t_main.py:64641
 msgid "Row spacing"
-msgstr ""
+msgstr "Satır boşluklandırma"
 
 #: src/tauon/t_modules/t_main.py:64647
 msgid "Show Titles"
@@ -8774,6 +8748,9 @@ msgstr "Yeni Çalma Listesine Filtrele"
 #: src/tauon/t_modules/t_main.py:65012
 msgid "Rescan Folder"
 msgstr "Klasörü Yeniden Tara"
+
+msgid "Manage Folders…"
+msgstr "Dizinleri Yönet…"
 
 #: src/tauon/t_modules/t_main.py:64758 src/tauon/t_modules/t_main.py:64760
 msgid "Move Playing Folder Here"
@@ -8906,7 +8883,7 @@ msgstr "Kapağı Sığdırmak İçin Yakınlaştır"
 
 #: src/tauon/t_modules/t_main.py:64905 src/tauon/t_modules/t_main.py:64907
 msgid "MilkDrop Visualiser"
-msgstr ""
+msgstr "MilkDrop Görselleştirici"
 
 #: src/tauon/t_modules/t_main.py:64911
 msgid "Cut Out"
@@ -9000,7 +8977,7 @@ msgstr "Yeniden Oluştur"
 
 #: src/tauon/t_modules/t_main.py:64992
 msgid "Derive…"
-msgstr ""
+msgstr "Oluştur…"
 
 #: src/tauon/t_modules/t_main.py:64993
 msgid "Smart Playlist…"
@@ -9054,7 +9031,7 @@ msgstr "Etiketleri Yeniden Tara"
 
 #: src/tauon/t_modules/t_main.py:65016
 msgid "Append Playing"
-msgstr ""
+msgstr "Çalanı Ekle"
 
 #: src/tauon/t_modules/t_main.py:65021
 msgid "Import/Export…"
@@ -9064,13 +9041,16 @@ msgstr "İçe Aktar/Dışa Aktar…"
 msgid "Toggle Grouping"
 msgstr "Gruplamayı Aç/Kapa"
 
+msgid "Use Current Layout as Default"
+msgstr "Varsayılan Olarak Mevcut Düzeni Kullan"
+
 #: src/tauon/t_modules/t_main.py:65025
 msgid "Export Playlist Stats"
 msgstr "Çalma Listesi İstatistiklerini Dışa Aktar"
 
 #: src/tauon/t_modules/t_main.py:65026
 msgid "Export Albums CSV"
-msgstr "Albümleri CSV olarak dışa aktar"
+msgstr "Albümleri CSV Olarak Dışa Aktar"
 
 #: src/tauon/t_modules/t_main.py:65027
 msgid "Transcode All"
@@ -9078,7 +9058,7 @@ msgstr "Tümünü Dönüştür"
 
 #: src/tauon/t_modules/t_main.py:65032
 msgid "Engage Gallery Quick Add"
-msgstr ""
+msgstr "Galeriden Hızlı Ekleme"
 
 #: src/tauon/t_modules/t_main.py:65035
 msgid "Set podcast mode"
@@ -9086,7 +9066,7 @@ msgstr "Podcast modunu ayarla"
 
 #: src/tauon/t_modules/t_main.py:65036
 msgid "Remove Duplicates"
-msgstr "Birden Fazla Olanları Kaldır"
+msgstr "Yinelenenleri Kaldır"
 
 #: src/tauon/t_modules/t_main.py:65058 src/tauon/t_modules/t_main.py:65059
 msgid "Longest Tracks"
@@ -9285,7 +9265,7 @@ msgstr "Parçadan sonra durdur"
 
 #: src/tauon/t_modules/t_main.py:65350
 msgid "Continue Play"
-msgstr "Oynatmaya devam et"
+msgstr "Çalmaya devam et"
 
 #: src/tauon/t_modules/t_main.py:65353
 msgid "Show Tabs"
@@ -9465,11 +9445,11 @@ msgstr "Çalana Git"
 
 #: src/tauon/t_modules/t_main.py:65537
 msgid "Disengage Quick Add"
-msgstr ""
+msgstr "Hızlı Eklemeyi Devre Dışı Bırak"
 
 #: src/tauon/t_modules/t_main.py:65566 src/tauon/t_modules/t_main.py:65581
 msgid "Visit Website"
-msgstr ""
+msgstr "Web Sitesini Ziyaret Et"
 
 #: src/tauon/t_modules/t_main.py:65570
 msgid "View…"
@@ -9768,7 +9748,7 @@ msgstr "Burada sıradan bir çalma listesi olarak tutuluyor."
 
 #: src/tauon/t_modules/t_server_sync.py:440
 msgid "Error fetching {service} playlist"
-msgstr "{service} çalma listesi getirilirken hata"
+msgstr "{service} çalma listesi çekilemedi"
 
 #: src/tauon/t_modules/t_server_sync.py:474
 msgid "Couldn't update the playlist on {service}"
